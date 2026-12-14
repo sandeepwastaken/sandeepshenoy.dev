@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Orbitarium · Sandeep Shenoy</title>
+<meta name="description" content="A browser observatory: look up from any place on Earth, aim a telescope, and travel in time to eclipses and meteor showers, using real star catalogs, ephemerides and sky-survey imagery.">
+<meta name="theme-color" content="#03060c">
+<link rel="icon" href="../../logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&family=Barlow:wght@400;500;600&family=Spectral:ital,wght@1,400;1,500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <!-- The sky: survey imagery (Aladin Lite) under the WebGL sky and a 2D overlay -->
+  <div id="stage" aria-hidden="true">
+    <div id="aladin"></div>
+    <canvas id="gl"></canvas>
+    <canvas id="overlay"></canvas>
+  </div>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <filter id="seeing" x="-5%" y="-5%" width="110%" height="110%">
+      <feTurbulence id="seeingNoise" type="fractalNoise" baseFrequency="0.012 0.018" numOctaves="2" seed="7"/>
+      <feDisplacementMap id="seeingMap" in="SourceGraphic" scale="0" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </svg>
+
+  <!-- Interaction surface: receives drag, wheel, pinch, click -->
+  <div id="sky" role="application" tabindex="0"
+       aria-label="Sky view. Drag or use arrow keys to look around, plus and minus to zoom, slash to search."
+       aria-describedby="skyStatus"></div>
+  <p id="skyStatus" class="sr-only" aria-live="polite"></p>
+
+  <!-- Telescope eyepiece (shown in telescope mode) -->
+  <div id="eyepiece" hidden>
+    <svg id="scopeReticle" aria-hidden="true"></svg>
+    <div class="ep-read ep-read--tl"><span class="k">Field</span><span class="v" id="epField">—</span></div>
+    <div class="ep-read ep-read--tr"><span class="k">Magnification</span><span class="v" id="epMag">—</span></div>
+    <div class="ep-read ep-read--bl"><span class="k">Seeing</span><span class="v" id="epSeeing">—</span></div>
+    <div class="ep-read ep-read--br"><span class="k">RA / Dec J2000</span><span class="v" id="epCoord">—</span></div>
+  </div>
+
+  <!-- Top instruments -->
+  <header class="top">
+    <div class="ident">
+      <a class="home" href="/projects/" aria-label="Back to projects">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </a>
+      <div class="ident__text">
+        <h1 class="wordmark">Orbitarium</h1>
+        <button class="place" id="placeBtn" type="button" aria-haspopup="dialog" aria-controls="placeSheet">
+          <span id="placeName">Leander, Texas</span>
+          <span class="place__coord" id="placeCoord"></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="search" id="search">
+      <svg class="search__ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+      <input id="searchInput" type="search" autocomplete="off" spellcheck="false"
+             placeholder="Find a star, planet, Messier or NGC object"
+             role="combobox" aria-expanded="false" aria-controls="searchList" aria-autocomplete="list"
+             aria-label="Search the sky">
+      <kbd class="search__kbd" aria-hidden="true">/</kbd>
+      <ul id="searchList" class="search__list" role="listbox" hidden></ul>
+    </div>
+
+    <div class="status" id="status" role="status" aria-live="polite">
+      <button type="button" class="status__btn" id="statusBtn" aria-expanded="false" aria-controls="statusPanel">
+        <span class="dot" id="statusDot"></span><span id="statusText">Starting</span>
+      </button>
+      <div class="status__panel glass" id="statusPanel" hidden></div>
+    </div>
+  </header>
+
+  <!-- Layers rail -->
+  <nav class="rail glass" id="rail" aria-label="Sky layers">
+    <button type="button" class="rail__btn" data-layer="lines" aria-pressed="true" title="Constellation lines (C)">
+      <svg viewBox="0 0 24 24"><path d="M4 17l5-8 6 4 5-8"/><circle cx="4" cy="17" r="1.6"/><circle cx="9" cy="9" r="1.6"/><circle cx="15" cy="13" r="1.6"/><circle cx="20" cy="5" r="1.6"/></svg>
+      <span class="rail__label">Figures</span></button>
+    <button type="button" class="rail__btn" data-layer="cnames" aria-pressed="true" title="Constellation names (V)">
+      <svg viewBox="0 0 24 24"><path d="M5 18L10 6l5 12M7 14h6"/><path d="M17 9c1.5 0 2.5 1 2.5 2.5V18"/></svg>
+      <span class="rail__label">Names</span></button>
+    <button type="button" class="rail__btn" data-layer="snames" aria-pressed="true" title="Star names (S)">
+      <svg viewBox="0 0 24 24"><path d="M12 4l2.2 5 5.3.4-4 3.5 1.2 5.2L12 15.4 7.3 18.1l1.2-5.2-4-3.5 5.3-.4z"/></svg>
+      <span class="rail__label">Stars</span></button>
+    <button type="button" class="rail__btn" data-layer="dsos" aria-pressed="true" title="Deep-sky objects (D)">
+      <svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="8.5" ry="3.6" transform="rotate(-25 12 12)"/><circle cx="12" cy="12" r="1.6"/></svg>
+      <span class="rail__label">Deep sky</span></button>
+    <button type="button" class="rail__btn" data-layer="azgrid" aria-pressed="false" title="Altitude / azimuth grid (Z)">
+      <svg viewBox="0 0 24 24"><path d="M3 17c4-3 14-3 18 0M5 11c4-2.4 10-2.4 14 0M12 4v16M7 5.5l2 13M17 5.5l-2 13"/></svg>
+      <span class="rail__label">Alt/Az</span></button>
+    <button type="button" class="rail__btn" data-layer="eqgrid" aria-pressed="false" title="Equatorial grid (E)">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c-3 3-3 13 0 16M12 4c3 3 3 13 0 16"/></svg>
+      <span class="rail__label">RA/Dec</span></button>
+    <button type="button" class="rail__btn" data-layer="ground" aria-pressed="true" title="Ground and horizon (G)">
+      <svg viewBox="0 0 24 24"><path d="M3 15h18"/><path d="M3 15l4-3 3 2 4-4 3 3 4-1"/><path d="M5 19h14"/></svg>
+      <span class="rail__label">Ground</span></button>
+    <button type="button" class="rail__btn" data-layer="atmosphere" aria-pressed="true" title="Atmosphere (A)">
+      <svg viewBox="0 0 24 24"><path d="M3 16a9 9 0 0118 0"/><path d="M6.5 16a5.5 5.5 0 0111 0"/><path d="M3 20h18"/></svg>
+      <span class="rail__label">Air</span></button>
+    <span class="rail__rule" role="presentation"></span>
+    <button type="button" class="rail__btn" id="skyBtn" aria-haspopup="dialog" aria-controls="skySheet" title="Imagery, wavelength and sky conditions">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></svg>
+      <span class="rail__label">Sky</span></button>
+    <button type="button" class="rail__btn" id="nightBtn" aria-pressed="false" title="Red night-vision light (N)">
+      <svg viewBox="0 0 24 24"><path d="M19 14.5A7.5 7.5 0 019.5 5a7.5 7.5 0 109.5 9.5z"/></svg>
+      <span class="rail__label">Red light</span></button>
+  </nav>
+
+  <!-- Target panel -->
+  <section class="target glass" id="target" aria-labelledby="tName" hidden>
+    <div class="target__grip" aria-hidden="true"></div>
+    <header class="target__head">
+      <p class="target__type" id="tType"></p>
+      <h2 class="target__name" id="tName"></h2>
+      <p class="target__alt" id="tAlt"></p>
+      <button type="button" class="icon-btn target__close" id="tClose" aria-label="Clear target">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </header>
+    <div class="target__actions">
+      <button type="button" class="btn btn--brass" id="tCenter">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>Center</button>
+      <button type="button" class="btn" id="tScope">
+        <svg viewBox="0 0 24 24"><path d="M3 15l12-6 2 4-12 6z"/><path d="M15 9l4-2 2 4-4 2"/><path d="M9 17l-2 4M9 17l3 4"/></svg>Telescope</button>
+      <button type="button" class="btn" id="tTrack" aria-pressed="false">
+        <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 109 9"/><path d="M21 3v6h-6"/></svg>Track</button>
+    </div>
+    <dl class="facts" id="tFacts"></dl>
+    <p class="target__note" id="tNote"></p>
+    <p class="target__src" id="tSrc"></p>
+  </section>
+
+  <!-- Field of view instrument -->
+  <div class="fov glass" id="fovBox">
+    <button type="button" class="icon-btn" id="zoomOut" aria-label="Zoom out (minus key)"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+    <div class="fov__read">
+      <span class="fov__v" id="fovRead">60°</span>
+      <span class="fov__k" id="fovKind">Field of view</span>
+    </div>
+    <button type="button" class="icon-btn" id="zoomIn" aria-label="Zoom in (plus key)"><svg viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button>
+    <span class="fov__sep" role="presentation"></span>
+    <button type="button" class="btn btn--scope" id="scopeBtn" aria-pressed="false" title="Telescope mode (T)">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4v4M12 16v4M4 12h4M16 12h4"/></svg><span>Telescope</span></button>
+    <div class="scope-ctl" id="scopeCtl" hidden>
+      <label class="scale">
+        <span class="scale__k">Magnification <output id="magOut">50×</output></span>
+        <input type="range" id="magRange" min="0" max="1000" step="1" value="400" aria-label="Magnification">
+      </label>
+      <label class="scale">
+        <span class="scale__k">Seeing <output id="seeOut">2.0″</output></span>
+        <input type="range" id="seeRange" min="5" max="50" step="1" value="20" aria-label="Atmospheric seeing in tenths of an arcsecond">
+      </label>
+    </div>
+  </div>
+
+  <!-- Compass / view direction -->
+  <button type="button" class="compass" id="compass" title="Reset view: face south (R)" aria-label="Reset view to face south">
+    <span class="compass__dir" id="compassDir">S</span>
+    <span class="compass__alt" id="compassAlt">35°</span>
+  </button>
+
+  <!-- Survey / provenance line -->
+  <p class="provenance" id="provenance"></p>
+
+  <!-- Time instrument -->
+  <footer class="timebar glass" id="timebar">
+    <div class="clock">
+      <button type="button" class="clock__face" id="clockBtn" aria-haspopup="dialog" aria-controls="timeSheet" aria-label="Set date and time">
+        <span class="clock__date" id="clockDate">—</span>
+        <span class="clock__time" id="clockTime">—</span>
+        <span class="clock__zone" id="clockZone"></span>
+      </button>
+      <div class="clock__steps" role="group" aria-label="Time controls">
+        <button type="button" class="icon-btn" data-step="-86400" aria-label="Back one day" title="Back one day ([)">
+          <svg viewBox="0 0 24 24"><path d="M12 6l-6 6 6 6M19 6l-6 6 6 6"/></svg></button>
+        <button type="button" class="icon-btn" data-step="-3600" aria-label="Back one hour" title="Back one hour (,)">
+          <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <button type="button" class="icon-btn icon-btn--play" id="playBtn" aria-label="Pause time" title="Play / pause (K)">
+          <svg viewBox="0 0 24 24" class="ic-pause"><path d="M9 6v12M15 6v12"/></svg>
+          <svg viewBox="0 0 24 24" class="ic-play"><path d="M8 5.5l11 6.5-11 6.5z"/></svg></button>
+        <button type="button" class="icon-btn" data-step="3600" aria-label="Forward one hour" title="Forward one hour (.)">
+          <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button type="button" class="icon-btn" data-step="86400" aria-label="Forward one day" title="Forward one day (])">
+          <svg viewBox="0 0 24 24"><path d="M12 6l6 6-6 6M5 6l6 6-6 6"/></svg></button>
+        <label class="rate">
+          <span class="sr-only">Time rate</span>
+          <select id="rateSel" aria-label="Time rate">
+            <option value="-3600">−1 h/s</option>
+            <option value="-600">−10 min/s</option>
+            <option value="1" selected>Real time</option>
+            <option value="60">1 min/s</option>
+            <option value="600">10 min/s</option>
+            <option value="3600">1 h/s</option>
+            <option value="86400">1 day/s</option>
+          </select>
+        </label>
+        <button type="button" class="btn btn--now" id="nowBtn" title="Return to the present (Home)">Now</button>
+      </div>
+    </div>
+    <div class="strip" id="strip">
+      <div class="strip__track" id="stripTrack" role="group" aria-label="Event timeline"></div>
+      <button type="button" class="btn strip__all" id="eventsBtn" aria-haspopup="dialog" aria-controls="eventsSheet">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg><span>Events</span></button>
+    </div>
+  </footer>
+
+  <!-- Sheets -->
+  <div class="sheet glass" id="placeSheet" role="dialog" aria-modal="false" aria-labelledby="placeTitle" hidden>
+    <header class="sheet__head"><h2 id="placeTitle">Observing location</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+    <button type="button" class="btn btn--wide" id="geoBtn">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>Use my location</button>
+    <p class="hint" id="geoHint">Optional. Your browser asks first; the position stays on this device.</p>
+    <ul class="presets" id="presets"></ul>
+    <form class="manual" id="manualForm">
+      <p class="manual__title">Enter coordinates</p>
+      <label>Latitude <input id="latIn" inputmode="decimal" required placeholder="30.5788" aria-describedby="coordHelp"></label>
+      <label>Longitude <input id="lonIn" inputmode="decimal" required placeholder="-97.8531" aria-describedby="coordHelp"></label>
+      <label class="manual__tz">Time zone <select id="tzIn"></select></label>
+      <p class="hint" id="coordHelp">Decimal degrees, north and east positive.</p>
+      <p class="error" id="coordErr" role="alert"></p>
+      <button class="btn btn--brass btn--wide" type="submit">Set location</button>
+    </form>
+  </div>
+
+  <div class="sheet glass" id="timeSheet" role="dialog" aria-modal="false" aria-labelledby="timeTitle" hidden>
+    <header class="sheet__head"><h2 id="timeTitle">Date and time</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+    <form id="timeForm" class="timeform">
+      <label>Local date and time at the observing site
+        <input type="datetime-local" id="dtIn" step="60" required></label>
+      <p class="hint" id="dtHint"></p>
+      <p class="error" id="dtErr" role="alert"></p>
+      <button class="btn btn--brass btn--wide" type="submit">Go to this moment</button>
+    </form>
+    <label class="rate rate--sheet">Time rate
+      <select id="rateSel2" aria-label="Time rate">
+        <option value="-3600">−1 h per second</option>
+        <option value="-600">−10 min per second</option>
+        <option value="1" selected>Real time</option>
+        <option value="60">1 min per second</option>
+        <option value="600">10 min per second</option>
+        <option value="3600">1 h per second</option>
+        <option value="86400">1 day per second</option>
+      </select>
+    </label>
+    <div class="quick" role="group" aria-label="Jump to">
+      <button type="button" class="btn" data-jump="sunset">Next sunset</button>
+      <button type="button" class="btn" data-jump="dark">Astronomical dark</button>
+      <button type="button" class="btn" data-jump="sunrise">Next sunrise</button>
+      <button type="button" class="btn" data-jump="moonrise">Next moonrise</button>
+    </div>
+  </div>
+
+  <div class="sheet sheet--wide glass" id="eventsSheet" role="dialog" aria-modal="false" aria-labelledby="eventsTitle" hidden>
+    <header class="sheet__head"><h2 id="eventsTitle">Sky events</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+    <div class="seg" role="radiogroup" aria-label="Show events" id="evFilter">
+      <button type="button" role="radio" aria-checked="true" data-f="upcoming">Upcoming</button>
+      <button type="button" role="radio" aria-checked="false" data-f="all">2023 – 2030</button>
+      <button type="button" role="radio" aria-checked="false" data-f="eclipse">Eclipses</button>
+    </div>
+    <ol class="events" id="eventsList"></ol>
+    <p class="hint">Eclipse dates: NASA GSFC eclipse catalogs. Meteor peaks: IMO Meteor Shower Calendar. Oppositions, elongations and seasons: calculated with Astronomy Engine. Visibility is calculated for your observing location.</p>
+  </div>
+
+  <div class="sheet sheet--event glass" id="eventCard" role="dialog" aria-modal="false" aria-labelledby="evTitle" hidden>
+    <header class="sheet__head"><div><p class="target__type" id="evKind"></p><h2 id="evTitle"></h2></div>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+    <p class="ev__when" id="evWhen"></p>
+    <div class="ev__vis" id="evVis"></div>
+    <p class="ev__desc" id="evDesc"></p>
+    <p class="target__src" id="evSrc"></p>
+  </div>
+
+  <div class="sheet glass" id="skySheet" role="dialog" aria-modal="false" aria-labelledby="skyTitle" hidden>
+    <header class="sheet__head"><h2 id="skyTitle">Sky and imagery</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+    <p class="sheet__k" id="imgModeLabel">Survey imagery</p>
+    <div class="seg" role="radiogroup" aria-labelledby="imgModeLabel" id="imgMode">
+      <button type="button" role="radio" aria-checked="true" data-m="auto">When zoomed in</button>
+      <button type="button" role="radio" aria-checked="false" data-m="always">Always</button>
+      <button type="button" role="radio" aria-checked="false" data-m="off">Off</button>
+    </div>
+    <p class="sheet__k" id="surveyLabel">Wavelength</p>
+    <ul class="surveys" id="surveys" role="radiogroup" aria-labelledby="surveyLabel"></ul>
+    <p class="sheet__k" id="lpLabel">Sky brightness at the site</p>
+    <div class="seg" role="radiogroup" aria-labelledby="lpLabel" id="lpSel">
+      <button type="button" role="radio" aria-checked="false" data-lp="dark">Dark site</button>
+      <button type="button" role="radio" aria-checked="true" data-lp="rural">Rural</button>
+      <button type="button" role="radio" aria-checked="false" data-lp="suburban">Suburban</button>
+      <button type="button" role="radio" aria-checked="false" data-lp="city">City</button>
+    </div>
+    <label class="scale scale--wide">
+      <span class="scale__k">Atmospheric shimmer <output id="shimOut">Subtle</output></span>
+      <input type="range" id="shimRange" min="0" max="3" step="1" value="1" aria-label="Atmospheric shimmer">
+    </label>
+    <p class="hint">Shimmer and seeing are simulated from the setting, not measured conditions.</p>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <div class="boot" id="boot">
+    <p class="boot__name">Orbitarium</p>
+    <p class="boot__msg" id="bootMsg" role="status" aria-live="polite">Loading the star catalog</p>
+  </div>
+</div>
+
+<script src="vendor/astronomy-2.1.19.min.js"></script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

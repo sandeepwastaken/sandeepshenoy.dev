@@ -251,6 +251,16 @@ uniform sampler2D uMoonTex;
 uniform sampler2D uIrrLUT;
 uniform vec2 uAlbedoSize;
 uniform vec2 uCloudSize;
+// Streamed high-resolution detail (src/detail.js): 3 levels, each an 8×8-tile window held
+// toroidally in one texture per layer. uDetWin[i] = (tile x0, tile y0, columns, active).
+uniform highp sampler2DArray uDetA;           // sRGB albedo + water mask in alpha, layer = level
+uniform highp sampler2DArray uDetL;           // city lights, layer = level
+uniform vec4 uDetWin[3];
+uniform float uDetOk[192];                    // per-slot tile readiness (fades 0 → 1)
+const float DET_WINDOW = 8.0;
+uniform sampler2D uCloudDet;                  // 1 km cloud tiles, 8×8 window
+uniform vec4 uCloudDetWin;
+uniform float uCloudDetOk[64];
 varying vec2 vUv;
 
 const float MOON_R = 1737.4;
@@ -258,7 +268,12 @@ const float MOON_ALBEDO = 0.35;       // texture mean is ~0.34 linear; lunar nor
 const float CLOUD_TAU = 60.0;         // optical depth of the densest texels (deep convection)
 const float CLOUD_GAMMA = 2.4;
 const float CLOUD_FLOOR = 0.1;        // the source map carries a haze floor over clear sky
-const float CLOUD_RELIEF = 5.0;       // km of cloud-top height per unit texture density
+// Volumetric clouds: a slab whose local height comes from the cloud map's density (thin
+// stratus sits low, deep convection towers), eroded by tileable 3D Perlin-Worley noise.
+const float CLOUD_BOTTOM = 0.5;       // km: lowest cloud base
+const float CLOUD_CEIL = 12.5;        // km: highest tops
+const float CLOUD_SIGMA = 28.0;       // /km extinction of dense cloud (≈ 0.5 g/m³, 10 µm droplets)
+uniform sampler3D uNoise3;
 const float NORMAL_STRENGTH = 4.0;     // the source normal map is soft; relief shows at low sun
 
 vec3 skyIrradiance(float muS) {
@@ -266,6 +281,11 @@ vec3 skyIrradiance(float muS) {
 }
 
 float gAirglow;                   // set once per pixel in main()
+// Moonlight: real illuminance (≈2.4e-6 E_sun at full, lunar phase law), given the same
+// long-exposure gain as stars and airglow so moonlit cloud shows up on the night side.
+vec3 gMoonL;
+float gMoonE;
+uniform float uMoonGain;
 vec3 airglow(float h) {           // OI 557.7 nm layer, ~95 km, only seen edge-on at night
   float z = (h - 95.0) / 4.5;
   return gAirglow * vec3(0.45, 1.0, 0.25) * exp(-z * z);
@@ -316,6 +336,44 @@ float gradLod(vec4 g, vec2 size) {
   return 0.5 * log2(max(max(dot(a, a), dot(b, b)), 1e-12));
 }
 
+// Weight of a detail window at geo-uv "uv", before tile readiness: fades in from the window
+// edge, and out once its texels shrink well below a pixel (the base map's mips take over).
+// w = (tile x0, tile y0, columns, active). t returns tile-space coordinates.
+float detWindow(vec4 w, float W, vec2 uv, vec4 g, out vec2 t, out vec2 tuv, out vec4 tg, out float tlod) {
+  t = uv * vec2(w.z, w.z * 0.5);
+  tuv = t / W;                                        // REPEAT wrap = toroidal slot addressing
+  tg = g * vec4(w.z, w.z * 0.5, w.z, w.z * 0.5) / W;
+  tlod = gradLod(tg, vec2(W * 512.0));
+  if (w.w < 0.5) return 0.0;
+  float dx = mod(t.x - w.x, w.z), dy = t.y - w.y;
+  if (dx >= W || dy < 0.0 || dy >= W) return 0.0;
+  float edge = min(min(dx, W - dx), min(dy, W - dy));
+  return smoothstep(0.15, 1.0, edge) * (1.0 - smoothstep(1.0, 2.0, tlod));
+}
+// Tile readiness, interpolated bilinearly between tile centres so loaded and not-yet-loaded
+// tiles meet in a gradient across a whole tile rather than at a hard edge.
+#define DET_READY(FN, OK, BASE, W) \
+float FN(vec2 t, vec4 w) { \
+  vec2 b = t - 0.5, f = fract(b), i0 = floor(b); \
+  float r = 0.0; \
+  for (int k = 0; k < 4; k++) { \
+    vec2 o = vec2(float(k & 1), float(k >> 1)); \
+    vec2 tt = i0 + o; \
+    float dx = mod(tt.x - w.x, w.z), dy = tt.y - w.y; \
+    float v = 0.0; \
+    if (dx < W && dy >= 0.0 && dy < W) { \
+      float cx = mod(tt.x, w.z); \
+      v = OK[BASE + int(mod(cx, W)) + int(W) * int(mod(tt.y, W))]; \
+    } \
+    r += v * mix(1.0 - f.x, f.x, o.x) * mix(1.0 - f.y, f.y, o.y); \
+  } \
+  return r; \
+}
+DET_READY(readySurf0, uDetOk, 0, 8.0)
+DET_READY(readySurf1, uDetOk, 64, 8.0)
+DET_READY(readySurf2, uDetOk, 128, 8.0)
+DET_READY(readyCloud, uCloudDetOk, 0, 8.0)
+
 float hash13(vec3 p) {
   p = fract(p * 0.1031);
   p += dot(p, p.zyx + 31.32);
@@ -329,12 +387,30 @@ float vnoise(vec3 x) {
              mix(mix(hash13(i + vec3(0, 0, 1)), hash13(i + vec3(1, 0, 1)), f.x),
                  mix(hash13(i + vec3(0, 1, 1)), hash13(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
-float fbm(vec3 p) {
+// Octaves are rotated off the lattice axes; otherwise value noise reads as a grid of squares.
+// LOD: foot is the pixel footprint in noise units. Each octave fades to its mean once its
+// cells shrink toward a pixel, so detail never aliases into blocky or crawling patterns.
+const mat3 OCT_ROT = mat3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64) * 2.03;
+float octW(float foot) { return 1.0 - smoothstep(0.25, 0.6, foot); }
+float fbm(vec3 p, float foot) {
   float s = 0.0, a = 0.5;
-  for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; }
+  for (int i = 0; i < 4; i++) {
+    float w = octW(foot);
+    if (w > 0.0) s += a * mix(0.5, vnoise(p), w); else s += a * 0.5;
+    p = OCT_ROT * p + 17.1; a *= 0.5; foot *= 2.03;
+  }
   return s / 0.9375;
 }
-float fbm2(vec3 p) { return (vnoise(p) * 0.667 + vnoise(p * 2.03 + 17.1) * 0.333); }
+float fbm2(vec3 p, float foot) {
+  return mix(0.5, vnoise(p), octW(foot)) * 0.667 + mix(0.5, vnoise(OCT_ROT * p + 17.1), octW(foot * 2.03)) * 0.333;
+}
+
+// World direction → body-fixed frame of a layer rotated by rot (same convention as geoUV),
+// so procedural detail is carried along with the texture instead of sliding under it.
+vec3 bodyFrame(vec3 n, float rot) {
+  float c = cos(rot), s = sin(rot);
+  return vec3(n.x * c - n.z * s, n.y, n.z * c + n.x * s);
+}
 
 // Cloud optics. Texture density → optical depth; reflectance from the Eddington
 // two-stream solution for a conservative slab with g ≈ 0.85 (scaled τ* = 0.15 τ),
@@ -345,6 +421,144 @@ float cloudTau(float d) {
 float cloudReflectance(float tau, float mu0) {
   float t = 0.225 * tau / (0.5 + max(mu0, 0.0));
   return t / (1.3333 + t);
+}
+
+// ── Volumetric clouds ──
+float gCloudLod, gCloudDetLod, gCloudReady, gCloudFoot;   // per-ray sampling state
+float gRotC, gRotS;                                        // cloud-frame rotation
+
+// Map density (0..1) at a world direction: base map, blended with the streamed 1 km tiles.
+float cloudMap(vec3 n) {
+  vec2 uv = geoUV(n, uEarthRot + uCloudRot);
+  float d = textureLod(uCloudTex, uv, gCloudLod).r;
+  if (gCloudReady > 0.0) {
+    vec4 w = uCloudDetWin;
+    vec2 t = uv * vec2(w.z, w.z * 0.5);
+    float dx = mod(t.x - w.x, w.z), dy = t.y - w.y;
+    if (dx < 8.0 && dy >= 0.0 && dy < 8.0) {
+      float e = smoothstep(0.15, 1.0, min(min(dx, 8.0 - dx), min(dy, 8.0 - dy)));
+      d = mix(d, textureLod(uCloudDet, t / 8.0, gCloudDetLod).r, gCloudReady * e);
+    }
+  }
+  return clamp((d - CLOUD_FLOOR) / (1.0 - CLOUD_FLOOR), 0.0, 1.0);
+}
+
+// Vertical extent of the cloud column for a given coverage (km).
+vec2 cloudSpan(float cov) {
+  return vec2(CLOUD_BOTTOM + 0.6 * cov, 1.0 + (CLOUD_CEIL - 1.0) * pow(cov, 1.7));
+}
+
+// Density 0..1 at p (km, world). full: include fine erosion (skipped in light marches).
+float cloudDensity(vec3 p, bool full, out float hn) {
+  float r = length(p);
+  vec3 n = p / r;
+  hn = -1.0;
+  float cov = cloudMap(n);
+  if (cov < 0.02) return 0.0;
+  vec2 span = cloudSpan(cov);
+  float tauCol = CLOUD_TAU * pow(cov, CLOUD_GAMMA);
+  if (!full) {
+    // Light-march density: coverage and column only (no noise) — about 5× cheaper, and
+    // plenty for the soft self-shadowing it feeds.
+    hn = (r - R_GROUND - span.x) / (span.y - span.x);
+    if (hn <= 0.0 || hn >= 1.0) return 0.0;
+    float prof = smoothstep(0.0, 0.08, hn) * (1.0 - smoothstep(0.45, 1.0, hn));
+    return prof * cov * 0.7 * clamp(tauCol * 0.75 / (0.45 * (span.y - span.x) * CLOUD_SIGMA), 0.02, 1.4);
+  }
+  vec3 pc = vec3(p.x * gRotC - p.z * gRotS, p.y, p.z * gRotC + p.x * gRotS);
+  float lodN = log2(max(gCloudFoot / 0.14, 1.0));                // 64 texels per 9 km
+  // One low-frequency fetch: r undulates the tops (decks are never one flat sheet),
+  // g varies thickness cell to cell (thinner cells read greyer) and warps the erosion.
+  vec2 lf = textureLod(uNoise3, pc / 30.0 + 0.7, max(lodN - 2.0, 0.0)).rg;
+  span.y = span.x + (span.y - span.x) * (0.75 + 0.5 * lf.r);
+  hn = (r - R_GROUND - span.x) / (span.y - span.x);
+  if (hn <= 0.0 || hn >= 1.0) return 0.0;
+  // flat-ish bases, rounded tops
+  float prof = smoothstep(0.0, 0.08, hn) * (1.0 - smoothstep(0.45, 1.0, hn));
+  float base = prof * cov;
+  // Erosion in the cloud's own frame: cell size follows cloud type — small cells in
+  // shallow cumulus, big billows in deep convection.
+  float sc = mix(6.0, 14.0, smoothstep(0.25, 0.8, cov));
+  float er = textureLod(uNoise3, (pc + (lf.grg - 0.5) * 6.0) / sc + 0.5 * cov, lodN + log2(9.0 / sc)).r;
+  er = mix(er, 0.95, smoothstep(1.5, 4.5, lodN));                // unresolvable from afar: no erosion
+  float k = 0.92 - 0.3 * cov;                                     // edges break up most
+  float d = clamp((base - (1.0 - er) * k) / max(1.0 - (1.0 - er) * k, 0.05), 0.0, 1.0);
+  if (d > 0.0 && lodN < 2.0) {                                    // wisps, only where resolvable
+    float f = textureLod(uNoise3, pc / 2.3 + 0.37, lodN + 2.0).g;
+    float wisp = mix(f, 1.0 - f, smoothstep(0.2, 0.7, hn));       // wispy bases, billowy tops
+    d = clamp(d - (1.0 - wisp) * 0.25 * (1.0 - d) * (1.0 - smoothstep(1.0, 2.0, lodN)), 0.0, 1.0);
+  }
+  // Optical depth follows the map (thin edges translucent, deep cores opaque): scale the
+  // extinction so the column's τ ≈ cloudTau of its map density.
+  float cellVar = mix(0.25 + 1.1 * lf.g * lf.g, 0.75, smoothstep(3.0, 6.0, lodN));
+  return d * clamp(tauCol * cellVar / (0.45 * (span.y - span.x) * CLOUD_SIGMA), 0.02, 1.4);
+}
+
+float phaseHG(float c, float g) {
+  float g2 = g * g;
+  return (1.0 - g2) / (4.0 * PI * pow(1.0 + g2 - 2.0 * g * c, 1.5));
+}
+
+// March the cloud slab along the view ray. Returns in-scattered radiance; T = transmittance.
+// tFirst: distance (from ro) to the first cloud met, for the atmosphere in front of it.
+vec3 marchClouds(vec3 ro, vec3 rd, vec3 L, float tIn, float tOut, out float T, out float tFirst) {
+  T = 1.0; tFirst = tOut;
+  vec3 rad = vec3(0.0);
+  float len = tOut - tIn;
+  // Empty-space skip: a blurred coverage mip at entry, middle and exit is nonzero anywhere
+  // near cloud, so a zero at all three means clear sky along the whole segment.
+  {
+    float l0 = gCloudLod;
+    gCloudLod = l0 + 3.0;
+    float any = cloudMap(normalize(ro + rd * tIn)) + cloudMap(normalize(ro + rd * (tIn + 0.5 * len)))
+              + cloudMap(normalize(ro + rd * tOut));
+    gCloudLod = l0;
+    if (any < 0.01) return rad;
+  }
+  int N = int(clamp(len / 0.85, 8.0, 24.0));
+  float dt = len / float(N);
+  float jitter = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+  float cosV = dot(rd, L);
+  // forward peak + back lobe; octaves of multiple scattering lose directionality
+  float ph0 = mix(phaseHG(cosV, -0.15), phaseHG(cosV, 0.8), 0.75);
+  float ph1 = mix(phaseHG(cosV, -0.1), phaseHG(cosV, 0.4), 0.75);
+  float ph2 = 1.0 / (4.0 * PI);
+  vec3 mid = ro + rd * (tIn + 0.5 * len);
+  float rMid = length(mid);
+  float muS = dot(mid, L) / rMid;
+  vec3 sunL = sunTransmittance(rMid, muS);
+  vec3 sky = skyIrradiance(muS) / PI;
+  for (int i = 0; i < 24; i++) {
+    if (i >= N || T < 0.02) break;
+    vec3 p = ro + rd * (tIn + (float(i) + jitter) * dt);
+    float hn;
+    float dens = cloudDensity(p, true, hn);
+    if (dens <= 0.0) continue;
+    float sig = dens * CLOUD_SIGMA;
+    // light march toward the Sun: optical depth through the cloud above/sunward
+    // (skipped for wisps too thin to matter — they're treated as unshadowed)
+    float tauL = 0.0;
+    float ds = 0.35;
+    vec3 q = p;
+    for (int k = 0; k < 3; k++) {
+      if (sig * dt < 0.02) break;
+      q += L * ds;
+      float h2;
+      tauL += cloudDensity(q, false, h2) * CLOUD_SIGMA * ds;
+      ds *= 2.6;
+    }
+    // multiple scattering (Wrenninge): successive octaves see a thinner, more isotropic cloud
+    // (weights tuned so thick decks reach the ~0.8 albedo real cumulus tops show)
+    float ms = exp(-tauL) * ph0 + 0.8 * exp(-tauL * 0.35) * ph1 + 0.6 * exp(-tauL * 0.12) * ph2;
+    ms *= 1.5;
+    vec3 S = sunL * ms + sky * (0.35 + 0.65 * hn);
+    float x = sig * dt;
+    float tr = exp(-x);
+    if (T > 0.999) tFirst = tIn + (float(i) + jitter) * dt;
+    rad += T * S * (1.0 - tr);               // ∫ σ S e^{-στ} with single-scattering albedo ≈ 1
+    T *= tr;
+  }
+  return rad;
 }
 
 vec3 sunDisk(vec3 rd) {
@@ -382,7 +596,14 @@ void main() {
   vec3 ro = uCamPos;
   vec3 L = uSunDir;
   // Like the stars, airglow only registers in long (night-side) exposures.
-  gAirglow = uAirglow * pow(max(textureLod(uExposure, vec2(0.5), 0.0).r / uNightGain.x, 1e-3), uNightGain.y);
+  float nightBoost = pow(max(textureLod(uExposure, vec2(0.5), 0.0).r / uNightGain.x, 1e-3), uNightGain.y);
+  gAirglow = uAirglow * nightBoost;
+  gMoonL = normalize(uMoonPos);
+  {
+    float alpha = degrees(acos(clamp(dot(uSunDir, -gMoonL), -1.0, 1.0)));     // lunar phase angle
+    float dM = MOON_R / length(uMoonPos);
+    gMoonE = 0.12 * dM * dM * pow(10.0, -0.4 * (0.026 * alpha + 4e-9 * pow(alpha, 4.0))) * uMoonGain * nightBoost;
+  }
 
   // Geometry and texture gradients are evaluated in uniform control flow, so that
   // derivative-based filtering stays valid on silhouette pixels.
@@ -392,7 +613,8 @@ void main() {
   vec3 nG = normalize(hitG ? ro + rd * tG.x : closest);
   vec2 tC = raySphere(ro, rd, R_CLOUD);
   bool shellC = tC.x > 0.0 && tC.y >= tC.x;
-  bool hitC = uCloudsOn > 0.5 && shellC;
+  vec2 tTop = raySphere(ro, rd, R_GROUND + CLOUD_CEIL);
+  bool hitC = uCloudsOn > 0.5 && tTop.y > 0.0 && tTop.y >= tTop.x;
   vec3 nC = normalize(shellC ? ro + rd * tC.x : closest);
   vec2 uvG = geoUV(nG, uEarthRot);
   vec2 uvC = geoUV(nC, uEarthRot + uCloudRot);
@@ -424,45 +646,36 @@ void main() {
   float t0 = max(tA.x, 0.0);
   vec3 p0 = ro + rd * t0;                          // rebase at the atmosphere entry
   float tEnd = (hitG ? tG.x : tA.y) - t0;
-  float tCl = hitC ? tC.x - t0 : tEnd;
+  float tCl = tEnd;
 
-  // ── Clouds ──
+  // ── Clouds (volumetric) ──
   vec3 cloudRad = vec3(0.0);
-  float cloudR = 0.0, cloudTdir = 1.0;
+  float cloudT = 1.0;
   if (hitC) {
-    float lodC = gradLod(gC, uCloudSize);
-    float d0 = textureGrad(uCloudTex, uvC, gC.xy, gC.zw).r;
-    float d = d0;
-    // Sub-texel breakup when the ~5 km texels are magnified (low orbit): ~3 km cells,
-    // then ~600 m cumulus-top structure once a texel spans many pixels.
-    float detail = clamp(-lodC * 0.6, 0.0, 1.0);
-    float mottle = 1.0;
-    if (detail > 0.0) {
-      vec3 pc = nC * R_CLOUD;
-      float fine = clamp(-lodC - 2.0, 0.0, 1.0);
-      float n1 = fbm(pc * 0.35);
-      float n2 = fine > 0.0 ? fbm2(pc * 1.7 + 11.0) : 0.5;
-      float nz = mix(n1, 0.75 * n1 + 0.25 * n2, fine);
-      d = clamp(d + (nz - 0.5) * 1.3 * detail * (sqrt(d * (1.0 - d)) + 0.12 * d), 0.0, 1.0);
-      mottle = mix(1.0, 0.85 + 0.3 * n2, fine * smoothstep(0.2, 0.6, d));
+    // per-ray sampling state: map LOD and 1 km tile readiness from the mid-level shell
+    gCloudLod = max(gradLod(gC, uCloudSize), 0.0);
+    gCloudReady = 0.0; gCloudDetLod = 0.0;
+    {
+      vec2 t, tuv; vec4 tg; float tl;
+      float wd = detWindow(uCloudDetWin, 8.0, uvC, gC, t, tuv, tg, tl);
+      if (wd > 0.0) { gCloudReady = readyCloud(t, uCloudDetWin) * (1.0 - smoothstep(1.0, 2.0, tl)); gCloudDetLod = max(tl, 0.0); }
     }
-    float tau = cloudTau(d);
-    float mu0 = dot(nC, L);
-    float muV = max(dot(nC, -rd), 0.03);
-    cloudTdir = exp(-tau / muV);
-    cloudR = cloudReflectance(tau, mu0);
-    // Cloud-top relief from the density gradient: tall, dense cells catch light on their
-    // sunward side and fall into shade behind — strongest near the terminator.
-    float tu = exp2(max(lodC, 0.0)) / uCloudSize.x, tv = exp2(max(lodC, 0.0)) / uCloudSize.y;
-    float dE = textureGrad(uCloudTex, uvC + vec2(tu, 0.0), gC.xy, gC.zw).r - d0;
-    float dN = textureGrad(uCloudTex, uvC - vec2(0.0, tv), gC.xy, gC.zw).r - d0;
-    float cosLat = max(sqrt(1.0 - nC.y * nC.y), 0.05);
-    vec3 east = normalize(vec3(nC.z, 0.0, -nC.x) + vec3(0.0, 0.0, 1e-5));
-    vec3 north = cross(nC, east);
-    vec2 grad = vec2(dE / (2.0 * PI * R_CLOUD * cosLat * tu), dN / (PI * R_CLOUD * tv));
-    vec3 nb = normalize(nC - CLOUD_RELIEF * (grad.x * east + grad.y * north));
-    float lit = max(dot(nb, L) + 0.04, 0.0) / 1.04 * mottle;
-    cloudRad = cloudR / PI * (sunTransmittance(R_CLOUD, mu0) * lit + skyIrradiance(mu0));
+    float rot = uEarthRot + uCloudRot;
+    gRotC = cos(rot); gRotS = sin(rot);
+    gCloudFoot = (shellC ? tC.x : length(ro)) * uPixelAngle;
+    // slab segment: from entering the cloud ceiling to the cloud floor / ground / exit
+    float tIn = max(tTop.x, 0.0);
+    vec2 tBot = raySphere(ro, rd, R_GROUND + CLOUD_BOTTOM);
+    float tOut = (tBot.x > 0.0 && tBot.y >= tBot.x) ? tBot.x : tTop.y;
+    if (hitG) tOut = min(tOut, tG.x);
+    float tFirst;
+    cloudRad = marchClouds(ro, rd, L, tIn, tOut, cloudT, tFirst);
+    tCl = clamp(tFirst - t0, 0.0, tEnd);
+    // moonlight on the cloud deck (night side), as an albedo-like term
+    vec3 nMid = normalize(ro + rd * tFirst);
+    float muM = dot(nMid, gMoonL);
+    if (muM > 0.0) cloudRad += (1.0 - cloudT) * 0.8 / PI * transmittance(R_CLOUD, muM) * muM * gMoonE;
+    if (cloudT > 0.995) { hitC = false; tCl = tEnd; }
   }
 
   // ── Surface ──
@@ -470,15 +683,35 @@ void main() {
   if (hitG) {
     vec3 n = nG;
     vec3 pg = n * R_GROUND;
+    vec3 pb = bodyFrame(n, uEarthRot) * R_GROUND;     // procedural detail rides with the surface
+    float footG = tG.x * uPixelAngle / sqrt(max(dot(n, -rd), 0.05));
     float lodG = gradLod(gG, uAlbedoSize);
     // Light that reaches the eye through cloud is mostly diffusely scattered: blur what's under it.
-    float veilW = hitC ? clamp(cloudTdir / max(1.0 - cloudR, 1e-3), 0.0, 1.0) : 1.0;
+    float veilW = hitC ? smoothstep(0.05, 0.7, cloudT) : 1.0;
     vec4 alb = textureGrad(uAlbedo, uvG, gG.xy, gG.zw);
+    float li = textureGrad(uLights, uvG, gG.xy, gG.zw).r;
+    // Blend in streamed detail, coarse to fine; each finer level overrides where it's loaded.
+    float detLod = lodG;
+    #define DETAIL_LEVEL(I, READY) { vec2 t, tuv; vec4 tg; float tl; \
+      float wd = detWindow(uDetWin[I], DET_WINDOW, uvG, gG, t, tuv, tg, tl); \
+      if (wd > 0.0) wd *= READY(t, uDetWin[I]); \
+      if (wd > 0.0) { alb = mix(alb, textureGrad(uDetA, vec3(tuv, float(I)), tg.xy, tg.zw), wd); \
+                      li = mix(li, textureGrad(uDetL, vec3(tuv, float(I)), tg.xy, tg.zw).r, wd); \
+                      detLod = mix(detLod, tl, wd); } }
+    DETAIL_LEVEL(0, readySurf0)
+    DETAIL_LEVEL(1, readySurf1)
+    DETAIL_LEVEL(2, readySurf2)
     vec3 albedo = alb.rgb;
     float water = alb.a;
     if (veilW < 0.98) albedo = mix(textureLod(uAlbedo, uvG, lodG + 4.0).rgb, albedo, veilW);
-    float detail = clamp(-lodG * 0.5, 0.0, 1.0);
-    if (detail > 0.0) albedo *= 1.0 + (fbm(pg * 0.6) - 0.5) * 0.35 * detail * (1.0 - water);
+    // Sea ice is bright in every channel: keep it out of the water mask (no glint, no tint).
+    water *= 1.0 - smoothstep(0.15, 0.45, min(albedo.r, min(albedo.g, albedo.b)));
+    // Blue Marble's open ocean is ~3.5× darker than clear-water reflectance (~0.002, 0.006,
+    // 0.025 linear): lift dark open water only, so shallow-bank turquoise stays as imaged.
+    float deep = 1.0 - smoothstep(0.012, 0.05, max(albedo.g, albedo.b));
+    albedo *= mix(vec3(1.0), vec3(3.3, 4.0, 3.6), water * deep);
+    float detail = clamp(-detLod * 0.5, 0.0, 1.0);
+    if (detail > 0.0) albedo *= 1.0 + (fbm(pb * 0.6, footG * 0.6) - 0.5) * 0.35 * detail * (1.0 - water);
 
     vec3 east = normalize(vec3(n.z, 0.0, -n.x) + vec3(0.0, 0.0, 1e-5));
     vec3 north = cross(n, east);
@@ -511,8 +744,22 @@ void main() {
     float NoV = max(dot(n, V), 1e-3);
     float Fv = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
     // Wind fields (~200 km, ~30 km) plus ~5–15 km slicks that show up in close-range glint.
-    float rough = 0.12 + 0.11 * vnoise(pg * 0.0045) + 0.04 * vnoise(pg * 0.03);
-    if (detail > 0.0) rough *= mix(1.0, 0.55 + 0.9 * fbm2(pg * vec3(0.07, 0.18, 0.07)), detail);
+    float rough = 0.07 + 0.09 * vnoise(pb * 0.0045) + 0.04 * mix(0.5, vnoise(pb * 0.03), octW(footG * 0.03));
+    // Wind-aligned slicks and wind rows: calm streaks a few km wide, tens of km long, that
+    // give real glint its streaky texture. Stretched along a slowly turning wind field.
+    {
+      vec3 nb = pb / R_GROUND;
+      vec3 eB = normalize(vec3(nb.z, 0.0, -nb.x) + vec3(0.0, 0.0, 1e-5));
+      vec3 nB = cross(nb, eB);
+      float wa = 6.2832 * vnoise(pb * 0.0015 + 3.0);
+      vec3 across = cos(wa) * nB - sin(wa) * eB;
+      vec3 pw = pb * 0.03 + across * dot(pb, across) * 0.5;      // ~17× finer across the wind
+      float footW = footG * 0.33;
+      float sl = mix(0.5, vnoise(pw), octW(footW)) * 0.65 + mix(0.5, vnoise(pw * 2.1 + 5.0), octW(footW * 2.1)) * 0.35;
+      rough *= mix(1.0, 0.22, smoothstep(0.56, 0.66, sl));       // slicks: much smoother water
+      rough *= mix(1.0, 1.5, smoothstep(0.42, 0.28, sl));        // rougher wind rows between
+    }
+    if (detail > 0.0) rough *= mix(1.0, 0.55 + 0.9 * fbm2(pb * vec3(0.07, 0.18, 0.07), footG * 0.18), detail);
     vec3 H = normalize(L + V);
     float NoL = max(mu0, 0.0), NoH = max(dot(n, H), 0.0), VoH = max(dot(V, H), 0.0);
     float a2 = rough * rough;
@@ -527,11 +774,27 @@ void main() {
 
     vec3 surf = mix(land, sea, water);
 
+    // Moonlight on the ground, and a moon glint on the water.
+    float muMg = dot(n, gMoonL);
+    if (muMg > 0.0 && gMoonE > 1e-6) {
+      vec3 Em = transmittance(R_GROUND, muMg) * gMoonE;
+      vec3 Hm = normalize(gMoonL + V);
+      float NoHm = max(dot(n, Hm), 0.0);
+      float ddm = NoHm * NoHm * (a2 - 1.0) + 1.0;
+      float specM = a2 / (PI * ddm * ddm) * 0.25 / max(NoV, 0.05) * (0.02 + 0.98 * pow(1.0 - max(dot(V, Hm), 0.0), 5.0));
+      surf += albedo / PI * Em * max(dot(ns, gMoonL), 0.0) + water * Em * specM * veilW;
+    }
+
     // City lights switch on after sunset; through cloud they bloom into soft glows.
-    float li = textureGrad(uLights, uvG, gG.xy, gG.zw).r;
     if (veilW < 0.98) li = mix(textureLod(uLights, uvG, lodG + 3.5).r, li, veilW);
     float on = smoothstep(0.02, -0.12, mu0);
-    vec3 lightCol = mix(vec3(1.0, 0.55, 0.22), vec3(1.0, 0.78, 0.55), smoothstep(0.4, 1.0, li));
+    // Magnified, the ~5 km light texels break up into bright cores and road-lit clumps.
+    if (detail > 0.0) {
+      float sp = vnoise(pb * 0.9) * 0.5 + vnoise(pb * 2.6 + 3.0) * 0.5;
+      li *= mix(1.0, 0.4 + 0.6 * sp * sp / 0.3, detail);
+    }
+    // Sodium orange in the suburbs, whiter LED/metal-halide cores downtown.
+    vec3 lightCol = mix(vec3(1.0, 0.42, 0.1), vec3(1.0, 0.74, 0.42), smoothstep(0.5, 1.0, li));
     surf += uLightsGain * lightCol * pow(li, 2.2) * on;
 
     groundRad = surf;
@@ -558,8 +821,8 @@ void main() {
     vec3 SB = vec3(0.0), TB = vec3(1.0);
     int nB = int(clamp(uSteps * 0.4, 4.0, 12.0));
     integrateAtmosphere(p0, rd, tCl, tEnd, nB, hitG ? 1.0 : 0.0, phR, phM, SB, TB);
-    col = SA + TA * (cloudRad + (1.0 - cloudR) * (SB + TB * surfRad));
-    bgT = hitG ? 0.0 : dot(TA * TB, vec3(1.0 / 3.0)) * (1.0 - cloudR) * farT;
+    col = SA + TA * (cloudRad + cloudT * (SB + TB * surfRad));
+    bgT = hitG ? 0.0 : dot(TA * TB, vec3(1.0 / 3.0)) * cloudT * farT;
   } else {
     col = SA + TA * surfRad;
     bgT = hitG ? 0.0 : dot(TA, vec3(1.0 / 3.0)) * farT;
@@ -636,6 +899,7 @@ uniform float uReset;
 uniform float uHold;
 uniform float uKey;
 uniform vec2 uRange;
+uniform float uDayFloor;      // daylight scenes: shot at near-fixed manual exposure
 void main() {
   float sumW = 0.0, sumP = 0.0;
   for (int y = 0; y < 12; y++) {
@@ -648,7 +912,7 @@ void main() {
       sumW += w;
     }
   }
-  float m = pow(sumP / sumW, 1.0 / 3.0);
+  float m = max(pow(sumP / sumW, 1.0 / 3.0), uDayFloor);
   float target = clamp(uKey / max(m, 1e-7), uRange.x, uRange.y);
   float prev = texture(uPrev, vec2(0.5)).r;
   float lp = log2(max(prev, 1e-6)), lt = log2(target);
@@ -657,20 +921,42 @@ void main() {
   gl_FragColor = vec4(e, 0.0, 0.0, 1.0);
 }`;
 
-// Final: exposure, optical PSF mix, cos² falloff, AgX, sRGB, sensor noise + dither.
+// Final: the camera. Everything a real lens + window + sensor adds to the image, in order:
+//   window/lens  barrel distortion, field-curvature softness toward the corners, lateral CA,
+//                faint double images from the Cupola's parallel panes
+//   grime        a faint haze from the local scene light; under the Sun, a broad veiling
+//                glow that out-of-focus smears only modulate softly, plus faint fine rays
+//                from wipe scratches
+//   aperture     7-blade diffraction starburst (14 spikes), wavelength-scaled → colour fringes
+//   reflections  large, very soft ghosts along the Sun–centre axis, tinted by the coatings
+//   sensor       cos⁴ + mechanical vignetting, dust shadows, ISO-dependent shot/read noise,
+//                a few hot pixels in long exposures
+//   output       AgX, picture profile, dither
+// Flare terms are in scene radiance per unit solar illuminance (E_sun · fraction / solid angle),
+// so they hold their brightness relative to the planet at any zoom.
 export const COMPOSITE_FRAG = /* glsl */ `
 uniform sampler2D uHDR;
 uniform sampler2D uBloom;
 uniform sampler2D uExposure;
+uniform sampler2D uDirt;          // r grime, g sensor dust, b large greasy patches, a scratch angle
+uniform vec2 uDirtScale;          // screen → square dirt texture (cover fit)
 uniform float uBloomStrength;
 uniform float uBloomNorm;
 uniform float uTime;
-uniform float uGrain;
 uniform vec2 uTanHalf;
-// AgX "look" in ASC-CDL terms (power, saturation): a camera picture profile's gentle
-// contrast/saturation over AgX's deliberately flat base.
-uniform vec2 uLook;
+uniform vec2 uLook;               // AgX look (power, saturation) — a camera picture profile
+uniform vec2 uTexel;              // 1 / HDR size
+uniform vec3 uSun;                // xy: Sun in screen uv (may be off-screen), z: visible illuminance
+uniform vec4 uOptics;             // CA, distortion, edge softness, pane-ghost strength
+uniform vec4 uGrime;              // haze, sun scatter, streaks, sensor dust
+uniform vec3 uFlare;              // starburst, ghosts, iridescence
+uniform float uGrimeSun;          // how strongly grime shows when the Sun lights it
+uniform float uGrimeScene;        // … and when bright parts of the scene light it
+uniform vec2 uNoise;              // (day-side reference exposure, read-noise floor)
 varying vec2 vUv;
+
+const float PI = 3.14159265359;
+const vec3 LAMBDA = vec3(611.0, 549.0, 464.0) / 549.0;     // channel wavelengths, relative
 
 // AgX (Sobotka), Filament/three.js fit.
 vec3 agxContrast(vec3 x) {
@@ -700,20 +986,207 @@ vec3 agx(vec3 c) {
 vec3 toSRGB(vec3 c) {
   return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 }
+
 float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
 }
+float vnoise2(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1, 0)), f.x), mix(hash12(i + vec2(0, 1)), hash12(i + vec2(1, 1)), f.x), f.y);
+}
+// Grime density, slightly out of focus; off != 0 samples red/blue displaced (dispersion).
+vec3 grimeRGB(vec2 uv, vec2 off) {
+  return vec3(textureLod(uDirt, uv + off, 1.2).r, textureLod(uDirt, uv, 1.2).r, textureLod(uDirt, uv - off, 1.2).r);
+}
+// Forward-scattering lobe of grime (normalised 2-D Lorentzian, wavelength-scaled angle).
+vec3 lobeG(vec3 thl) {
+  const float WG = 0.14;
+  return 1.0 / (2.0 * PI * WG * WG) * pow(1.0 + thl * thl / (WG * WG), vec3(-1.5)) / (LAMBDA * LAMBDA);
+}
+float gauss(vec2 seed) {           // ≈ N(0, 1)
+  return (hash12(seed) + hash12(seed + 1.7) + hash12(seed + 3.1) + hash12(seed + 5.9) - 2.0) * 1.732;
+}
+
+// Gaussian noise interpolated between pixel centres: the ~2 px correlation demosaicing leaves.
+float demosaicNoise(vec2 p, vec2 seed) {
+  vec2 i = floor(p * 0.45), f = fract(p * 0.45);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = gauss(i + seed), b = gauss(i + vec2(1, 0) + seed);
+  float c = gauss(i + vec2(0, 1) + seed), d = gauss(i + vec2(1, 1) + seed);
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y) * 1.6;      // restore variance lost to blending
+}
+
+
+// Field curvature: the image softens toward the corners.
+vec3 tap(vec2 uv, float r) {
+  if (r < 0.35) return texture(uHDR, uv).rgb;
+  vec2 o = uTexel * r;
+  return (texture(uHDR, uv).rgb * 2.0 + texture(uHDR, uv + vec2(o.x, o.y)).rgb + texture(uHDR, uv + vec2(-o.x, o.y)).rgb
+        + texture(uHDR, uv + vec2(o.x, -o.y)).rgb + texture(uHDR, uv - o).rgb) / 6.0;
+}
+
 void main() {
-  vec3 c = mix(texture(uHDR, vUv).rgb, texture(uBloom, vUv).rgb * uBloomNorm, uBloomStrength);
-  c *= texture(uExposure, vec2(0.5)).r;
+  vec2 aspect = vec2(uTanHalf.x / uTanHalf.y, 1.0);
+  float angPerUnit = 2.0 * uTanHalf.y;                 // radians per screen-height unit
+  float omega = angPerUnit * angPerUnit;               // sr per (screen-height unit)²
+
+  // ── Lens geometry: mild barrel distortion, scaled so the corners stay in frame.
+  vec2 q = vUv - 0.5;
+  float r2 = dot(q * aspect, q * aspect) / dot(0.5 * aspect, 0.5 * aspect);   // 0 centre, 1 corner
+  vec2 qd = q * (1.0 + uOptics.y * r2) / (1.0 + uOptics.y);
+  vec2 uv = 0.5 + qd;
+  float soft = uOptics.z * r2 * r2;
+
+  // Lateral CA: red imaged larger than blue, growing with field angle.
+  vec3 hdr = vec3(tap(0.5 + qd * (1.0 + uOptics.x * r2), soft).r,
+                  tap(uv, soft).g,
+                  tap(0.5 + qd * (1.0 - uOptics.x * r2), soft * 1.2).b);
+  // The Cupola stacks four panes: each parallel pair adds a faint, slightly shifted copy.
+  hdr += uOptics.w * (texture(uHDR, uv + vec2(0.0031, -0.0052)).rgb * vec3(0.85, 1.0, 1.1)
+                    + 0.4 * texture(uHDR, uv + vec2(0.0068, -0.0109)).rgb * vec3(1.1, 0.95, 0.85));
+
+  vec3 glare = texture(uBloom, uv).rgb * uBloomNorm;
+  vec3 c = mix(hdr, glare, uBloomStrength);
+
+  vec4 dirt = textureLod(uDirt, 0.5 + q * uDirtScale, 0.0);
+
+  // Window grime, far out of focus. Grime this far from focus doesn't image as shapes: it
+  // spreads every bright source into a broad veil over the whole frame (a wider, heavier
+  // PSF tail). The smears only vary that veil gently (±20%) across the glass — they are
+  // never seen as objects of their own.
+  float smudge = smoothstep(0.02, 0.8, textureLod(uDirt, 0.5 + q * uDirtScale, 5.0).b);
+  c += glare * uGrime.x * 0.12 * (0.8 + 0.4 * smudge);
+  // Bright cloud, ice and the limb light the grime too: it shows faintly against them.
+  vec2 gq = 0.5 + q * uDirtScale;
+  c += glare * grimeRGB(gq, vec2(0.0)) * uGrimeScene;
+
+  // ── Sun-driven flare (only when the Sun is up in or near the field) ──
+  float E = uSun.z;
+  if (E > 0.0) {
+    vec2 s = (vUv - 0.5) * aspect;                     // screen-height units, centred
+    vec2 sunS = (uSun.xy - 0.5) * aspect;
+    vec2 d = s - sunS;
+    float th = length(d) * angPerUnit;                 // angle from the Sun, radians
+
+    // Window grime. Sunlight reaches the lens through one pupil-sized patch of glass, and
+    // the grime in that patch scatters it: the patch sets the glare's strength and shape.
+    // As the Sun moves in the frame the patch slides over the glass, so the glare morphs
+    // with it. Scattering angles grow with wavelength — red spreads further than blue —
+    // which gives a dirty window's warm outer fringe and faint coloured corona.
+    vec2 patchUV = 0.5 + (uSun.xy - 0.5) * uDirtScale;
+    float load = 0.4 + 1.2 * textureLod(uDirt, patchUV, 4.0).r;
+    vec2 dir = d / max(length(d), 1e-6);
+    // Irregular angular lobes (the smears' scattering pattern), smooth in angle and radius,
+    // reseeded by where the patch sits on the glass.
+    float lobes = vnoise2(dir * 2.2 + patchUV * 9.0) * 0.6 + vnoise2(dir * 5.0 + patchUV * 17.0 + 3.1) * 0.4;
+    lobes = mix(lobes, vnoise2(dir * 3.0 + th * 25.0 + patchUV * 5.0), 0.35);
+    vec3 thl = th / LAMBDA;
+    const float W1 = 0.10, W2 = 0.022;
+    vec3 lobe = (0.7 / (2.0 * PI * W1 * W1) * pow(1.0 + thl * thl / (W1 * W1), vec3(-1.5))
+               + 0.3 / (2.0 * PI * W2 * W2) * pow(1.0 + thl * thl / (W2 * W2), vec3(-1.5))) / (LAMBDA * LAMBDA);
+    c += E * uGrime.y * load * lobe * (0.6 + 0.8 * lobes) * vec3(0.9, 0.97, 1.08);
+
+    // The grime itself, lit by the Sun: each smear, print, wipe mark and speck scatters the
+    // sunlight falling on it forward into the lens, so it shows as a faint luminous shape —
+    // brightest toward the Sun, gone a few tens of degrees away. Slightly defocused, and
+    // sampled a little toward / away from the Sun per channel: scattering spreads red
+    // further than blue, so edges pick up a dispersion fringe that follows the Sun.
+    vec3 grimeLit = E * uGrime.y * lobeG(thl) * grimeRGB(gq, -dir * 0.005 * uDirtScale);
+    c += grimeLit * uGrimeSun;
+
+    // Corona: grime particles of similar size (~20 µm) diffract into faint coloured rings.
+    // Broken up like real grime: particle sizes vary across the glass, so the ring radius
+    // and strength wander with angle; in places it vanishes.
+    float rj = vnoise2(dir * 4.0 + patchUV * 13.0 + 5.0);
+    vec3 xr = th * (0.82 + 0.36 * rj) / (0.034 * LAMBDA);
+    vec3 ring = exp(-pow((xr - 1.0) / 0.25, vec3(2.0))) + 0.35 * exp(-pow((xr - 1.85) / 0.22, vec3(2.0)));
+    float ringAmt = smoothstep(0.3, 0.8, vnoise2(dir * 3.0 + patchUV * 7.0 + 11.0));
+    c += E * uGrime.y * 0.05 * load * ringAmt * ring / 0.0032;
+
+    // Diffraction streaks from wipe scratches: light is thrown perpendicular to the
+    // scratch direction, through the Sun. Read the scratch angle near the Sun's image on
+    // the glass; first-order spectra sit further out for longer wavelengths.
+    vec4 sd = textureLod(uDirt, 0.5 + (uSun.xy - 0.5) * uDirtScale, 5.0);
+    for (int k = 0; k < 2; k++) {
+      float a = sd.a * PI + 1.5707963 + (k == 0 ? 0.0 : 1.05);
+      float wk = k == 0 ? 1.0 : 0.45;
+      vec2 sdir = vec2(cos(a), sin(a));
+      float along = abs(dot(d, sdir)) * angPerUnit;
+      float perp = abs(dot(d, vec2(-sdir.y, sdir.x))) * angPerUnit;
+      const float SW = 0.0016, SL = 0.06, ORDER1 = 0.11;
+      float sw = SW * (1.0 + along / 0.04);             // streaks fan out with distance
+      float core = exp(-perp * perp / (sw * sw)) / (sw * SL) * pow(1.0 + along / SL, -1.3);
+      vec3 spec = 1.0 + 2.2 * exp(-pow((along / (ORDER1 * LAMBDA) - 1.0) / 0.22, vec3(2.0)))
+                      + 0.9 * exp(-pow((along / (2.0 * ORDER1 * LAMBDA) - 1.0) / 0.15, vec3(2.0)));
+      c += E * uGrime.z * wk * (0.3 + sd.r) * core * spec;
+    }
+
+    // Aperture starburst: 7 blades → 14 spikes; each wavelength's pattern scales with λ.
+    float phi = atan(d.y, d.x) + 0.21;
+    vec3 thc = th / LAMBDA;
+    float off = abs(mod(phi, PI / 7.0) - PI / 14.0);
+    float SPW = 0.0011;
+    vec3 perpS = thc * sin(PI / 14.0 - off);
+    const float T0 = 0.0045;
+    vec3 spike = exp(-perpS * perpS / (SPW * SPW)) * pow(T0 / (thc + T0), vec3(3.0)) / (T0 * SPW);
+    c += E * uFlare.x * spike;
+
+    // Ghosts: inter-reflections image the aperture along the Sun–centre axis.
+    const int NG = 4;
+    float gk[9] = float[9](-0.32, -0.55, -0.85, -1.15, -1.6, 0.42, 0.18, -2.1, -0.08);
+    float gr[9] = float[9](0.12, 0.22, 0.08, 0.34, 0.16, 0.25, 0.06, 0.45, 0.05);
+    vec3 gt[9] = vec3[9](vec3(0.55, 1.0, 0.6), vec3(1.0, 0.65, 0.35), vec3(0.6, 0.8, 1.0),
+                         vec3(0.5, 0.95, 0.55), vec3(1.0, 0.7, 0.45), vec3(1.0, 0.6, 0.5),
+                         vec3(0.7, 0.6, 1.0), vec3(0.55, 0.9, 0.8), vec3(1.0, 0.95, 0.7));
+    for (int i = 0; i < NG; i++) {
+      vec3 g;
+      for (int ch = 0; ch < 3; ch++) {
+        vec2 gc = sunS * (gk[i] * (1.0 + 0.025 * (float(ch) - 1.0)));   // dispersion along the axis
+        // Defocused far from any image plane: a very soft disc, no polygon edge or rim.
+        g[ch] = 1.0 - smoothstep(0.1, 1.0, length(s - gc) / gr[i]);
+      }
+      c += E * uFlare.y * gt[i] * g / (PI * gr[i] * gr[i] * omega);
+    }
+  }
+
+  // Sensor dust: soft shadows, clearest over bright, even areas.
+  c *= 1.0 - dirt.g * uGrime.w;
+
+  // ── Exposure and sensor ──
+  float ev = texture(uExposure, vec2(0.5)).r;
+  c *= ev;
   vec2 tp = (vUv * 2.0 - 1.0) * uTanHalf;
-  c /= 1.0 + dot(tp, tp);
-  c = toSRGB(agx(c));
+  float cos2 = 1.0 / (1.0 + dot(tp, tp));
+  c *= cos2 * cos2;                                   // natural cos⁴ falloff
+  c *= 1.0 - 0.3 * smoothstep(0.6, 1.0, r2);          // mechanical vignetting
+
+  // Photon shot noise (∝ √signal) and read noise, both scaled by ISO gain.
   vec2 seed = gl_FragCoord.xy + fract(uTime * 13.37) * 311.0;
-  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c += (hash12(seed) - 0.5) * uGrain * (0.35 + sqrt(luma));
+  // Demosaicing correlates the noise over ~2 px, and the in-camera JPEG smooths chroma into
+  // faint low-frequency blotches: luminance grain on top of slow colour mottle.
+  vec2 fseed = vec2(fract(uTime * 13.37), fract(uTime * 7.31)) * 997.0;
+  float nl = demosaicNoise(gl_FragCoord.xy, fseed);
+  vec3 nc = vec3(demosaicNoise(gl_FragCoord.xy * 0.25, fseed + 23.0),
+                 0.0,
+                 demosaicNoise(gl_FragCoord.xy * 0.25, fseed + 47.0));
+  // In-camera noise reduction keeps high-ISO frames soft and mostly grey: noise grows with
+  // the square root of the gain, and chroma is reduced to a faint mottle.
+  // ISO gain: the metered exposure relative to a day-side frame (computed here on the GPU —
+  // reading the exposure back to the CPU would stall the pipeline).
+  float iso = max(1.0, ev / uNoise.x);
+  float g = sqrt(iso);
+  vec3 sigma = sqrt(max(c, 0.0) * 0.00008 * g) + uNoise.y * g;
+  c = max(c + sigma * (nl + 0.12 * vec3(nc.x, -0.5 * (nc.x + nc.z), nc.z)), 0.0);
+
+  c = toSRGB(agx(c));
+  // Hot pixels: fixed in position, only showing in long, high-gain exposures.
+  float hp = hash12(floor(gl_FragCoord.xy) * 1.31);
+  if (hp > 0.99996) c += vec3(hash12(gl_FragCoord.xy), 0.5, hash12(gl_FragCoord.yx)) * 0.25 * clamp(iso / 8.0 - 0.2, 0.0, 1.0);
+  // A whisper of veiling glare: ISS frames keep space essentially black.
+  c = c * 0.996 + vec3(0.002, 0.0025, 0.003);
   c += (hash12(seed + 71.3) + hash12(seed + 19.1) - 1.0) / 255.0;
   gl_FragColor = vec4(c, 1.0);
 }`;

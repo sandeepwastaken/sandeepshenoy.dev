@@ -18,8 +18,8 @@
       --sub:       #2c3035;
       --sub-alt:   #262a2e;
       --text:      #d1d0c5;
-      --sub-text:  #6f7480;
-      --dim:       #4b5058;
+      --sub-text:  #9199a3;   /* 5.25:1 on --bg — passes WCAG AA body */
+      --dim:       #4b5058;   /* decorative only (borders, inactive dots) — NOT for text */
       --main:      #7fb2e6;     /* the one accent */
       --main-soft: rgba(127, 178, 230, .18);
       --error:     #ca4754;
@@ -121,7 +121,7 @@
       font-size: 12px;
       margin: 0 0 40px;
     }
-    .subhead span { color: var(--dim); }
+    .subhead span { color: var(--sub-text); opacity: .55; }
 
     /* ============================================================
        Stats — flat, mono, no boxes
@@ -281,7 +281,7 @@
       font-weight: 400;
       text-transform: lowercase;
     }
-    .section-title span { color: var(--dim); margin-left: 8px; }
+    .section-title span { color: var(--sub-text); margin-left: 8px; }
 
     .lower {
       display: grid;
@@ -330,7 +330,7 @@
     }
     .cmp:last-child { border-bottom: 0; padding-bottom: 0; }
     .cmp .lbl { color: var(--sub-text); font-size: 12px; }
-    .cmp .lbl small { display: block; color: var(--dim); font-size: 11px; margin-top: 2px; }
+    .cmp .lbl small { display: block; color: var(--sub-text); font-size: 11px; margin-top: 2px; opacity: .8; }
     .cmp .num {
       font-size: 22px;
       font-weight: 500;
@@ -641,7 +641,7 @@ function renderApp(root, data) {
       const n = d.kept.length;
 
       if (!n) {
-        c.fillStyle = "#6f7480";
+        c.fillStyle = "#9199a3";
         c.font = "12px 'JetBrains Mono', ui-monospace, monospace";
         c.textAlign = "center";
         c.textBaseline = "middle";
@@ -655,7 +655,7 @@ function renderApp(root, data) {
       // ---- grid + Y labels
       c.strokeStyle = "#33383d";
       c.lineWidth = 1;
-      c.fillStyle = "#6f7480";
+      c.fillStyle = "#9199a3";
       c.font = "10px 'JetBrains Mono', ui-monospace, monospace";
       c.textAlign = "right";
       c.textBaseline = "middle";
@@ -695,7 +695,7 @@ function renderApp(root, data) {
 
       // ---- X labels (align edges inward so ticks don't clip)
       c.textBaseline = "top";
-      c.fillStyle = "#6f7480";
+      c.fillStyle = "#9199a3";
       const xTickCount = W > 700 ? 6 : 4;
       for (let i = 0; i < xTickCount; i++) {
         const idx = Math.round((i / (xTickCount - 1)) * (n - 1));

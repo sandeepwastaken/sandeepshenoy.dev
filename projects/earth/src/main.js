@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { OrbitalCamera } from './camera.js';
 import { gmst, sunEquatorial, moonEquatorial, equatorialToWorld } from './astro.js';
 import { createStars } from './stars.js';
+import { LENS_DIRT_FRAG } from './lensdirt.js';
+import { DetailStreamer, SURFACE_WINDOW, CLOUD_WINDOW } from './detail.js';
+import { createCloudNoise } from './noise3d.js';
 import * as GLSL from './shaders.js';
 
 // Scene unit = one Earth radius; the planet shader works in km.
@@ -13,8 +16,11 @@ const TIMELAPSE = 300;
 const CLOUD_DRIFT = 0.03;
 // City lights are ~10⁵× dimmer than daylight in reality; this keeps them a few stops
 // under the day side so they appear with exposure, as in long ISS night exposures.
-const LIGHTS_GAIN = 0.009;
-const AIRGLOW = 1.6e-8;          // × (E/E_day)^1.8 → ~1.5e-6 per km at night-side exposure
+const LIGHTS_GAIN = 0.018;
+// Moonlight gets the same long-exposure compression as the city lights: a full Moon lights
+// clouds to roughly what an ISS night frame (ISO 12800+, ~1/4 s) shows.
+const MOON_GAIN = 45;
+const AIRGLOW = 0.6e-8;          // × (E/E_day)^1.8 → ~0.6e-6 per km at night-side exposure
 // The metered exposure spans ~12× (day → night side) where a real camera spans ~10⁵×
 // (1/1000 s f/8 → 1/10 s f/1.4 ISO 6400). Stars therefore get an extra (E/E_day)^1.8 on
 // top of the shared exposure: day-side frames keep a black sky with only Sirius-class
@@ -26,6 +32,19 @@ const DAY_EXPOSURE = 7;
 // the halo (0.5 → intensity ∝ θ⁻³, typical of measured veiling-glare tails).
 const BLOOM_STRENGTH = 0.025;
 const BLOOM_FALLOFF = 0.5;
+// The camera's imperfections (see COMPOSITE_FRAG). Optics: lateral CA, barrel distortion,
+// corner softness (px), Cupola pane double-image strength.
+const OPTICS = [0.0015, 0.01, 0.6, 0.0];
+// Grime: veil (fraction of local glare), Sun scatter (fraction of E_sun into the veiling lobe),
+// scratch streaks, sensor-dust shadow depth.
+const GRIME = [0.8, 0.0012, 3e-7, 0.04];
+// Flare: starburst, per-ghost reflected fraction (~two coated surfaces), film iridescence.
+// Matched to ISS frames shot into the Sun: a broad veiling glow, faint fine rays, and a few
+// huge, very soft ghosts — no crisp aperture shapes, no visible smudge texture.
+// Visible grime: lit by the Sun (× the veiling-lobe energy) and by the scene's own glare.
+const GRIME_SUN = 6.0;
+const GRIME_SCENE = 0.7;
+const FLARE = [2e-7, 4e-5, 0.0];
 
 const loadingEl = document.getElementById('loading');
 const progressFill = document.getElementById('progress-fill');
@@ -55,7 +74,9 @@ const weakGPU = /SwiftShader|llvmpipe|Mali|Adreno|PowerVR|Intel\(R\) (HD|UHD)/i.
 const highTier = renderer.capabilities.maxTextureSize >= 8192 && !mobile && !weakGPU
   && (navigator.deviceMemory ?? 8) >= 4;
 const MAX_DPR = Math.min(window.devicePixelRatio || 1, 2);
-let renderScale = highTier ? 1 : 0.75;
+// Start below full resolution on high-DPI screens (the volumetric clouds are per-pixel
+// raymarched); adaptResolution then settles where frames hold ~60 fps.
+let renderScale = highTier ? (MAX_DPR > 1.5 ? 0.7 : 1) : 0.6;
 
 const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.001, 100);
 const rig = new OrbitalCamera(camera, renderer.domElement);
@@ -112,12 +133,18 @@ const planet = new Pass(GLSL.PLANET_FRAG, {
   uSunDir: { value: new THREE.Vector3(1, 0, 0) }, uSunRadiance: { value: SUN_RADIANCE },
   uEarthRot: { value: 0 }, uCloudRot: { value: 0 }, uCloudsOn: { value: 1 },
   uMoonPos: { value: new THREE.Vector3(0, 0, 384400) },
-  uLightsGain: { value: LIGHTS_GAIN }, uAirglow: { value: AIRGLOW }, uSteps: { value: highTier ? 16 : 11 },
+  uLightsGain: { value: LIGHTS_GAIN }, uMoonGain: { value: MOON_GAIN }, uAirglow: { value: AIRGLOW }, uSteps: { value: highTier ? 16 : 11 },
   uExposure: { value: null }, uNightGain: { value: new THREE.Vector2(DAY_EXPOSURE, STAR_EXPOSURE_POW) },
   uAlbedo: { value: solidTexture([60, 60, 60, 0], true) }, uCloudTex: { value: solidTexture([0, 0, 0, 255]) },
   uLights: { value: solidTexture([0, 0, 0, 255]) }, uNormalTex: { value: solidTexture([128, 128, 255, 255]) },
   uMoonTex: { value: solidTexture([150, 150, 150, 255], true) },
   uAlbedoSize: { value: new THREE.Vector2(1, 1) }, uCloudSize: { value: new THREE.Vector2(1, 1) },
+  uDetA: { value: null }, uDetL: { value: null },
+  uDetWin: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
+  uDetOk: { value: new Float32Array(3 * SURFACE_WINDOW * SURFACE_WINDOW) },
+  uCloudDet: { value: null }, uCloudDetWin: { value: new THREE.Vector4() },
+  uNoise3: { value: createCloudNoise() },
+  uCloudDetOk: { value: new Float32Array(CLOUD_WINDOW * CLOUD_WINDOW) },
 }, {
   // rgb: radiance in front of the background; a: background transmittance.
   blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
@@ -143,12 +170,24 @@ const up = new Pass(GLSL.UPSAMPLE_FRAG, {
 const expRT = [makeRT(1, 1), makeRT(1, 1)];
 const exposure = new Pass(GLSL.EXPOSURE_FRAG, {
   uSrc: { value: null }, uPrev: { value: null }, uDt: { value: 0 }, uReset: { value: 1 }, uHold: { value: 0 },
-  uKey: { value: 0.3 }, uRange: { value: new THREE.Vector2(1.5, 90) },
+  uKey: { value: 0.45 }, uRange: { value: new THREE.Vector2(1.5, 90) }, uDayFloor: { value: 0 },
 });
+// Window/lens grime: generated once on the GPU, then mipmapped.
+const dirtRT = new THREE.WebGLRenderTarget(highTier ? 2048 : 1024, highTier ? 2048 : 1024, {
+  type: THREE.UnsignedByteType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false,
+  minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true,
+});
+new Pass(LENS_DIRT_FRAG).render(dirtRT);
+
 const composite = new Pass(GLSL.COMPOSITE_FRAG, {
-  uHDR: { value: null }, uBloom: { value: null }, uExposure: { value: null },
-  uBloomStrength: { value: BLOOM_STRENGTH }, uBloomNorm: { value: 1 }, uTime: { value: 0 }, uGrain: { value: 0.012 },
-  uTanHalf: { value: new THREE.Vector2() }, uLook: { value: new THREE.Vector2(1.25, 1.25) },
+  uHDR: { value: null }, uBloom: { value: null }, uExposure: { value: null }, uDirt: { value: dirtRT.texture },
+  uBloomStrength: { value: BLOOM_STRENGTH }, uBloomNorm: { value: 1 }, uTime: { value: 0 },
+  uTanHalf: { value: new THREE.Vector2() }, uLook: { value: new THREE.Vector2(1.25, 1.35) },
+  uDirtScale: { value: new THREE.Vector2(1, 1) }, uTexel: { value: new THREE.Vector2() },
+  uSun: { value: new THREE.Vector3() }, uNoise: { value: new THREE.Vector2(DAY_EXPOSURE, 0.0004) },
+  uOptics: { value: new THREE.Vector4(...OPTICS) }, uGrime: { value: new THREE.Vector4(...GRIME) },
+  uFlare: { value: new THREE.Vector3(...FLARE) },
+  uGrimeSun: { value: GRIME_SUN }, uGrimeScene: { value: GRIME_SCENE },
 });
 
 let hdrRT = null;
@@ -261,8 +300,8 @@ function adaptResolution(dt) {
   const avg = perf.acc / perf.frames;
   perf.acc = perf.frames = perf.timer = 0;
   let next = renderScale;
-  if (avg > 1 / 42 && renderScale > 0.5) { next = Math.max(0.5, renderScale * 0.85); perf.holdUp = 12; }
-  else if (avg < 1 / 57 && renderScale < 1 && perf.holdUp <= 0) next = Math.min(1, renderScale * 1.12);
+  if (avg > 1 / 52 && renderScale > 0.4) { next = Math.max(0.4, renderScale * 0.85); perf.holdUp = 12; }
+  else if (avg < 1 / 75 && renderScale < 1 && perf.holdUp <= 0) next = Math.min(1, renderScale * 1.1);
   if (next !== renderScale) { renderScale = next; buildTargets(); perf.cooldown = 1; }
 }
 
@@ -301,6 +340,10 @@ function frame() {
   pu.uSunDir.value.copy(sunDir);
   pu.uEarthRot.value = gmst(ms);
   pu.uCloudRot.value = ((ms - cloudEpoch) / 86400e3) * Math.PI * 2 * CLOUD_DRIFT;
+  if (detail) {
+    detail.update(dt, detailFocus(tanY), detailFootprint, pu.uCloudRot.value);
+    detail.fill(pu);
+  }
   pu.uMoonPos.value.copy(moonDir).multiplyScalar(moon.dist * KM_PER_UNIT);
 
   const pixelSolidAngle = (2 * tanY / hdrRT.height) ** 2;
@@ -330,6 +373,7 @@ function frame() {
   exposure.uniforms.uDt.value = dt;
   exposure.uniforms.uReset.value = resetExposure ? 1 : 0;
   exposure.uniforms.uHold.value = debugView ? 1 : 0;
+  exposure.uniforms.uDayFloor.value = dayMeterFloor();
   exposure.render(next);
   expIndex = 1 - expIndex;
   resetExposure = false;
@@ -349,8 +393,66 @@ function frame() {
   cu.uExposure.value = next.texture;
   cu.uTime.value = t;
   cu.uTanHalf.value.set(tanY * aspect, tanY);
+  if (aspect >= 1) cu.uDirtScale.value.set(1, 1 / aspect); else cu.uDirtScale.value.set(aspect, 1);
+  cu.uTexel.value.set(1 / hdrRT.width, 1 / hdrRT.height);
+  updateSunFlare(cu.uSun.value, tanY, aspect);
   composite.render(null);
 }
+
+// Sun in screen space for the flare: projected position, and the illuminance reaching the
+// lens — cut by the planet (with a soft atmospheric edge) and by the lens hood off-axis.
+const _v = new THREE.Vector3(), _toE = new THREE.Vector3();
+function updateSunFlare(out, tanY, aspect) {
+  if (debugView) { out.set(0, 0, 0); return; }
+  _v.copy(sunDir).transformDirection(camera.matrixWorldInverse);
+  const offAxis = Math.acos(THREE.MathUtils.clamp(-_v.z, -1, 1));
+  if (_v.z >= -0.05) { out.set(0, 0, 0); return; }
+  const x = (_v.x / -_v.z) / (tanY * aspect), y = (_v.y / -_v.z) / tanY;
+  const dist = camera.position.length();
+  _toE.copy(camera.position).negate().normalize();
+  const sep = Math.acos(THREE.MathUtils.clamp(sunDir.dot(_toE), -1, 1));
+  const earthAng = Math.asin(Math.min(1, 1 / dist));
+  const airAng = Math.asin(Math.min(1, 6400 / 6371 / dist));
+  const sr = 0.004653;
+  const occ = THREE.MathUtils.smoothstep(sep, earthAng - sr, earthAng + sr);
+  const air = THREE.MathUtils.lerp(0.25, 1, THREE.MathUtils.smoothstep(sep, earthAng, airAng + sr));
+  const hood = 1 - THREE.MathUtils.smoothstep(offAxis, 0.55, 1.0);
+  out.set(0.5 + 0.5 * x, 0.5 + 0.5 * y, occ * air * hood);
+}
+
+// Astronauts shoot the daylit Earth at roughly fixed manual settings, so a frame that is
+// mostly dark ocean stays dark instead of being metered up. Where the view centre is sunlit,
+// floor the metered level at what bright cloud would give at that Sun elevation.
+const _ray = new THREE.Vector3(), _hit = new THREE.Vector3();
+function dayMeterFloor() {
+  camera.getWorldDirection(_ray);
+  const o = camera.position, b = o.dot(_ray), c = o.lengthSq() - 1, disc = b * b - c;
+  if (disc < 0) return 0;
+  _hit.copy(o).addScaledVector(_ray, -b - Math.sqrt(disc)).normalize();
+  const mu0 = _hit.dot(sunDir);
+  return 0.06 * Math.sqrt(Math.max(mu0, 0)) * THREE.MathUtils.smoothstep(mu0, 0.0, 0.15);
+}
+
+// High-resolution surface detail, streamed around where the camera is looking (desktop only:
+// three 4096² surface windows and a 4096² cloud window, ~340 MB of GPU memory). Until tiles arrive the base maps show.
+const detail = mobile ? null : new DetailStreamer(renderer);
+if (detail) detail.fill(pu);
+// Ground point a third of the way up the frame (the near field, where texels are largest on
+// screen), in geographic lon/lat, plus the ground size of one screen pixel there.
+const _fp = new THREE.Vector3();
+let detailFootprint = 1e9;
+function detailFocus(tanY) {
+  _fp.set(0, -0.35, 0.5).unproject(camera).sub(camera.position).normalize();
+  const o = camera.position, b = o.dot(_fp), disc = b * b - (o.lengthSq() - 1);
+  if (disc < 0) { detailFootprint = 1e9; return null; }
+  const t = -b - Math.sqrt(disc);
+  _hit.copy(o).addScaledVector(_fp, t);
+  const n = _hit.clone().normalize();
+  const cosI = Math.max(-n.dot(_fp), 0.15);
+  detailFootprint = t * KM_PER_UNIT * (2 * tanY / innerHeight / MAX_DPR) / Math.sqrt(cosI);
+  return { lon: Math.atan2(-n.z, n.x) - pu.uEarthRot.value, lat: Math.asin(n.y) };
+}
+
 
 // ── Boot ─────────────────────────────────────────────────────────────────────
 let loaded = 0;
@@ -376,6 +478,27 @@ loadSet(initial, () => { progressFill.style.transform = `scaleX(${++loaded / tot
 window.__earth = {
   renderer, camera, rig, get renderScale() { return renderScale; }, get hdr() { return hdrRT; },
   setTime: ms => { simMs = ms; }, setTimeScale: s => { timeScale = s; },
+  sun: () => composite.uniforms.uSun.value.toArray(), lens: composite.uniforms, meter: exposure.uniforms, dirt: dirtRT, planet: pu, streamer: detail,
+  // geo(lonDeg, latDeg, altKm, headingDeg): stand over a geographic point, looking along a
+  // compass heading — for recreating a specific reference photo.
+  geo: (lonDeg, latDeg, altKm = 420, headingDeg = 0) => {
+    const d = Math.PI / 180;
+    rig.setView(lonDeg * d + gmst(simMs + offsetHours * 3600e3), latDeg * d, altKm / KM_PER_UNIT, headingDeg * d);
+  },
+  // aim(theta, bearing, alt): stand theta radians from the sub-solar point (along `bearing`
+  // from it) and look toward the Sun — reproduces sunglint / into-the-light ISS frames.
+  aim: (theta, bearing = 0, alt = 0.066) => {
+    const latS = Math.asin(sunDir.y), lonS = Math.atan2(-sunDir.z, sunDir.x);
+    const lat = Math.asin(Math.sin(latS) * Math.cos(theta) + Math.cos(latS) * Math.sin(theta) * Math.cos(bearing));
+    const lon = lonS + Math.atan2(Math.sin(bearing) * Math.sin(theta) * Math.cos(latS),
+                                  Math.cos(theta) - Math.sin(latS) * Math.sin(lat));
+    // initial bearing from the camera back to the sub-solar point
+    const dLon = lonS - lon;
+    const heading = Math.atan2(Math.sin(dLon) * Math.cos(latS),
+                               Math.cos(lat) * Math.sin(latS) - Math.sin(lat) * Math.cos(latS) * Math.cos(dLon));
+    rig.setView(lon, lat, alt, heading);
+    return [lon, lat, heading];
+  },
   step: (n = 1, dt = 1 / 60) => { forcedDt = dt; for (let i = 0; i < n; i++) frame(); forcedDt = 0; },
   // crop(x, y, w, h) in CSS px: magnify that part of the frame (exposure held); crop() resets.
   crop: (x, y, w, h) => { debugView = x === undefined ? null : [innerWidth, innerHeight, x, y, w, h]; },

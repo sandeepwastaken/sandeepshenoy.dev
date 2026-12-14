@@ -75,6 +75,16 @@ window.SITE = {
       tags: ["Realistic", "Simulation"]
     },
     {
+      title: "Orbitarium",
+      blurb: "Real-sky observatory & telescope",
+      role: "WebGL + Aladin Lite",
+      href: "/projects/orbitarium",
+      thumb: "/images/thumbnails/orbitarium.png",
+      accent: "#0b1424",
+      date: "2026-11-04",
+      tags: ["Astronomy", "Real data"]
+    },
+    {
       title: "Generative Series",
       blurb: "Code-driven art",
       role: "Personal · WebGL",

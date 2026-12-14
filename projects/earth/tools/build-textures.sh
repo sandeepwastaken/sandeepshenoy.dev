@@ -43,7 +43,7 @@ for size in 8192 4096; do
   # cwebp -exact keeps RGB under alpha=0 (land); ImageMagick's WebP encoder zeroes it.
   cwebp -quiet -exact -q 90 -alpha_q 100 -m 6 "$TMP/albedo_$tag.png" -o "$OUT/albedo_$tag.webp"
   magick "$SRC/8k_earth_clouds.jpg" -colorspace Gray -resize ${size}x$((size/2)) \
-    -quality 82 "$OUT/clouds_$tag.jpg"
+    -quality 93 "$OUT/clouds_$tag.jpg"
   magick "$SRC/8k_earth_nightmap.jpg" -channel R -separate +channel -level 7%,100% \
     -resize ${size}x$((size/2)) -quality 90 "$OUT/lights_$tag.jpg"
 done
