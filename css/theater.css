@@ -49,8 +49,7 @@ body.theater-page {
   overflow: hidden;
   pointer-events: none;
 }
-/* the player is scaled slightly past the panel and clipped, which puts
-   YouTube's title bar and wordmark outside the visible screen */
+
 .screen-el__scaler {
   position: absolute; inset: 0;
   transform-origin: center center;
@@ -363,7 +362,7 @@ body.theater-page {
    On a phone the shelf lies down: a rail of tapes along the bottom edge,
    directly above the booth bar, sized by its own content instead of a fixed
    height that used to guillotine every title. */
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   .g-back span { display: none; }
   .g-back { width: 42px; height: 42px; padding: 0; justify-content: center; }
   .theater-intro { bottom: auto; top: 78px; }
@@ -443,4 +442,50 @@ body.theater-page {
 @media (prefers-reduced-motion: reduce) {
   .theater-intro, .cassette, .booth, .theater-loading { transition: none; }
   .theater-hint span, .theater-loading::after { animation: none; }
+}
+
+.screen-el__idle{gap:30px;background:radial-gradient(ellipse,#492b21,#1b1010 68%,#100808);color:#ffe2b3}
+.screen-el__idle::before{content:"";position:absolute;inset:32px;border:2px solid #eac38b75;outline:1px solid #eac38b42;outline-offset:9px}
+.screen-title{margin:0 0 24px;font:italic 128px/1 var(--serif);text-shadow:0 0 36px #ffab6840}
+.screen-idle__mark{width:72px;filter:sepia(1)}
+.screen-idle__msg{font-size:23px;color:#ffdbadc9}
+.cassette-rack__head,.theater-intro{text-shadow:0 1px 10px #190707}
+.theater-kicker,.theater-hint,.cassette-rack__count{color:#f7d7b3}
+.cassette-rack .cassette{background:linear-gradient(140deg,#37241f,#130e0e);border-color:#ffcf9740;box-shadow:0 6px 16px #0d060860}
+.cassette-rack .cassette.is-loaded{border-color:#f9b366}
+.theater-page .booth{background:#1e1311e6;border-color:#ffd19e4a}
+
+.theater-loading:has(a)::after{content:none}
+.theater-loading a{color:var(--beam)}
+@media (max-height:540px) and (orientation:landscape){
+  .theater-intro{display:none}
+  .cassette-rack{left:auto;right:8px;top:66px;bottom:64px;width:20vw}
+  .cassette-rack__head{display:none}
+  .cassette-rack__list{display:flex;flex-direction:column;overflow:auto;padding:4px}
+  .cassette-rack .cassette{width:100%;flex:none}
+  .cassette__win{display:none}
+  .theater-page .booth{bottom:4px}
+}
+
+/* A printed tape label until a full-size film still arrives. */
+.cassette__win{background:linear-gradient(#d6ba92 0 18%,#a74a31 18% 27%,#70271c 27% 34%,#211915 34% 84%,#c1a27b 84%)}
+.cassette:nth-child(even) .cassette__win{filter:hue-rotate(22deg)}
+.cassette__win::before{
+  content:"";position:absolute;inset:40% 12% 22%;border-radius:32px;border:2px solid #423833;
+  background:radial-gradient(circle at 16% 50%,#2b211e 7%,#cdba98 8% 12%,transparent 13%),
+             radial-gradient(circle at 84% 50%,#2b211e 7%,#cdba98 8% 12%,transparent 13%),
+             linear-gradient(90deg,#0a0808 38%,#433631 38% 62%,#0a0808 62%);
+}
+.cassette__win img{position:relative}
+.cassette__win:has(.is-ready){background:#000;filter:none!important}
+.cassette__win:has(.is-ready)::before{display:none}
+.cassette.is-loaded .cassette__win img:not(.is-ready){opacity:0}
+
+#openVideo{font:500 .75rem var(--sans);cursor:pointer;padding:7px 10px;border:1px solid #ffd99a70;border-radius:30px;background:#281b17cf;color:#ffe9c7}
+#openVideo:hover{background:#694026}
+.cassette-rack__head{align-items:center;gap:4px}
+.cassette-rack__count{display:none}
+@media(max-height:540px) and (orientation:landscape){
+  .cassette-rack__head{display:flex;padding:4px}
+  .cassette-rack__title{display:none}
 }

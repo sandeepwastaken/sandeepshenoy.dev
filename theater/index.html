@@ -32,7 +32,7 @@
   </header>
 
   <main class="theater-shell" aria-label="The Theater">
-    <!-- WebGL room (opaque, bloom). The video is a CSS3D iframe layered on top. -->
+    <!-- The WebGL room has a transparent opening for the CSS3D player. -->
     <canvas id="theaterCanvas" class="theater-canvas" aria-hidden="true"></canvas>
     <div id="screenLayer" class="theater-screen-layer" aria-hidden="false"></div>
     <div class="theater-vignette" aria-hidden="true"></div>
@@ -48,6 +48,8 @@
       <div class="cassette-rack__head">
         <span class="cassette-rack__title">Cassettes</span>
         <span class="cassette-rack__count" id="cassetteCount"></span>
+        <button id="openVideo" type="button">Open video</button>
+        <input type="file" accept="video/*" hidden id="videoFile">
       </div>
       <div class="cassette-rack__list" id="cassetteList" role="listbox" aria-label="Films" tabindex="0"></div>
     </aside>
@@ -101,12 +103,12 @@
       });
     })();
   </script>
-  <script src="https://www.youtube.com/iframe_api"></script>
+  <script async src="https://www.youtube.com/iframe_api"></script>
   <script type="importmap">
     {
       "imports": {
-        "three": "https://unpkg.com/three@0.165.0/build/three.module.js",
-        "three/addons/": "https://unpkg.com/three@0.165.0/examples/jsm/"
+        "three": "/js/vendor/three/three.module.min.js",
+        "three/addons/": "/js/vendor/three/"
       }
     }
   </script>

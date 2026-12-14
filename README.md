@@ -11,11 +11,12 @@ This is my personal portfolio website. It shows my work in web design, coding, a
 - `js/` has the scripts that control animations and page behavior.
 - `projects/` has separate project pages and demos.
 - `gallery/`, `art/`, `resume/`, and `theater/` hold other parts of the site.
+- `toolkit/` contains the PDF organizer, image converters, text utilities and ZIP creator. File processing runs in the browser.
 - `api/` and some project folders include PHP files for server features.
 
 ## How To Run It
 
-For the normal website pages, you can open `index.html` in a browser.
+Use a local HTTP server for ES modules and workers. The gallery and theater generate their rooms with Three.js. Theater cassettes use YouTube. Open video plays a local file in the same room.
 
 For PHP features, run the site with a local PHP server:
 
@@ -44,6 +45,10 @@ The real `.env` file should not be committed to GitHub. Use `.env.example` as th
 This repo is set up so private runtime files are ignored by Git, including real environment files, access token balances, password files, logs, and rate-limit data.
 
 If you clone this repo, add your own `.env` file on the server before using the PHP features that call OpenAI.
+
+## Browser dependencies
+
+The site serves Three.js 0.165.0 and its addons from `js/vendor/three/`. The toolkit uses pdf-lib 1.17.1, PDF.js 6.5.438, gifenc 1.0.3 and fflate 0.8.2 from `toolkit/vendor/`. License files accompany the libraries. PDF.js browser modules use a `.js` extension for static hosting. Animated GIF conversion uses the browser’s ImageDecoder API.
 
 ## License
 

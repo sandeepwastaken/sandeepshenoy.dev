@@ -180,3 +180,33 @@ body.gallery-page {
 @media (prefers-reduced-motion: reduce) {
   .gallery-intro { transition: none; }
 }
+
+.gallery-shell::before {background:linear-gradient(0deg,#170f10b8,transparent 40%);opacity:1;mix-blend-mode:normal}
+.gallery-intro h1,.gallery-intro p:first-child,.gallery-intro p:last-child{color:#fff6e6;text-shadow:0 3px 24px #3f241caa}
+.gallery-intro {bottom:12vh}
+.walk,.steps,#artView header,#artView footer{display:flex;align-items:center;gap:14px}
+.walk{position:absolute;z-index:7;right:4vw;bottom:5vh}
+.gallery-page button{border:none;color:inherit;background:transparent;font:inherit;cursor:pointer;border-radius:50px;min-width:44px;min-height:44px;transition:background .2s}
+.steps,#viewArt,#artView button{border-radius:50px;background:#22181399;backdrop-filter:blur(16px);border:1px solid #ffe8c433}
+#viewArt,#artZoom{padding:0 20px}
+#bayCount,#artCount{font-size:.76rem;letter-spacing:.12em;font-variant-numeric:tabular-nums}
+.gallery-page button:hover:enabled,#artView button:hover,#viewArt:hover{background:#be986373}
+.gallery-page button:disabled{opacity:.35;cursor:default}
+.steps button,#artView footer button,#artClose{font-size:1.5rem}
+html:has(#artView[open]){overflow:hidden}
+#artView{width:100vw;height:100dvh;max-width:none;max-height:none;color:#fff5e6;background:transparent;border:0;padding:0}
+#artView[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+#artView::backdrop{background:#17100de8;backdrop-filter:blur(26px)}
+#artView header,#artView footer{padding:clamp(12px,2.2vh,32px) 4vw}
+#artCount{margin-right:auto}
+#artView footer{justify-content:space-between;text-align:center}
+#artTitle{margin:0 0 3px;font:400 clamp(1.6rem,4.5vh,3.2rem)/1.1 var(--serif)}
+#artInfo{font-size:.83rem;color:#d9c7b3}
+#artPane{display:flex;overflow:auto;overscroll-behavior:contain;padding:0 4vw}
+#artPhoto{max-width:100%;max-height:100%;margin:auto;cursor:zoom-in;box-shadow:0 10px 40px #0006;user-select:none}
+#artPane.zoomed #artPhoto{flex:none;max-width:none;max-height:none;height:185%;width:auto;cursor:grab}
+@media(max-width:680px){
+  .walk{left:0;right:0;bottom:4vh;flex-direction:column;gap:8px}
+  .gallery-intro{bottom:22vh}
+  #viewArt{font-size:.87rem}
+}

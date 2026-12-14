@@ -7,10 +7,6 @@
    film with a transparent clear colour, and the screen is a
    punch-through quad (NoBlending, alpha 0) that cuts a hole in the
    render. Depth decides what covers what — no compositing tricks.
-   Camera constants are tuned against this model's measured seat rows
-   (steep stadium tiering, screen 4.07 x 1.85 at z = -4.05); the
-   ?d= ?x= ?y= ?aim= ?fov= overrides let you re-dress the shot live.
-
    THE LIGHT
    The room takes its colour from the film's real frames. A cross-origin
    YouTube frame can't be pixel-read, but YouTube publishes frames at
@@ -24,7 +20,7 @@
    THE PLAYER
    A real YouTube player, placed in 3D via CSS3DRenderer, sharing one
    camera with the room so it sways with it. Pointer-inert, controls=0,
-   slightly overscanned and dark until playback starts, so none of
+   dark until playback starts, so none of
    YouTube's own chrome is ever on screen. Every control is the booth
    bar at the bottom.
 
@@ -35,10 +31,9 @@
    around you sounds like a big empty house.
    ============================================================ */
 import * as THREE from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
-import { CSS3DRenderer, CSS3DObject } from "three/addons/renderers/CSS3DRenderer.js";
-import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
+import { cinema } from "./cinema.js";
+import { CSS3DRenderer, CSS3DObject } from "three/addons/CSS3DRenderer.js";
+import { RectAreaLightUniformsLib } from "three/addons/RectAreaLightUniformsLib.js";
 
 const SITE = window.SITE || {};
 const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -46,20 +41,12 @@ const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-mo
 const q = new URLSearchParams(location.search);
 const num = (k, d) => (q.has(k) && !isNaN(+q.get(k)) ? +q.get(k) : d);
 
-/* Camera is described relative to the screen it looks at, and tuned
-   against this model's measured seat rows (six rows at z = -0.5, 0.25,
-   1.25, 2.0, 2.75, 3.75; screen 4.07 x 1.85 centred at z = -4.05).
-   You sit in the 4th row — the middle of the house — dead on the screen
-   centre line so the picture stays square instead of keystoning, with
-   the row ahead cutting across the bottom of frame. */
 const CONFIG = {
   fov:          num("fov", 38),
   seatDistance: num("d", 7.0),     // metres back from the screen wall
   seatOffsetX:  num("x", 0),       // on the centre line — off-axis keystones
-  eyeRise:      num("y", -0.35),   // eye height relative to screen centre
-  aimRise:      num("aim", -0.84), // look down a little, to bring seats in
-  overscan:     1.22,              // crops YouTube's title bar / wordmark away
-  wallLuminance: 0.14,             // cinema walls are dark; clamp the model's
+  eyeRise:      num("y", 0.08),   // eye height relative to screen centre
+  aimRise:      num("aim", -0.36), // look down a little, to bring seats in
   shake:        reduceMotion ? 0 : 1
 };
 
@@ -137,7 +124,7 @@ const camera = new THREE.PerspectiveCamera(CONFIG.fov, window.innerWidth / windo
 
 /* ---------- lights ---------- */
 RectAreaLightUniformsLib.init();
-scene.add(new THREE.AmbientLight(0x0a0b0e, 0.5));
+scene.add(new THREE.AmbientLight(0xffcbb8, .24));
 // the film itself, as a physical area light — this is what paints the room
 const screenLight = new THREE.RectAreaLight(0xffe6a8, 6, 3.3, 1.85);
 scene.add(screenLight);
@@ -158,15 +145,8 @@ scene.add(aisleL, aisleR, boothGlow, houseFront, houseBack);
 
 const clock = new THREE.Clock();
 
-/* ---------- loaders ---------- */
-const gltfLoader = new GLTFLoader();
-const draco = new DRACOLoader();
-draco.setDecoderPath("https://unpkg.com/three@0.165.0/examples/jsm/libs/draco/");
-gltfLoader.setDRACOLoader(draco);
-
 const rig = {
   screenCenter: new THREE.Vector3(),
-  screenW: 4, screenH: 1.85,
   filmW: 3.3, filmH: 1.85,
   camBase: new THREE.Vector3(),
   camTarget: new THREE.Vector3(),
@@ -185,36 +165,16 @@ const fixtureMats = [];
 /* ============================================================
    LAYOUT
    ============================================================ */
-function layoutTheater(model) {
-  const room = new THREE.Group();
-  room.add(model);
+function fitScreen() {
+  camera.aspect = innerWidth / innerHeight;
+  const width = rig.filmW / (innerWidth <= 900 ? .89 : .53);
+  camera.fov = Math.max(CONFIG.fov, THREE.MathUtils.radToDeg(2 * Math.atan(width / (2 * CONFIG.seatDistance * camera.aspect))));
+  camera.updateProjectionMatrix();
+}
 
-  const box = new THREE.Box3().setFromObject(model);
-  model.position.sub(box.getCenter(new THREE.Vector3()));
-
-  // screen wall to -Z, seats to +Z: the orientation CSS3DRenderer needs
-  // for the film to read unmirrored
-  room.rotation.y = Math.PI;
-  scene.add(room);
-  room.updateMatrixWorld(true);
-
-  let screenNode = null;
-  model.traverse((o) => { if ((o.name || "").toLowerCase() === "wall_screen") screenNode = o; });
-
-  const sBox = screenNode ? new THREE.Box3().setFromObject(screenNode)
-                          : new THREE.Box3().setFromObject(model);
-  sBox.getCenter(rig.screenCenter);
-  const sSize = sBox.getSize(new THREE.Vector3());
-  rig.screenW = Math.max(sSize.x, 1);
-  rig.screenH = Math.max(sSize.y, 1);
-
-  // 16:9 inside the physical screen; the wall left over each side becomes
-  // black masking, the way a real house masks a narrower ratio
-  rig.filmH = Math.min(rig.screenH, rig.screenW * 9 / 16);
-  rig.filmW = rig.filmH * 16 / 9;
-
-  dressMaterials(model, screenNode);
-
+function layoutTheater() {
+  cinema(scene, rig, fixtureMats);
+  fitScreen();
   screenLight.width = rig.filmW;
   screenLight.height = rig.filmH;
   screenLight.position.copy(rig.screenCenter);
@@ -231,68 +191,15 @@ function layoutTheater(model) {
   camera.position.copy(rig.camBase);
   camera.lookAt(rig.camTarget);
 
-  // the practicals sit around the seat, not around the room's origin
-  const roomBox = new THREE.Box3().setFromObject(model);
-  const aisleY = rig.camBase.y - 0.75;
-  aisleL.position.set(roomBox.min.x + 0.4, aisleY, rig.camBase.z - 0.8);
-  aisleR.position.set(roomBox.max.x - 0.4, aisleY, rig.camBase.z - 0.8);
-  boothGlow.position.set(rig.camBase.x, rig.camBase.y + 1.1, rig.camBase.z + 1.6);
-  const ceilY = roomBox.max.y - 0.5;
-  houseFront.position.set(rig.screenCenter.x, ceilY, rig.screenCenter.z + 2.6);
-  houseBack.position.set(rig.screenCenter.x, ceilY, rig.screenCenter.z + 6.4);
+  aisleL.position.set(-2.4, .65, 1.18);
+  aisleR.position.set(2.4, .65, 1.18);
+  boothGlow.position.set(0, .65, 6.18);
+  houseFront.position.set(0, 1.9, 1.87);
+  houseBack.position.set(0, 1.9, 4.1);
 
   seatDust();
 }
 
-/* The model ships lit for daylight — white walls would turn the screen
-   spill into a swimming pool. Pull every surface down to a dark matte
-   value and let the film be the only bright thing in the room. */
-function dressMaterials(model, screenNode) {
-  const screenSet = new Set();
-  if (screenNode) screenNode.traverse((o) => screenSet.add(o));
-
-  model.traverse((o) => {
-    if (!o.isMesh || !o.material) return;
-    const isScreen = screenSet.has(o);
-    const isFixture = underNamed(o, "light");
-    const isStep = underNamed(o, "floor_metal");
-    const mats = Array.isArray(o.material) ? o.material : [o.material];
-    const out = mats.map((src) => {
-      const m = src.clone();
-      if (m.color) {
-        if (isScreen) {
-          m.color.setRGB(0.018, 0.018, 0.02);            // matte screen + masking
-        } else {
-          const lum = 0.2126 * m.color.r + 0.7152 * m.color.g + 0.0722 * m.color.b;
-          if (lum > CONFIG.wallLuminance) m.color.multiplyScalar(CONFIG.wallLuminance / lum);
-        }
-      }
-      if (m.roughness !== undefined) m.roughness = Math.max(m.roughness ?? 1, isScreen ? 0.96 : 0.72);
-      if (m.metalness !== undefined) m.metalness = Math.min(m.metalness ?? 0, 0.12);
-      m.envMapIntensity = 0.06;
-      // the ceiling fixtures are driven by houseLevel, so they visibly go
-      // down when the film starts; the step nosings stay unlit — as
-      // emissives they draw a hard glowing line straight across the seats
-      if (isFixture) {
-        m.emissive = new THREE.Color(0xffb673);
-        m.emissiveIntensity = 0.07;
-        fixtureMats.push(m);
-      }
-      if (isStep) { m.emissive = new THREE.Color(0x000000); m.emissiveIntensity = 0; }
-      return m;
-    });
-    o.material = out.length === 1 ? out[0] : out;
-  });
-}
-
-function underNamed(obj, name) {
-  for (let p = obj; p; p = p.parent) if ((p.name || "").toLowerCase() === name) return true;
-  return false;
-}
-
-/* ============================================================
-   THE FILM
-   ============================================================ */
 const EL_W = 1280, EL_H = 720;
 function mountScreen() {
   filmWrap = document.createElement("div");
@@ -302,7 +209,6 @@ function mountScreen() {
 
   const scaler = document.createElement("div");
   scaler.className = "screen-el__scaler";
-  scaler.style.transform = `scale(${CONFIG.overscan})`;
   const holder = document.createElement("div");
   holder.id = "ytplayer";
   scaler.appendChild(holder);
@@ -318,7 +224,7 @@ function mountScreen() {
   filmIdle.className = "screen-el__idle";
   filmIdle.innerHTML =
     '<img class="screen-idle__mark" src="/logo.svg" alt="" />' +
-    '<p class="screen-idle__msg">Slot in a cassette</p>';
+    '<p class="screen-idle__msg">Sandeep Shenoy</p><p class="screen-title">The Screening Room</p><p class="screen-idle__msg">Select a cassette to begin</p>';
 
   filmWrap.append(scaler, filmCover, filmIdle);
 
@@ -423,6 +329,8 @@ const ytReady = new Promise((resolve) => {
 });
 
 let player = null;
+let youtube = null, youtubeReady = false, localVideo = null;
+
 let playerReady = false;
 let currentIndex = 0;
 let isPlaying = false;
@@ -435,7 +343,7 @@ let muted = true;          // the player is created muted so autoplay is allowed
 
 async function buildPlayer() {
   const YT = await ytReady;
-  player = new YT.Player("ytplayer", {
+  youtube = new YT.Player("ytplayer", {
     videoId: films[0].id,
     width: EL_W,
     height: EL_H,
@@ -444,12 +352,28 @@ async function buildPlayer() {
       autoplay: 0, mute: 1, controls: 0, rel: 0, modestbranding: 1,
       playsinline: 1, iv_load_policy: 3, fs: 0, disablekb: 1
     },
-    events: { onReady: onPlayerReady, onStateChange: onPlayerState }
+    events: { onReady: onPlayerReady, onStateChange: onPlayerState, onError: filmUnavailable }
   });
 }
 
+function filmUnavailable() {
+  if(!showStarted || localVideo)return;
+  const link=document.createElement("a");
+  link.href="https://www.youtube.com/watch?v="+films[currentIndex].id;
+  link.textContent="Open film on YouTube ↗";
+  link.target="_blank";
+  link.rel="noopener";
+  loading.replaceChildren(link);
+  loading.classList.remove("is-hidden");
+}
+
 function onPlayerReady() {
+  youtubeReady = true;
+  if(localVideo) return;
+  player = youtube;
   playerReady = true;
+  if (showStarted) player.loadVideoById(films[currentIndex].id);
+  loading.classList.add("is-hidden");
   player.setVolume(userVolume);
   booth.hidden = false;
   requestAnimationFrame(() => booth.classList.add("is-ready"));
@@ -457,6 +381,7 @@ function onPlayerReady() {
 }
 
 function onPlayerState(e) {
+  if(localVideo) return;
   const YT = window.YT;
   isPlaying = e.data === YT.PlayerState.PLAYING;
   // buffering still counts as "running" for the button: the action it
@@ -464,6 +389,7 @@ function onPlayerState(e) {
   paintPlayIcon(isPlaying || e.data === YT.PlayerState.BUFFERING);
   // reveal the screen only once frames are actually moving
   if (e.data === YT.PlayerState.PLAYING) {
+    loading.classList.add("is-hidden");
     setScreenLive(true);
     dimIntro();
     if (!soundUnlocked) soundNote.hidden = false;
@@ -507,7 +433,74 @@ function setMuted(next) {
   updateVolUI();
 }
 
+function closeLocalVideo(){
+  if (!localVideo) return;
+  const video = localVideo;
+  localVideo = null;
+  video.pause();
+  URL.revokeObjectURL(video.src);
+  video.remove();
+  player = youtube;
+  playerReady = youtubeReady;
+  isPlaying = false;
+  paintPlayIcon(false);
+}
+
+// Use the same projection aperture, playback controls and lights for a local
+// clip when an embed is unavailable. A blob URL stays in this browser.
+const videoFile = document.getElementById("videoFile");
+document.getElementById("openVideo").onclick = () => videoFile.click();
+videoFile.onchange = () => {
+  const file = videoFile.files[0];
+  if (!file || !filmWrap) return;
+  videoFile.value = "";
+  closeLocalVideo();
+  if (youtubeReady) youtube.pauseVideo();
+  const v = document.createElement("video");
+  v.playsInline = true;
+  v.src = URL.createObjectURL(file);
+  localVideo = v;
+  v.muted = muted;
+  v.volume = userVolume / 100;
+  v.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:black";
+  filmWrap.append(v);
+  function failed(){
+    if(localVideo !== v) return;
+    loading.textContent = "Could not play that video. Try MP4 or WebM.";
+    loading.classList.remove("is-hidden");
+    paintPlayIcon(false);
+  }
+  v.onerror = failed;
+  v.onplaying = v.onpause = v.onended = () => {
+    if(localVideo !== v) return;
+    isPlaying = !v.paused && !v.ended;
+    paintPlayIcon(isPlaying);
+  };
+  player = {
+    playVideo: () => v.play().catch(failed),
+    pauseVideo: () => v.pause(),
+    setVolume: value => v.volume = value/100,
+    mute: () => v.muted = true,
+    unMute: () => v.muted = false,
+    getDuration: () => v.duration || 0,
+    getCurrentTime: () => v.currentTime,
+    getPlayerState: () => v.paused ? 2 : 1,
+    seekTo: time => v.currentTime = time,
+    getVideoLoadedFraction: () => 1
+  };
+  playerReady = showStarted = true;
+  setLoaded(-1);
+  dimIntro();
+  filmIdle.classList.add("is-off");
+  loading.classList.add("is-hidden");
+  booth.hidden = false;
+  booth.classList.add("is-ready");
+  updateVolUI();
+  player.playVideo();
+};
+
 function loadFilm(index, { fromUser = true } = {}) {
+  closeLocalVideo();
   if (!films.length) return;
   currentIndex = (index + films.length) % films.length;
   setLoaded(currentIndex);
@@ -516,6 +509,12 @@ function loadFilm(index, { fromUser = true } = {}) {
   // first cassette of the session: take the house lights down and clear
   // the title slide off the screen
   showStarted = true;
+  loading.classList.add("is-hidden");
+  if(!playerReady) {
+    loading.textContent="Connecting to YouTube…";
+    loading.classList.remove("is-hidden");
+    setTimeout(()=>{ if(!playerReady) filmUnavailable(); },6000);
+  }
   if (filmIdle) filmIdle.classList.add("is-off");
   loadFilmColors(films[currentIndex]);
   if (fromUser) playClunk();
@@ -561,7 +560,9 @@ function buildRack() {
     c.querySelector(".cassette__title").textContent = f.title || ("Film " + (i + 1));
     c.querySelector(".cassette__sub").textContent = f.year || "Film";
     const img = c.querySelector("img");
-    img.addEventListener("load", () => img.classList.add("is-ready"));
+    img.addEventListener("load", () => {
+      if(img.naturalWidth > 120) img.classList.add("is-ready");
+    });
     img.src = "https://i.ytimg.com/vi/" + f.id + "/hqdefault.jpg";
     c.addEventListener("click", () => { unlockSound(); loadFilm(i); });
     rackList.appendChild(c);
@@ -679,7 +680,7 @@ els.scrub.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("keydown", (e) => {
-  if (e.target && /input|textarea/i.test(e.target.tagName)) return;
+  if (e.defaultPrevented || (e.target && /input|textarea/i.test(e.target.tagName)) || (e.key === " " && e.target.closest("button"))) return;
   if (e.key === " " || e.key === "k") { e.preventDefault(); els.play.click(); }
   else if (e.key === "m") els.mute.click();
   else if (e.key === "f") els.full.click();
@@ -709,7 +710,7 @@ const lit = { color: new THREE.Color(0xd8dcea), level: 0.1 };
 let shakeEnergy = 0;
 
 function updateLight(dt) {
-  const film = films[currentIndex];
+  const film = localVideo ? null : films[currentIndex];
   let p = 0.25;
   if (playerReady && player.getDuration) {
     const dur = player.getDuration() || 0;
@@ -738,8 +739,8 @@ function updateLight(dt) {
 
   // house lights ride down as the show begins and back up when it's over
   houseLevel += ((showStarted ? 0 : 1) - houseLevel) * Math.min(1, dt * 1.1);
-  houseFront.intensity = houseLevel * 4.5;
-  houseBack.intensity = houseLevel * 3.5;
+  houseFront.intensity = houseLevel * 8.5;
+  houseBack.intensity = houseLevel * 6.5;
   aisleL.intensity = aisleR.intensity = 0.9 + houseLevel * 1.2;
   for (let i = 0; i < fixtureMats.length; i++) {
     fixtureMats[i].emissiveIntensity = 0.07 + houseLevel * 1.5;
@@ -914,8 +915,7 @@ function playTick() {
    RESIZE
    ============================================================ */
 window.addEventListener("resize", () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
+  fitScreen();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
   renderer.setSize(window.innerWidth, window.innerHeight);
   cssRenderer.setSize(window.innerWidth, window.innerHeight);
@@ -930,8 +930,7 @@ async function init() {
   buildDust();
   loadFilmColors(films[0]);
   try {
-    const gltf = await gltfLoader.loadAsync("/theater/theater.glb");
-    layoutTheater(gltf.scene);
+    layoutTheater();
     mountScreen();
     buildPlayer();
     loading.classList.add("is-hidden");

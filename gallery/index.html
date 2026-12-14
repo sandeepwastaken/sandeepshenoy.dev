@@ -36,12 +36,28 @@
     <section class="gallery-intro" id="galleryIntro">
       <p class="gallery-kicker">Sandeep Shenoy</p>
       <h1>The Gallery</h1>
-      <p>Scroll to move</p>
+      <p>Scroll to explore ↓</p>
     </section>
     <div class="gallery-loading" id="galleryLoading" role="status" aria-live="polite">Loading gallery</div>
+    <div class="walk">
+      <button id="viewArt" hidden></button>
+      <div class="steps">
+        <button id="bayPrev" aria-label="Previous bay">←</button>
+        <span id="bayCount">00 / 06</span>
+        <button id="bayNext" aria-label="Next artwork">→</button>
+      </div>
+    </div>
     <div class="gallery-progress" aria-hidden="true"><span id="galleryProgress"></span></div>
   </main>
 
+  <dialog id="artView" aria-labelledby="artTitle">
+    <header><span id="artCount"></span><button id="artZoom">Zoom in</button>
+      <button id="artClose" aria-label="Close artwork" autofocus>×</button></header>
+    <div id="artPane"><img id="artPhoto" alt=""></div>
+    <footer><button id="artPrev" aria-label="Previous artwork">←</button>
+      <div aria-live="polite"><h2 id="artTitle"></h2><span id="artInfo"></span></div>
+      <button id="artNext" aria-label="Next artwork">→</button></footer>
+  </dialog>
   <div class="scroll-spacer" id="scrollSpacer" aria-hidden="true"></div>
 
   <script>
@@ -57,11 +73,8 @@
   <script type="importmap">
     {
       "imports": {
-        "three": "https://unpkg.com/three@0.165.0/build/three.module.js",
-        "three/addons/": "https://unpkg.com/three@0.165.0/examples/jsm/",
-        "three/examples/jsm/": "https://unpkg.com/three@0.165.0/examples/jsm/",
-        "three-mesh-bvh": "https://unpkg.com/three-mesh-bvh@0.7.6/build/index.module.js",
-        "three-gpu-pathtracer": "https://unpkg.com/three-gpu-pathtracer@0.0.23/build/index.module.js"
+        "three": "/js/vendor/three/three.module.min.js",
+        "three/addons/": "/js/vendor/three/"
       }
     }
   </script>

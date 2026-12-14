@@ -121,9 +121,14 @@ window.SITE = {
   ],
 
   tools: [
-    { title: "PDF Snipper",   desc: "Pull individual pages out of a PDF.",       href: "#", icon: "✂",  tag: "PDF",   soon: true },
-    { title: "Image Convert", desc: "PNG · JPG · WebP, right in the browser.",    href: "#", icon: "⇄",  tag: "Image", soon: true },
-    { title: "Color Grab",    desc: "Sample any colour, copy the hex.",           href: "#", icon: "◍",  tag: "Design",soon: true },
-    { title: "Word Count",    desc: "Live characters, words & reading time.",     href: "#", icon: "𝍦",  tag: "Text",  soon: true }
+    { id: "pdf", title: "Organize PDFs", desc: "Merge documents, reorder, rotate or remove pages." },
+    { id: "split", title: "Split & extract", desc: "Save a page range or split a PDF into separate files." },
+    { id: "render", title: "PDF to images", desc: "Export pages as PNGs or JPEGs, or extract text." },
+    { id: "image", title: "Convert images", desc: "Convert WebP to GIF, resize photos or compress a batch." },
+    { id: "book", title: "Images to PDF", desc: "Combine photos and scans into a single document." },
+    { id: "colors", title: "Color picker", desc: "Sample a pixel and copy its HEX or RGB value." },
+    { id: "text", title: "Word count", desc: "Check character count, words and reading time." },
+    { id: "json", title: "JSON formatter", desc: "Validate, indent and minify JSON." },
+    { id: "zip", title: "Create ZIP", desc: "Pack any collection of files into one archive." }
   ]
 };
