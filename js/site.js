@@ -8,17 +8,9 @@
 
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  /* ---------- smooth scroll ----------
-     Skipped on the 3D gallery page: its camera already lerps toward the
-     scroll position, and stacking Lenis on top double-smooths into mush. */
-  var lenis = null;
-  var noLenis = document.body.classList.contains("gallery-page") ||
-                document.body.classList.contains("theater-page");
-  if (window.Lenis && !reduce && !noLenis) {
-    lenis = new window.Lenis({ lerp: 0.09, smoothWheel: true });
-    (function raf(t) { lenis.raf(t); requestAnimationFrame(raf); })();
-    window.__lenis = lenis;
-  }
+  // Gallery movement is smoothed by its camera. Other document pages
+  // initialize the scroll controller before this script.
+  var lenis = window.__lenis || null;
   function scrollToTarget(el) {
     if (lenis) lenis.scrollTo(el, { duration: 1.2 });
     else el.scrollIntoView({ behavior: reduce ? "auto" : "smooth" });

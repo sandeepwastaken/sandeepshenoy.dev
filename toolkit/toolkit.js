@@ -3,10 +3,10 @@ import { read, paint, isImage, isPDF, archive, convert } from "./convert.js";
 const $ = (id) => document.getElementById(id);
 const tools = window.SITE.tools;
 const icons = [
-  "M8 3h12v15H8z M4 7v15h12 M11 8h6 M11 12h4",
+  "M10 2.5h8a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2ZM4 7v12.5a2 2 0 0 0 2 2h10M11.5 8h5m-5 4h3",
   "M8 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0 M8 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0 M8 8l13 11 M8 16L21 5",
-  "M3 4h18v16H3z M3 17l6-6 4 4 3-3 5 5 M16 8h.01",
-  "M3 8h17l-5-5 M21 16H4l5 5",
+  "M6 4h12q3 0 3 3v10q0 3-3 3H6q-3 0-3-3V7q0-3 3-3Z M3 16l5-5 5 5 3-3 5 5 M17 8.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0",
+  "M3 8h17l-4-4M21 16H4l4 4",
   "M4 3h10l6 6v12H4z M14 3v6h6 M8 15h8 M12 11v8",
   "M15 4a3 3 0 0 1 5 5l-3 3-5-5z M11 6l7 7 M12 8l-9 9v4h4l9-9",
   "M3 6h18 M3 12h13 M3 18h7 M16 18l2 2 4-5",
@@ -83,9 +83,12 @@ function open(id) {
   $("title").textContent = tools.find((t) => t.id === id)?.title || "";
   $("summary").textContent = "";
   $("pretty").hidden = $("min").hidden = id !== "json";
-  window.scrollTo(0, 0);
+  if (window.Site?.lenis) {
+    window.Site.lenis.resize();
+    window.Site.lenis.scrollTo(0, { duration: 0.55 });
+  } else window.scrollTo(0, 0);
   if (textMode(id)) {
-    $("text").focus();
+    $("text").focus({ preventScroll: true });
     count();
   }
 }
@@ -128,7 +131,7 @@ function choose(id) {
 tools.forEach(({ title, desc, id }, i) => {
   const b = document.createElement("button");
   b.innerHTML =
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="' +
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="' +
     icons[i] +
     '"/></svg><strong>' +
     title +

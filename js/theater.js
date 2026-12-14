@@ -31,6 +31,7 @@
    around you sounds like a big empty house.
    ============================================================ */
 import * as THREE from "three";
+import { leaderCard,projector } from "./auditorium.js";
 import { cinema } from "./cinema.js";
 import { CSS3DRenderer, CSS3DObject } from "three/addons/CSS3DRenderer.js";
 import { RectAreaLightUniformsLib } from "three/addons/RectAreaLightUniformsLib.js";
@@ -119,6 +120,8 @@ cssRenderer.domElement.style.pointerEvents = "none";
 screenLayer.appendChild(cssRenderer.domElement);
 
 const scene = new THREE.Scene();
+scene.fog=new THREE.FogExp2(0x321815,.047);
+const projectLight=projector(scene);
 const cssScene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(CONFIG.fov, window.innerWidth / window.innerHeight, 0.05, 200);
 
@@ -226,6 +229,7 @@ function mountScreen() {
     '<img class="screen-idle__mark" src="/logo.svg" alt="" />' +
     '<p class="screen-idle__msg">Sandeep Shenoy</p><p class="screen-title">The Screening Room</p><p class="screen-idle__msg">Select a cassette to begin</p>';
 
+  filmIdle.prepend(leaderCard());
   filmWrap.append(scaler, filmCover, filmIdle);
 
   screenObject = new CSS3DObject(filmWrap);
@@ -709,6 +713,26 @@ function updateBooth() {
 const lit = { color: new THREE.Color(0xd8dcea), level: 0.1 };
 let shakeEnergy = 0;
 
+// Sample a tiny local frame for actual color spill, throttled independently
+// from playback. Only opaque video frames reach this canvas.
+const meter = document.createElement("canvas");
+meter.width=12;meter.height=7;
+const sensor=meter.getContext("2d",{willReadFrequently:true});
+const localGrade={chroma:new THREE.Color(),luma:0};
+let measuredAt=-1;
+function sampleLocalLight(video,time){
+  if(video.readyState<2 || time-measuredAt<.15)return localGrade;
+  measuredAt=time;
+  sensor.drawImage(video,0,0,12,7);
+  const pixels=sensor.getImageData(0,0,12,7).data;
+  let r=0,g=0,b=0;
+  for(let i=0;i<pixels.length;i+=4){r+=pixels[i];g+=pixels[i+1];b+=pixels[i+2]}
+  const peak=Math.max(1,r,g,b);
+  localGrade.chroma.setRGB(r/peak,g/peak,b/peak).lerp(FALLBACK.chroma,.12);
+  localGrade.luma=(.2126*r+.7152*g+.0722*b)/(84*255);
+  return localGrade;
+}
+
 function updateLight(dt) {
   const film = localVideo ? null : films[currentIndex];
   let p = 0.25;
@@ -716,7 +740,7 @@ function updateLight(dt) {
     const dur = player.getDuration() || 0;
     if (dur) p = Math.min(1, Math.max(0, player.getCurrentTime() / dur));
   }
-  const grade = frameGradeAt(film && film.anchors, p);
+  const grade = localVideo ? sampleLocalLight(localVideo,clock.elapsedTime) : frameGradeAt(film && film.anchors, p);
 
   // the screen is only emitting if there is actually a picture on it
   const showing = isPlaying || (playerReady && player.getPlayerState && player.getPlayerState() === 2);
@@ -740,7 +764,8 @@ function updateLight(dt) {
   // house lights ride down as the show begins and back up when it's over
   houseLevel += ((showStarted ? 0 : 1) - houseLevel) * Math.min(1, dt * 1.1);
   houseFront.intensity = houseLevel * 8.5;
-  houseBack.intensity = houseLevel * 6.5;
+  houseBack.intensity = houseLevel * 8.8;
+  boothGlow.intensity=1.1+houseLevel*3.1;
   aisleL.intensity = aisleR.intensity = 0.9 + houseLevel * 1.2;
   for (let i = 0; i < fixtureMats.length; i++) {
     fixtureMats[i].emissiveIntensity = 0.07 + houseLevel * 1.5;
@@ -846,7 +871,8 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.05);
   updateLight(dt);
   updateCamera(dt);
-  updateDust(dt);
+  if (!reduceMotion) updateDust(dt);
+  projectLight(reduceMotion?0:clock.elapsedTime,houseLevel);
   cssRenderer.render(cssScene, camera);
   renderer.render(scene, camera);
   updateBooth();

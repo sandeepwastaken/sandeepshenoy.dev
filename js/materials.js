@@ -54,14 +54,21 @@ export function surface(kind, color, repeatX = 1, repeatY = 1) {
         continue;
       } else if (kind === "wood") {
         l =
-          177 + f * 60 + 28 * Math.sin(220 * u + f * 19) + grain * 22 + 24 * Math.sin(408 * u + f * 31);
+          174 +
+          f * 81 +
+          33 * Math.sin(220 * u + f * 19) +
+          grain * 49 +
+          27 * Math.sin(408 * u + f * 31) -
+          random() ** 28 * 93;
       } else {
-        l = 205 + grain * 55 + 18 * Math.cos((x + y) * Math.PI) + f * 31;
+        const nap = noise(u, v, 64) * 0.61 + noise(u, v, 128) * 0.39;
+        l = 189 + grain * 108 + 24 * Math.cos((x + y) * Math.PI) + f * 84 + nap * 78;
       }
       const i = 4 * (x + size * y);
       pixels[i] = pixels[i + 1] = pixels[i + 2] = Math.min(255, Math.max(0, l));
       pixels[i + 3] = 255;
     }
+  if (kind === "stone") fracture(pixels, size, random);
   const map = new T.DataTexture(pixels, size, size);
   map.wrapS = map.wrapT = T.RepeatWrapping;
   map.repeat.set(repeatX, repeatY);
@@ -73,7 +80,7 @@ export function surface(kind, color, repeatX = 1, repeatY = 1) {
     color,
     map,
     bumpMap: map,
-    bumpScale: kind === "stone" ? 0.33 : 0.012,
+    bumpScale: kind === "stone" ? 0.33 : kind === "fabric" ? 0.105 : 0.045,
     roughness: kind === "wood" ? 0.48 : 0.86,
   });
 }
@@ -93,4 +100,47 @@ export function glowTexture() {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 128, 128);
   return new T.CanvasTexture(c);
+}
+
+// Trace thin branching fissures in the albedo and bump channels together.
+// Wrap sampling at the tile edges so a crack never stops at a UV seam.
+function fracture(pixels, size, rand) {
+  function line(x, y, angle, steps, width, depth) {
+    const dir = angle;
+    for (let j = 0; j < steps; j++) {
+      const taper = (1 - j / steps) ** 0.56;
+      angle += 0.52 * (rand() - 0.5) + 0.045 * (dir - angle);
+      x += Math.cos(angle) + (rand() - 0.5) * 0.52;
+      y += Math.sin(angle) + (rand() - 0.5) * 0.52;
+      for (let b = -3; b <= 3; b++)
+        for (let a = -3; a <= 3; a++) {
+          const u = Math.round(x) + a,
+            v = Math.round(y) + b;
+          const d = Math.hypot(u - x, v - y);
+          const r = width * taper;
+          const shade =
+            1 - 0.52 * Math.max(0, 1 - d / (r + 0.5)) + 0.055 * Math.max(0, 1 - Math.abs(d - r - 0.64));
+          const k = 4 * (((u + size) % size) + size * ((v + size) % size));
+          for (let c = 0; c < 3; c++) pixels[k + c] = Math.min(255, pixels[k + c] * shade);
+        }
+      if (depth && j > 8 && rand() < 0.038)
+        line(
+          x,
+          y,
+          angle + (rand() > 0.5 ? 0.87 : -0.87),
+          Math.floor(steps * (0.12 + 0.27 * rand())),
+          width * 0.59,
+          depth - 1,
+        );
+    }
+  }
+  for (let i = 0; i < 12; i++)
+    line(
+      rand() * size,
+      rand() * size,
+      rand() * 6.28,
+      40 + Math.floor(rand() * 120),
+      0.88 + rand() * 1.84,
+      2,
+    );
 }

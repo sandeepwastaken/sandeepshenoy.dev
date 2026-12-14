@@ -48,6 +48,7 @@
   <!-- ───────────── HERO ───────────── -->
   <main>
     <section class="hero" id="hero">
+      <canvas id="typeMist" aria-hidden="true"></canvas>
       <div class="hero__stage">
         <div class="chrome" id="chrome">
           <canvas class="chrome__canvas" id="chromeCanvas" aria-hidden="true"></canvas>
@@ -104,7 +105,7 @@
     (function () {
       var d = new Date();
       var v = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0') + String(d.getSeconds()).padStart(2, '0');
-      var scripts = ['data.js', 'js/lenis.min.js', 'js/site.js', 'js/chrome.js', 'js/main.js', 'js/headline.js'];
+      var scripts = ['data.js', 'js/lenis.min.js', 'js/smooth.js', 'js/site.js', 'js/chrome.js', 'js/main.js', 'js/headline.js', 'js/type-mist.js'];
       scripts.forEach(function (src) {
         document.write('<script src="' + src + '?v=' + v + '"><\/script>');
       });

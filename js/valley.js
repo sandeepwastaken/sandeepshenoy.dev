@@ -62,7 +62,7 @@ export function valley() {
   const eye = new T.PerspectiveCamera((2 * Math.atan(0.5) * 180) / Math.PI, w / h, 10, 20000);
   const ridgeColors = ["#daa196", "#b78888", "#926e7c", "#675969", "#393f4b"];
   const mistColors = ["#ffdda3", "#ffd5ad", "#eab8a8", "#ba9293", "#635765"];
-  const depths = [6.2, 4.1, 2.7, 1.7, 1];
+  const depths = [8.1, 5.9, 4.35, 3.15, 2.35];
   for (const [i, depth] of depths.entries()) {
     const line = new Float32Array(w);
     for (let s = 512; s >= 1; s /= 2) heights(s, Math.pow(s, 0.79) * 1.55, line);
@@ -163,6 +163,15 @@ export function valley() {
           float glint=exp(-dx*dx)*smoothstep(.006,.085,d);
           color+=vec3(1.,.71,.36)*glint*(.12+1.36*smoothstep(.59,.82,wave*.56+fine*.44));
         }
+        // Patches of sunlit mist pool between the hills and spill onto
+        // the lake. Different wind speeds keep the banks from tiling.
+        vec2 f=vec2(uv.x*10.-time*.031,(uv.y-horizon)*38.);
+        float drift=noise(f+noise(f*.51+time*.018)*1.7);
+        float vapor=.53*drift+.29*noise(f*2.2-time*.051)+.18*noise(f*5.23);
+        float bank=uv.y-horizon-.047-.018*sin(uv.x*26.+time*.085);
+        float density=exp(-bank*bank*193.)*smoothstep(.27,.83,vapor);
+        color=mix(color,vec3(.85,.62,.49),density*.27);
+        color*=.992+.016*hash(gl_FragCoord.xy);
         gl_FragColor=vec4(color,1.);
         #include <colorspace_fragment>
       }
@@ -200,7 +209,7 @@ function flock(scene, random) {
     size: 7 + random() * 9,
     x: (i < 12 ? 635 : 2220) + (i % 12) * 29 + random() * 40,
     y: 390 + random() * 80 + (i % 12) * 5,
-    depth: 2.05 + random() * 0.67,
+    depth: 3.8 + random() * 0.82,
     speed: 39 + random() * 8,
   }));
   const vertices = new T.BufferAttribute(new Float32Array(birds.length * 15 * 3), 3);

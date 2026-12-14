@@ -444,14 +444,14 @@ body.theater-page {
   .theater-hint span, .theater-loading::after { animation: none; }
 }
 
-.screen-el__idle{gap:30px;background:radial-gradient(ellipse,#492b21,#1b1010 68%,#100808);color:#ffe2b3}
-.screen-el__idle::before{content:"";position:absolute;inset:32px;border:2px solid #eac38b75;outline:1px solid #eac38b42;outline-offset:9px}
+.screen-el__idle{gap:30px;background:#1b1010;isolation:isolate;color:#ffe2b3}
+ .screen-el__idle canvas{position:absolute;inset:0;z-index:-1;width:100%;height:100%}
 .screen-title{margin:0 0 24px;font:italic 128px/1 var(--serif);text-shadow:0 0 36px #ffab6840}
 .screen-idle__mark{width:72px;filter:sepia(1)}
 .screen-idle__msg{font-size:23px;color:#ffdbadc9}
 .cassette-rack__head,.theater-intro{text-shadow:0 1px 10px #190707}
 .theater-kicker,.theater-hint,.cassette-rack__count{color:#f7d7b3}
-.cassette-rack .cassette{background:linear-gradient(140deg,#37241f,#130e0e);border-color:#ffcf9740;box-shadow:0 6px 16px #0d060860}
+.cassette-rack .cassette{background:#1e1512;border-color:#ffcf9740;box-shadow:0 6px 16px #0d060860}
 .cassette-rack .cassette.is-loaded{border-color:#f9b366}
 .theater-page .booth{background:#1e1311e6;border-color:#ffd19e4a}
 
@@ -488,4 +488,21 @@ body.theater-page {
 @media(max-height:540px) and (orientation:landscape){
   .cassette-rack__head{display:flex;padding:4px}
   .cassette-rack__title{display:none}
+}
+
+.cassette-rack .cassette::after{
+  content:"";position:absolute;inset:0;pointer-events:none;opacity:.2;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.56' numOctaves='3'/%3E%3C/filter%3E%3Cpath d='M0 0H128V128H0z' filter='url(%23n)'/%3E%3C/svg%3E");
+  mix-blend-mode:screen;
+}
+.cassette__win:not(:has(.is-ready))::after{
+  content:"SIDE A     /     01";position:absolute;top:4%;left:6%;color:#392219;
+  font:600 clamp(7px,.7vw,10px) monospace;white-space:pre;letter-spacing:.13em
+}
+.cassette:nth-child(even) .cassette__win:not(:has(.is-ready))::after{content:"SIDE B     /     02"}
+.cassette:focus-visible,#openVideo:focus-visible{outline:2px solid #ffdca2;outline-offset:-2px}
+@media(prefers-reduced-motion:no-preference){
+  .cassette-rack__list{scroll-behavior:smooth}
+  .screen-el__idle canvas{animation:filmFlicker 3.2s steps(8,end) infinite}
+  @keyframes filmFlicker{0%,52%,100%{opacity:.99}36%,75%{opacity:.91}46%,86%{opacity:.95}}
 }

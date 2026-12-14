@@ -18,6 +18,36 @@ export function garden(scene, bay, count) {
     depthWrite: false,
   });
   const leafMat = new T.MeshStandardMaterial({ side: T.DoubleSide, vertexColors: true, roughness: 0.8 });
+  const breeze = { value: new T.Vector2() };
+  const trailing = bark.clone();
+  const depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, side: T.DoubleSide });
+  // Attached leaves share their stem's swing. The separate flutter term
+  // bends only the tip. Apply both displacements in the shadow pass as well.
+  for (const material of [leafMat, trailing, depth]) {
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.wind = breeze;
+      shader.vertexShader =
+        "uniform vec2 wind; attribute vec4 flex;\n" +
+        shader.vertexShader.replace(
+          "#include <begin_vertex>",
+          `
+        #include <begin_vertex>
+        float t=wind.x;
+        float gust=sin(t*1.59+flex.w)+.47*sin(t*2.73-flex.w*.57);
+        float reach=flex.z*flex.z;
+        float lean=.082*gust+wind.y*.23;
+        transformed.x+=reach*lean;
+        transformed.z+=reach*(.048*cos(t*1.8+flex.w)+.026*gust);
+        transformed.y+=reach*lean*lean*.48;
+        float flutter=sin(4.63*t+flex.y)+.4*sin(7.21*t+flex.y*2.);
+        transformed+=flex.x*vec3(
+          gust*.074+flutter*.057+wind.y*.24,
+          flutter*.082+.045*gust+.09*wind.y*cos(flex.y),
+          .087*sin(t*3.7+flex.y)+.045*wind.y);
+        `,
+        );
+    };
+  }
   const floor = new T.BoxGeometry(1.49, 0.16, 1.49);
   const base = new T.Mesh(
     new T.BoxGeometry(bay * (count + 4), 0.2, 11),
@@ -57,6 +87,7 @@ export function garden(scene, bay, count) {
     scene.add(group);
     const leafPos = [],
       leafIndices = [],
+      leafFlex = [],
       leafColors = [];
     function add(geometry, mat) {
       const mesh = new T.Mesh(geometry, mat);
@@ -71,11 +102,19 @@ export function garden(scene, bay, count) {
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.006;
     shadow.castShadow = shadow.receiveShadow = false;
-    function vine(points, radius) {
+    function vine(points, radius, sway) {
       const curve = new T.CatmullRomCurve3(points);
-      return add(new T.TubeGeometry(curve, Math.max(12, points.length), radius, 6, false), bark);
+      const tube = new T.TubeGeometry(curve, Math.max(12, points.length), radius, 6, false);
+      if (!sway) return add(tube, bark);
+      const flex = [];
+      for (let k = 0; k < tube.attributes.position.count; k++) {
+        const weight = tube.attributes.uv.getX(k) * sway.length;
+        flex.push(0, 0, weight, sway.phase);
+      }
+      tube.setAttribute("flex", new T.Float32BufferAttribute(flex, 4));
+      add(tube, trailing).customDepthMaterial = depth;
     }
-    function leaf(p, a, size, drop) {
+    function leaf(p, a, size, drop, weight = 0, anchor = phase + p.x + p.y * 0.45) {
       const dir = new T.Vector3(Math.cos(a), -drop, Math.sin(a)).normalize().multiplyScalar(size);
       const side = new T.Vector3(-Math.sin(a), 0.18 * Math.sin(a * 3), Math.cos(a)).multiplyScalar(
         size * 0.34,
@@ -94,10 +133,11 @@ export function garden(scene, bay, count) {
           const v = p
             .clone()
             .addScaledVector(dir, t)
-            .addScaledVector(side, k * spread);
+            .addScaledVector(side, k * spread * (1 + 0.17 * Math.sin(a * 37 + j * 4 + k)));
           v.y += size * (0.14 * Math.sin(Math.PI * t) - 0.29 * t * t - 0.11 * spread * Math.abs(k));
           const gain = (k === 0 ? 1.26 : 0.88) * (0.58 + 0.57 * t);
           leafPos.push(v.x, v.y, v.z);
+          leafFlex.push(size * t * t, a * 4.1 + p.y * 5 + phase, weight, anchor);
           leafColors.push(color.r * gain, color.g * gain, color.b * gain);
           if (j && k > -1) {
             const idx = first + 3 * j + k + 1;
@@ -112,6 +152,7 @@ export function garden(scene, bay, count) {
         const start = 2.78 + 1.72 * Math.sin(u);
         const x = sign * (0.13 + (bay / 2 - 0.126) * (1 - Math.cos(u)));
         const len = (0.25 + rand() ** 2 * 1.15) * (Math.abs(x) > 1.15 ? 0.48 : 1);
+        const sway = { length: Math.sqrt(len), phase: phase + x * 0.67 + 0.21 * j };
         const points = [];
         for (let k = 0; k <= 14; k++) {
           const y = k / 14;
@@ -126,9 +167,11 @@ export function garden(scene, bay, count) {
             (k % 2) * Math.PI + 0.9 * rand(),
             (0.1 + 0.15 * rand()) * (1 - y * 0.65),
             0.24 + rand(),
+            y * sway.length,
+            sway.phase,
           );
         }
-        vine(points, 0.009);
+        vine(points, 0.009, sway);
       }
     }
     for (let j = 0; j < 4; j++) {
@@ -170,8 +213,14 @@ export function garden(scene, bay, count) {
     const leaves = new T.BufferGeometry();
     leaves.setAttribute("position", new T.Float32BufferAttribute(leafPos, 3));
     leaves.setAttribute("color", new T.Float32BufferAttribute(leafColors, 3));
+    leaves.setAttribute("flex", new T.Float32BufferAttribute(leafFlex, 4));
     leaves.setIndex(leafIndices);
     leaves.computeVertexNormals();
-    add(leaves, leafMat);
+    add(leaves, leafMat).customDepthMaterial = depth;
   }
+  return (time, speed, dt) => {
+    const w = breeze.value;
+    w.x = time;
+    w.y = T.MathUtils.damp(w.y, -Math.tanh(speed * 0.105), 6, dt);
+  };
 }

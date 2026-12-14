@@ -1,3 +1,4 @@
+import { seating, drapery } from "./auditorium.js";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/RoundedBoxGeometry.js";
 import { surface, glowTexture } from "./materials.js";
@@ -7,11 +8,11 @@ import { surface, glowTexture } from "./materials.js";
 export function cinema(scene, rig, fixtures) {
   rig.filmW = 4.22;
   rig.filmH = (rig.filmW * 9) / 16;
-  const velvet = surface("fabric", 0x991d32, 4, 5);
+  const velvet = surface("fabric", 0x75172b, 4, 5);
   const trim = surface("wood", 0x814124, 2, 1);
   const carpet = surface("fabric", 0x592331, 8, 8);
-  const upholstery = surface("fabric", 0xb93334);
-  const edge = surface("fabric", 0x6e1827);
+
+  const edge = surface("fabric", 0x501024);
   const gold = new T.MeshStandardMaterial({ color: 0xecad5a, metalness: 0.53, roughness: 0.35 });
   const dark = new T.MeshStandardMaterial({ color: 0x180d0e });
   const lamp = new T.MeshStandardMaterial({ emissive: 0xffa33e, color: 0xffd399 });
@@ -76,20 +77,24 @@ export function cinema(scene, rig, fixtures) {
       const u = p.getX(i) + 0.5,
         v = p.getY(i) + 0.5;
       const tuck = Math.exp(-(((v - 0.32) * 3.6) ** 2));
-      const fold = Math.sin(55 * u + 0.45 * Math.sin(7 * v)) + Math.cos(110 * u) * 0.26;
+      const phase =
+        55 * u +
+        0.8 * Math.sin(12 * u + v * 3 + side) +
+        0.65 * Math.sin(v * 6.2 + side * 2) +
+        0.23 * Math.sin(31 * u - 5 * v);
+      const fold = Math.sin(phase) + Math.cos(phase * 2.07) * 0.28 + Math.sin(v * 17 + u * 4) * 0.08;
       const x = 2.17 + u * 1.46 + (0.31 * tuck - 0.04) * (1 - u);
       p.setXYZ(
         i,
         side * x,
         v * 4.06 - 1.8 + 0.04 * fold,
-        0.12 + (0.129 - 0.054 * tuck) * fold + 0.075 * tuck,
+        0.12 + (0.139 - 0.083 * tuck) * fold + 0.064 * tuck + 0.021 * Math.sin(15 * v + u * 14),
       );
     }
     cloth.computeVertexNormals();
     velvet.side = T.DoubleSide;
     scene.add(new T.Mesh(cloth, velvet));
-    box(gold, side * 3.04, -0.52, 0.32, 1.23, 0.042, 0.045, 0.02);
-    box(velvet, side * 3.04, -0.55, 0.31, 1.23, 0.13, 0.047, 0.02);
+
     box(trim, side * 4, 0, 0, 0.94, 4.3, 0.25);
     for (let j = 0; j < 8; j++) box(trim, side * (3.57 + j * 0.12), 0, 0.17, 0.056, 4.3, 0.16, 0.022);
     sconce(side * 3.87, 0.14, 0.38);
@@ -103,19 +108,17 @@ export function cinema(scene, rig, fixtures) {
   box(trim, 0, 1.72, 0.22, 9, 0.42, 0.38, 0.08);
   for (const y of [1.51, 1.58, 1.87]) box(gold, 0, y, 0.424, 9, 0.018, 0.04);
   for (let i = -26; i <= 26; i++) box(lamp, i * 0.167, 1.72, 0.43, 0.047, 0.047, 0.046, 0.022);
+  seating(scene);
+  drapery(scene, velvet, gold);
   for (let row = 0; row < 4; row++) {
     const z = 1.74 + row * 1.06,
       y = -1.48 + row * 0.108;
     box(carpet, 0, y - 0.61, z, 8.4, 0.23, 1.06);
     for (let i = -5; i <= 5; i++) {
       const x = i * 0.718 + (row % 2 ? 0.359 : 0);
-      box(edge, x, y, z, 0.662, 0.94, 0.19, 0.094, 0.135);
-      box(upholstery, x, y + 0.073, z + 0.038, 0.64, 0.81, 0.195, 0.095, 0.135);
-      box(edge, x, y + 0.04, z + 0.094, 0.593, 0.712, 0.106, 0.05, 0.135);
-      box(upholstery, x, y + 0.04, z + 0.1, 0.565, 0.69, 0.11, 0.052, 0.135);
-      box(trim, x + 0.356, y - 0.1, z - 0.18, 0.073, 0.53, 0.55, 0.035);
-      box(edge, x + 0.356, y + 0.145, z - 0.17, 0.104, 0.096, 0.57, 0.045);
-      box(gold, x, y + 0.227, z + 0.19, 0.093, 0.034, 0.012, 0.006, 0.135);
+      const rowZ = z + 0.024 * x * x;
+      box(trim, x + 0.356, y - 0.1, rowZ - 0.18, 0.073, 0.53, 0.55, 0.035);
+      box(edge, x + 0.356, y + 0.145, rowZ - 0.17, 0.104, 0.096, 0.57, 0.045);
     }
   }
   for (const { mat, geom, items } of sets.values()) {

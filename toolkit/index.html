@@ -34,9 +34,14 @@
         <p>Free tools for PDFs, images and text. Your files stay in this browser.</p>
       </header>
       <button id="drop">
-        <span class="stack" aria-hidden="true"><i>JPG</i><i>PDF</i><i>GIF</i></span>
+        <span class="stack" aria-hidden="true">
+          <i>JPG</i><i>
+            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"><path d="M7 3h12l6 6v20H7z M18 3v7h7 M11 16h10m-10 4h7"/></svg>
+            PDF
+          </i><i>GIF</i>
+        </span>
         <span><strong>Drop files here</strong><small>PDFs, images or text files</small></span>
-        <span class="primary">Choose files <b>↑</b></span>
+        <span class="primary"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 14v5q0 2 2 2h12q2 0 2-2v-5"/></svg> Choose files</span>
       </button>
       <div id="tools"></div>
     </section>
@@ -74,7 +79,7 @@
           <canvas id="sample"></canvas>
         </section>
         <section id="writing" hidden>
-          <textarea id="text" aria-label="Text to process" spellcheck="false" placeholder="Type, paste or drop a text file…"></textarea>
+          <textarea data-lenis-prevent id="text" aria-label="Text to process" spellcheck="false" placeholder="Type, paste or drop a text file…"></textarea>
           <p id="count"></p>
           <div class="row"><button id="pretty">Format</button><button id="min">Minify</button>
             <button id="copy">Copy</button><button id="saveText">Download</button></div>
@@ -94,7 +99,7 @@
     (function () {
       var d = new Date();
       var v = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0') + String(d.getSeconds()).padStart(2, '0');
-      var scripts = ['../data.js', '../js/site.js'];
+      var scripts = ['../data.js', '../js/lenis.min.js', '../js/smooth.js', '../js/site.js'];
       scripts.forEach(function (src) {
         document.write('<script src="' + src + '?v=' + v + '"><\/script>');
       });

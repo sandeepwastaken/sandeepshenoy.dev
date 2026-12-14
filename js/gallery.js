@@ -104,7 +104,7 @@ function build() {
   const fill = new T.DirectionalLight(0xffebd3, 0.94);
   fill.position.set(5, 4, 7);
   scene.add(fill);
-  garden(scene, bay, pieces.length);
+  const wind = garden(scene, bay, pieces.length);
   const loader = new T.TextureLoader(),
     frames = [];
   const brass = new T.MeshStandardMaterial({ color: 0xf7c779, metalness: 0.29, roughness: 0.32 });
@@ -200,7 +200,8 @@ function build() {
   }
   addEventListener("resize", resize);
   resize();
-  let then = 0,
+  let lastShadow = -1,
+    then = 0,
     elapsed = 0;
   function frame(now) {
     requestAnimationFrame(frame);
@@ -211,16 +212,19 @@ function build() {
     const moving = Math.abs(x - target) > 0.0001;
     if (!dirty && !moving && (reduce || dt < 0.033)) return;
     then = now;
+    const prior = x;
     x = reduce || !moving ? target : T.MathUtils.damp(x, target, 8, dt);
     const intro = T.MathUtils.smoothstep(x / start, 0, 1);
     const cx = x * bay;
     camera.position.set(cx, 1.92, 6 + intro * 0.45);
     camera.lookAt(cx, 2.04, 0);
     if (!reduce) elapsed += dt;
+    wind(elapsed, reduce ? 0 : ((x - prior) * bay) / Math.max(dt, 0.001), dt);
     sky.render(renderer, (x - start) / (last - start), elapsed);
     sun.position.set(cx - 6, 6, -8);
     sun.target.position.set(cx, 0, 0);
-    renderer.shadowMap.needsUpdate = dirty || moving;
+    renderer.shadowMap.needsUpdate = dirty || moving || elapsed - lastShadow > 0.095;
+    if (renderer.shadowMap.needsUpdate) lastShadow = elapsed;
     renderer.shadowMap.autoUpdate = false;
     if (reduce) now = 0;
     pollen.position.set(cx, 0.16 * Math.sin(now * 0.0007), 0);
