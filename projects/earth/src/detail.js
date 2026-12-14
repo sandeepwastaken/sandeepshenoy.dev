@@ -38,7 +38,7 @@ export const CLOUD_WINDOW = 8;
 // thread only uploads finished tiles, a couple per frame.
 class WorkerPool {
   constructor(n) {
-    this.workers = Array.from({ length: n }, () => new Worker(new URL('./tileworker.js', import.meta.url), { type: 'module' }));
+    this.workers = Array.from({ length: n }, () => new Worker(new URL('./tileworker.js?v=db454e4ff3', import.meta.url), { type: 'module' }));
     this.pending = new Map();
     this.next = 0; this.seq = 0;
     for (const w of this.workers) w.onmessage = ({ data }) => {

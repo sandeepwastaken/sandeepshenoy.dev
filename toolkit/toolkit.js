@@ -1,4 +1,4 @@
-import { read, paint, isImage, isPDF, archive, convert } from "./convert.js";
+import { read, paint, isImage, isPDF, archive, convert } from "./convert.js?v=06e6054385";
 
 const $ = (id) => document.getElementById(id);
 const tools = window.SITE.tools;

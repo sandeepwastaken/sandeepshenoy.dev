@@ -3,7 +3,7 @@
 // Screen mapping (matches Aladin Lite's STG projection exactly, verified with world2pix):
 //   for a direction at angle θ from the view centre, r_px = (W/2) · tan(θ/2) / tan(fov/4)
 // where fov is the horizontal field of view. Up on screen is towards the zenith.
-import { DEG, RAD, horFromAzAlt } from './astro.js';
+import { DEG, RAD, horFromAzAlt } from './astro.js?v=8054998e71';
 
 export const FOV_MAX = 200;   // degrees, horizontal
 export const FOV_MIN = 0.02;  // absolute floor; the active data source usually stops earlier

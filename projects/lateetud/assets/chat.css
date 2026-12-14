@@ -15,7 +15,7 @@
     html {
       background:
         linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(246, 248, 251, 0.22)),
-        url("background.png") center center / cover no-repeat fixed;
+        url("background.png?v=077cbf2878") center center / cover no-repeat fixed;
     }
     body {
       margin: 0;

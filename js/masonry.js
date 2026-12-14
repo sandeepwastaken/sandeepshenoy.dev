@@ -1,5 +1,5 @@
 import * as T from "three";
-import { seed } from "./materials.js";
+import { seed } from "./materials.js?v=3cc379b7e7";
 
 // One indexed mesh per pier. Rings describe the section of a worn stone
 // along a straight shaft or along the changing normal of an elliptical arch.

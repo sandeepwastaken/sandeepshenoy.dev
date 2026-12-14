@@ -10,10 +10,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600&display=swap" rel="stylesheet" />
 
-  <link rel="icon" href="logo.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="css/style.css?v=20261214b" />
-  <link rel="stylesheet" href="/css/transitions.css?v=20261214b" />
-  <script src="/js/passage.js"></script>
+  <link rel="icon" href="logo.svg?v=56308f7f33" type="image/svg+xml" />
+  <link rel="stylesheet" href="css/style.css?v=340ed14691" />
+  <link rel="stylesheet" href="/css/transitions.css?v=713253c31b" />
+  <script src="/js/passage.js?v=e8f2f2c4ad"></script>
   <script type="speculationrules">
     {
       "prerender": [{ "where": {"selector_matches": ".index-link"}, "eagerness": "moderate" }],
@@ -26,7 +26,7 @@
   <!-- ───────────── NAV ───────────── -->
   <header class="nav" id="top">
     <a class="nav__brand" href="#top" data-scroll aria-label="Home">
-      <img src="logo.svg" alt="Sandeep Shenoy" width="30" height="30" />
+      <img src="logo.svg?v=56308f7f33" alt="Sandeep Shenoy" width="30" height="30" />
     </a>
     <nav class="nav__actions">
       <a class="pill liquid-glass" href="#hero" data-scroll>
@@ -97,20 +97,20 @@
   </main>
 
   <footer class="footer">
-    <img src="logo.svg" alt="" width="22" height="22" />
+    <img src="logo.svg?v=56308f7f33" alt="" width="22" height="22" />
     <span>© <span data-year></span> Sandeep Shenoy</span>
     <a href="#top" data-scroll>Back to top ↑</a>
   </footer>
 
-  <script>
-    (function () {
-      var d = new Date();
-      var v = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0') + String(d.getSeconds()).padStart(2, '0');
-      var scripts = ['data.js', 'js/lenis.min.js', 'js/smooth.js', 'js/site.js', 'js/craft.js', 'js/chrome.js', 'js/main.js', 'js/headline.js', 'js/type-mist.js'];
-      scripts.forEach(function (src) {
-        document.write('<script src="' + src + '?v=' + v + '"><\/script>');
-      });
-    })();
-  </script>
+  <!-- ?v= is a content hash written by .githooks/cachebust.mjs on commit -->
+  <script src="/data.js?v=5091d9f0ed"></script>
+  <script src="/js/lenis.min.js?v=44dcd10f2a"></script>
+  <script src="/js/smooth.js?v=4c620e57e4"></script>
+  <script src="/js/site.js?v=5d6736b914"></script>
+  <script src="/js/craft.js?v=879ba53a6c"></script>
+  <script src="/js/chrome.js?v=1172c89763"></script>
+  <script src="/js/main.js?v=63df59827a"></script>
+  <script src="/js/headline.js?v=b8db7f9fa2"></script>
+  <script src="/js/type-mist.js?v=ec9bb8b6e2"></script>
 </body>
 </html>

@@ -10,28 +10,28 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600&display=swap" rel="stylesheet" />
 
-  <link rel="icon" href="/logo.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/css/style.css?v=20261214b" />
-  <link rel="stylesheet" href="/css/theater.css?v=20261214b" />
-  <link rel="stylesheet" href="/css/transitions.css?v=20261214b" />
-  <script src="/js/passage.js"></script>
+  <link rel="icon" href="/logo.svg?v=56308f7f33" type="image/svg+xml" />
+  <link rel="stylesheet" href="/css/style.css?v=340ed14691" />
+  <link rel="stylesheet" href="/css/theater.css?v=64f2c79940" />
+  <link rel="stylesheet" href="/css/transitions.css?v=713253c31b" />
+  <script src="/js/passage.js?v=e8f2f2c4ad"></script>
   <script type="speculationrules">
     { "prerender": [{ "urls": ["/"], "eagerness": "moderate" }] }
   </script>
   <script type="importmap">
     {
       "imports": {
-        "three": "/js/vendor/three/three.module.min.js",
+        "three": "/js/vendor/three/three.module.min.js?v=995c8de236",
         "three/addons/": "/js/vendor/three/"
       }
     }
   </script>
-  <script type="module" blocking="render" src="/js/theater.js"></script>
+  <script type="module" blocking="render" src="/js/theater.js?v=430be9159f"></script>
 </head>
 <body class="theater-page">
   <header class="page-top theater-top" id="top">
     <a class="g-brand" href="/" aria-label="Home">
-      <img src="/logo.svg" alt="Sandeep Shenoy" width="30" height="30" />
+      <img src="/logo.svg?v=56308f7f33" alt="Sandeep Shenoy" width="30" height="30" />
     </a>
     <a class="g-back liquid-glass" href="/">
       <svg class="back__ic" viewBox="0 0 24 24" aria-hidden="true">
@@ -107,7 +107,7 @@
     (function () {
       var d = new Date();
       var v = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0') + String(d.getSeconds()).padStart(2, '0');
-      var scripts = ['/data.js', '/js/site.js'];
+      var scripts = ['/data.js?v=5091d9f0ed', '/js/site.js?v=5d6736b914'];
       scripts.forEach(function (src) {
         document.write('<script src="' + src + '?v=' + v + '"><\/script>');
       });

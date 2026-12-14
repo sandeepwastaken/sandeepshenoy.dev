@@ -9,8 +9,8 @@ export const isImage = (f) => /\.(jpe?g|png|gif|webp|bmp|avif)$/i.test(f.name);
 
 export async function read(file) {
   if (isPDF(file)) {
-    const pdfjs = await import("./vendor/pdf.min.js");
-    pdfjs.GlobalWorkerOptions.workerSrc = new URL("./vendor/pdf.worker.min.js", import.meta.url).href;
+    const pdfjs = await import("./vendor/pdf.min.js?v=e9bc8bc32b");
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL("./vendor/pdf.worker.min.js?v=b536e065c6", import.meta.url).href;
     const data = await bytes(file);
     const original = await PDFLib.PDFDocument.load(data);
     const asset = (folder) => new URL("./vendor/" + folder + "/", import.meta.url).href;
@@ -89,7 +89,7 @@ async function bitmapBytes(canvas, ext, quality) {
 }
 
 async function gif(item, canvas, progress) {
-  const { GIFEncoder, quantize, applyPalette } = await import("./vendor/gifenc.esm.js");
+  const { GIFEncoder, quantize, applyPalette } = await import("./vendor/gifenc.esm.js?v=2fbbf4693d");
   const { width, height } = canvas,
     ctx = canvas.getContext("2d", { willReadFrequently: true });
   const encoder = GIFEncoder();
@@ -176,7 +176,7 @@ export async function makePDF(items, flat, quality, progress) {
 }
 
 export async function archive(entries) {
-  const { zipSync } = await import("./vendor/fflate.js");
+  const { zipSync } = await import("./vendor/fflate.js?v=a3a0a0275d");
   const files = Object.create(null);
   for (const [i, { name, data }] of entries.entries()) {
     const clean = name.replace(/[\\/]/g, "_").replace(/^\.+/, "_");

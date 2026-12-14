@@ -2,7 +2,7 @@
 // majority vote over the Earth project's 4096x2048 water-mask alpha.
 export function scenes() {
   let land;
-  fetch(new URL("./land.bin", import.meta.url))
+  fetch(new URL("./land.bin?v=ce9afbcb9d", import.meta.url))
     .then((r) => (r.ok ? r.arrayBuffer() : null))
     .then((b) => {
       if (b?.byteLength === 16384) land = new Uint8Array(b);

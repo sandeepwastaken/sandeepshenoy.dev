@@ -29,7 +29,7 @@ window.SITE = {
       blurb: "Dot-based simulation",
       role: "HTML + CSS + JS",
       href: "/projects/particles",
-      thumb: "/images/thumbnails/particle.png",
+      thumb: "/images/thumbnails/particle.png?v=7217b3649a",
       accent: "#6d5cff",
       date: "2026-07-25",
       tags: ["Emergence", "Simulation"]
@@ -39,7 +39,7 @@ window.SITE = {
       blurb: "Team-tailored site",
       role: "HTML + CSS + JS",
       href: "https://rousescioly.github.io/",
-      thumb: "/images/thumbnails/scioly.png",
+      thumb: "/images/thumbnails/scioly.png?v=03113bfbba",
       accent: "#2b6cff",
       date: "2025-12-25",
       tags: ["UI/UX Design", "Modern"]
@@ -49,7 +49,7 @@ window.SITE = {
       blurb: "Transformer model built within the restrictions of block-coding",
       role: "Scratch",
       href: "https://scratch.mit.edu/projects/1362191743/",
-      thumb: "/images/thumbnails/cud.png",
+      thumb: "/images/thumbnails/cud.png?v=07676e8ff5",
       accent: "#e7b53a",
       date: "2026-06-05",
       tags: ["Limitations", "Block Coding"]
@@ -59,7 +59,7 @@ window.SITE = {
       blurb: "Never miss another gaming moment",
       role: "Swift",
       href: "https://github.com/sandeepwastaken/vestige",
-      thumb: "/images/thumbnails/vestige.png",
+      thumb: "/images/thumbnails/vestige.png?v=72db3fc7ee",
       accent: "#12303a",
       date: "2026-07-24",
       tags: ["Gaming", "Clipping"]
@@ -69,7 +69,7 @@ window.SITE = {
       blurb: "Shader-based 3D Globe with realistic lighting",
       role: "ThreeJS",
       href: "/projects/earth",
-      thumb: "/images/thumbnails/earth.png",
+      thumb: "/images/thumbnails/earth.png?v=3ba0f7ccc1",
       accent: "#12303a",
       date: "2026-07-31",
       tags: ["Realistic", "Simulation"]
@@ -79,7 +79,7 @@ window.SITE = {
       blurb: "Real-sky observatory & telescope",
       role: "WebGL + Aladin Lite",
       href: "/projects/orbitarium",
-      thumb: "/images/thumbnails/orbitarium.png",
+      thumb: "/images/thumbnails/orbitarium.png?v=f2b22cab28",
       accent: "#0b1424",
       date: "2026-11-04",
       tags: ["Astronomy", "Real data"]
@@ -107,12 +107,12 @@ window.SITE = {
   ],
 
   gallery: [
-    { title: "Mr. Parrot",  src: "/art/parrot.png", preview: "/art/parrot-preview.webp",  year: "2026", medium: "Colored Pencils" },
-    { title: "Hopeful",  src: "/art/hopeful.webp",  year: "2023", medium: "Adobe Illustrator" },
-    { title: "Colorful Mandala",  src: "/art/mandala.webp",  year: "2024", medium: "Colored Pencils, Pen" },
-    { title: "Emerald Beetle",  src: "/art/beetle.webp",  year: "2025", medium: "Cardboard, Markers, Pen, Paper" },
-    { title: "Art Portfolio",  src: "/art/portfolio.webp",  year: "2024", medium: "Colored Pencils, Pen, Markers" },
-    { title: "Riptide Shirt Design",  src: "/art/riptideshirt.png",  year: "2026", medium: "Adobe Photoshop" }
+    { title: "Mr. Parrot",  src: "/art/parrot.png?v=842c6f41e0", preview: "/art/parrot-preview.webp?v=f770744055",  year: "2026", medium: "Colored Pencils" },
+    { title: "Hopeful",  src: "/art/hopeful.webp?v=f802e7b759",  year: "2023", medium: "Adobe Illustrator" },
+    { title: "Colorful Mandala",  src: "/art/mandala.webp?v=2d163248d8",  year: "2024", medium: "Colored Pencils, Pen" },
+    { title: "Emerald Beetle",  src: "/art/beetle.webp?v=d85ec24578",  year: "2025", medium: "Cardboard, Markers, Pen, Paper" },
+    { title: "Art Portfolio",  src: "/art/portfolio.webp?v=0c6da09636",  year: "2024", medium: "Colored Pencils, Pen, Markers" },
+    { title: "Riptide Shirt Design",  src: "/art/riptideshirt.png?v=ebff01de95",  year: "2026", medium: "Adobe Photoshop" }
   ],
 
   theater: [

@@ -1,7 +1,7 @@
-import { CONFIG } from "./config.js";
-import { exportHistory, loadWorld, saveWorld } from "./persistence.js";
-import { CHANNELS } from "./species.js";
-import { formatInteger, formatSeconds } from "./utils.js";
+import { CONFIG } from "./config.js?v=92267160c9";
+import { exportHistory, loadWorld, saveWorld } from "./persistence.js?v=329163d330";
+import { CHANNELS } from "./species.js?v=1d82bfa07f";
+import { formatInteger, formatSeconds } from "./utils.js?v=2cb8f8df9a";
 
 /** Tool order in the panel, which is also the order of the 1-7 shortcuts. */
 const TOOLS = ["pan", "attract", "repel", "stir", "feed", "seed", "erase", "zap"];

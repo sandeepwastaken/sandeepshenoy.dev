@@ -1,5 +1,5 @@
 import * as T from "three";
-import { seed, surface } from "./materials.js";
+import { seed, surface } from "./materials.js?v=3cc379b7e7";
 
 // Upholstery wraps around the sides and folds into a welt near the perimeter.
 // All copies share the cushion mesh, with slight variations in fit and dye.

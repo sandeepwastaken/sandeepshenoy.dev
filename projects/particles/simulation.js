@@ -1,10 +1,10 @@
-import { CONFIG } from "./config.js";
-import { ParticlePool } from "./particle.js";
-import { stepPhysics } from "./physics.js";
-import { CHANNELS, SpeciesManager } from "./species.js";
-import { SpatialGrid } from "./spatialGrid.js";
-import { Chronicle } from "./chronicle.js";
-import { decodeTypedArray, encodeTypedArray, random, randomRange, randomState, rgbColor, seedRandom, setRandomState, wrap } from "./utils.js";
+import { CONFIG } from "./config.js?v=92267160c9";
+import { ParticlePool } from "./particle.js?v=2d0ba80980";
+import { stepPhysics } from "./physics.js?v=93f1e45168";
+import { CHANNELS, SpeciesManager } from "./species.js?v=1d82bfa07f";
+import { SpatialGrid } from "./spatialGrid.js?v=24ba7c6884";
+import { Chronicle } from "./chronicle.js?v=dcc4af5706";
+import { decodeTypedArray, encodeTypedArray, random, randomRange, randomState, rgbColor, seedRandom, setRandomState, wrap } from "./utils.js?v=2cb8f8df9a";
 
 /**
  * Bumped whenever the save layout changes in a way older files cannot satisfy.

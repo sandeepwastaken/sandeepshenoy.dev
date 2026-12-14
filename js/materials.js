@@ -1,6 +1,6 @@
 import * as T from "three";
-import { pixelsFor } from "./texture-field.js";
-export { seed } from "./texture-field.js";
+import { pixelsFor } from "./texture-field.js?v=cd891bdfed";
+export { seed } from "./texture-field.js?v=cd891bdfed";
 
 const patterns = new Map();
 let worker;
@@ -24,7 +24,7 @@ function prepare(kind) {
   patterns.set(kind, entry);
   try {
     if (!worker) {
-      worker = new Worker(new URL("./texture-field.js", import.meta.url), { type: "module" });
+      worker = new Worker(new URL("./texture-field.js?v=cd891bdfed", import.meta.url), { type: "module" });
       worker.onmessage = ({ data }) => finish(data.kind, data.pixels);
       worker.onerror = () => {
         for (const [key, item] of patterns) if (!item.pixels) finish(key, pixelsFor(key));

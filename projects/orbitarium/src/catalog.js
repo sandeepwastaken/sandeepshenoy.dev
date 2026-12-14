@@ -1,6 +1,6 @@
 // Catalog: bundled stars / constellations / deep-sky objects plus the Solar System bodies,
 // with a small search index over common names and catalog identifiers.
-import { vecFromRaDec, BODIES } from './astro.js';
+import { vecFromRaDec, BODIES } from './astro.js?v=8054998e71';
 
 const GREEK = {
   α: 'alpha', β: 'beta', γ: 'gamma', δ: 'delta', ε: 'epsilon', ζ: 'zeta', η: 'eta', θ: 'theta', ι: 'iota',

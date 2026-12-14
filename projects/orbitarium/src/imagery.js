@@ -5,7 +5,7 @@
 //
 // Mirrors: each survey is tried first at the ESA ESASky HiPS mirror (verified URL, CORS
 // enabled), then by its CDS identifier, which Aladin resolves through the CDS MocServer.
-import { RAD, raDecFromVec } from './astro.js';
+import { RAD, raDecFromVec } from './astro.js?v=8054998e71';
 
 const ALADIN_URL = 'https://cdn.jsdelivr.net/npm/aladin-lite@3.8.2/dist/aladin.js';
 

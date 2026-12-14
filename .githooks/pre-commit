@@ -1,0 +1,5 @@
+#!/bin/sh
+# Re-stamp asset URLs with content hashes before every commit.
+# Enable once per clone:  git config core.hooksPath .githooks
+command -v node >/dev/null 2>&1 || { echo "pre-commit: node not found, skipping cachebust" >&2; exit 0; }
+exec node "$(git rev-parse --show-toplevel)/.githooks/cachebust.mjs" --stage

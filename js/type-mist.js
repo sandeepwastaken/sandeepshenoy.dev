@@ -6,7 +6,7 @@
   let scenes,
     activeUntil = 0,
     trail = [];
-  import("/js/type-scenes.js").then((m) => {
+  import("/js/type-scenes.js?v=f8f9656ec7").then((m) => {
     scenes = m.scenes();
     if (w) scenes.resize(w, h, cols, rows, cell, line);
   });
@@ -19,7 +19,7 @@
   const symbols = ".,:;·/(){}ioar+tfx0%8#@1";
   const chrome = document.querySelector("#chrome");
   const silhouette = new Image();
-  silhouette.src = "/logo.svg";
+  silhouette.src = "/logo.svg?v=56308f7f33";
   const stencil = document.createElement("canvas");
   const ink = stencil.getContext("2d", { willReadFrequently: true });
   let code = 0,

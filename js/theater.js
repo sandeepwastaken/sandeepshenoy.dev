@@ -31,8 +31,8 @@
    around you sounds like a big empty house.
    ============================================================ */
 import * as THREE from "three";
-import { leaderCard,projector } from "./auditorium.js";
-import { cinema } from "./cinema.js";
+import { leaderCard,projector } from "./auditorium.js?v=5acfeb65fe";
+import { cinema } from "./cinema.js?v=27cd5ad6ee";
 import { CSS3DRenderer, CSS3DObject } from "three/addons/CSS3DRenderer.js";
 import { RectAreaLightUniformsLib } from "three/addons/RectAreaLightUniformsLib.js";
 
@@ -226,7 +226,7 @@ function mountScreen() {
   filmIdle = document.createElement("div");
   filmIdle.className = "screen-el__idle";
   filmIdle.innerHTML =
-    '<img class="screen-idle__mark" src="/logo.svg" alt="" />' +
+    '<img class="screen-idle__mark" src="/logo.svg?v=56308f7f33" alt="" />' +
     '<p class="screen-idle__msg">Sandeep Shenoy</p><p class="screen-title">The Screening Room</p><p class="screen-idle__msg">Select a cassette to begin</p>';
 
   filmIdle.prepend(leaderCard());

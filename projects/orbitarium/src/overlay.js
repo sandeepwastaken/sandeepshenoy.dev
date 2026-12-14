@@ -1,5 +1,5 @@
 // 2D overlay: coordinate grids, constellation figures and names, labels, horizon, markers.
-import { DEG, RAD, vecFromRaDec, horFromAzAlt, COMPASS, fmtAngle } from './astro.js';
+import { DEG, RAD, vecFromRaDec, horFromAzAlt, COMPASS, fmtAngle } from './astro.js?v=8054998e71';
 
 const C = {
   line: 'rgba(147, 171, 208, 0.3)',

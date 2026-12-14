@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { OrbitalCamera } from './camera.js';
-import { gmst, sunEquatorial, moonEquatorial, equatorialToWorld } from './astro.js';
-import { createStars } from './stars.js';
-import { LENS_DIRT_FRAG } from './lensdirt.js';
-import { DetailStreamer, SURFACE_WINDOW, CLOUD_WINDOW } from './detail.js';
-import { createCloudNoise } from './noise3d.js';
-import * as GLSL from './shaders.js';
+import { OrbitalCamera } from './camera.js?v=27f955ee51';
+import { gmst, sunEquatorial, moonEquatorial, equatorialToWorld } from './astro.js?v=d9dca2bd60';
+import { createStars } from './stars.js?v=b54adf3c7e';
+import { LENS_DIRT_FRAG } from './lensdirt.js?v=b43f97ca9b';
+import { DetailStreamer, SURFACE_WINDOW, CLOUD_WINDOW } from './detail.js?v=01de0cd8ed';
+import { createCloudNoise } from './noise3d.js?v=028e5e1109';
+import * as GLSL from './shaders.js?v=2e472b4778';
 
 // Scene unit = one Earth radius; the planet shader works in km.
 const KM_PER_UNIT = 6371;

@@ -1,14 +1,14 @@
 // Orbitarium — orchestration: state, render loop, and the instrument UI.
 import { AE, Sky, DEG, RAD, horFromAzAlt, azAltFromHor, vecFromRaDec, raDecFromVec, riseSet, nextSunEvent, moonPhaseName,
-  constellationAt, fmtRA, fmtDec, fmtAngle, fmtDate, fmtTime, zoneLabel, localParts, zonedToUtc, pad2, compassPoint, MONTH_NAMES } from './astro.js';
-import { View, bindInput, zoomAt, FOV_MAX } from './view.js';
-import { Catalog } from './catalog.js';
-import { SkyGL } from './skygl.js';
-import { Overlay } from './overlay.js';
-import { Imagery, SURVEYS } from './imagery.js';
-import { buildEvents, visibility, KINDS } from './events.js';
-import { NOTES } from './notes.js';
-import { PRESETS, guessZone, fmtLatLon } from './locations.js';
+  constellationAt, fmtRA, fmtDec, fmtAngle, fmtDate, fmtTime, zoneLabel, localParts, zonedToUtc, pad2, compassPoint, MONTH_NAMES } from './astro.js?v=8054998e71';
+import { View, bindInput, zoomAt, FOV_MAX } from './view.js?v=b52cf49d93';
+import { Catalog } from './catalog.js?v=5a13200bd5';
+import { SkyGL } from './skygl.js?v=5306ab86e1';
+import { Overlay } from './overlay.js?v=2057e12ff8';
+import { Imagery, SURVEYS } from './imagery.js?v=8fc7ec759f';
+import { buildEvents, visibility, KINDS } from './events.js?v=3df995217c';
+import { NOTES } from './notes.js?v=df6d5f0232';
+import { PRESETS, guessZone, fmtLatLon } from './locations.js?v=239452245c';
 
 const $ = id => document.getElementById(id);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
