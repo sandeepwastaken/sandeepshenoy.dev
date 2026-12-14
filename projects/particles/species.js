@@ -1,5 +1,5 @@
-import { CONFIG } from "./config.js?v=92267160c9";
-import { clamp, random, randomRange, randomSigned, randomSparse, rgbColor, wrapHue } from "./utils.js?v=2cb8f8df9a";
+import { CONFIG } from "./config.js?v=8bf2555fbb";
+import { clamp, random, randomRange, randomSigned, randomSparse, rgbColor, wrapHue } from "./utils.js?v=ef06dd50d1";
 
 /**
  * The channels that describe one directed species-to-species relationship.
@@ -24,84 +24,25 @@ export const CHANNELS = [
     sparse: false,
     crossMin: -1,
     crossMax: 1,
-    // Self-affinity is skewed positive: a world where most species repel their
-    // own kind never clumps at all, and there is then nothing for selection to
-    // act on. See CONFIG.selfAffinityMin.
     get selfMin() { return CONFIG.selfAffinityMin; },
     get selfMax() { return CONFIG.selfAffinityMax; }
   },
   {
-    key: "spin",
-    label: "Spin",
-    note: "Force at right angles to the separation. Opposite signs swim, matching signs orbit.",
+    key: "density",
+    label: "Density",
+    note: "How strongly a color senses each neighbor. A stronger signal turns its pull into a push sooner.",
     sparse: true,
-    crossMin: -1,
+    crossMin: 0,
     crossMax: 1,
-    selfMin: -1,
-    selfMax: 1
-  },
-  {
-    key: "trophic",
-    label: "Feeding",
-    note: "Who eats whom, independent of who chases whom. Negative means feeding them instead.",
-    sparse: true,
-    crossMin: -1,
-    crossMax: 1,
-    // Cannibalism exists but is deliberately weak: a species that can eat its
-    // own kind at full strength simply consumes itself faster than it breeds.
-    selfMin: -0.3,
-    selfMax: 0.3
-  },
-  {
-    key: "align",
-    label: "Alignment",
-    note: "Velocity matching. High values give a structure rigidity of motion.",
-    sparse: true,
-    crossMin: -1,
-    crossMax: 1,
-    // Matching your own kind is the common case, so the diagonal leans positive.
     selfMin: 0,
-    selfMax: 1
-  },
-  {
-    key: "adopt",
-    label: "Adoptability",
-    note: "Trait overwrite pressure. Positive values make neighbours act more like the source; negative values oppose it.",
-    sparse: true,
-    crossMin: -1,
-    crossMax: 1,
-    selfMin: -1,
-    selfMax: 1
-  },
-  {
-    key: "clump",
-    label: "Clumpability",
-    note: "Same-species stacking. The diagonal controls whether a species merges into super-particles or breaks them.",
-    sparse: true,
-    crossMin: -1,
-    crossMax: 1,
-    selfMin: -1,
-    selfMax: 1
-  },
-  {
-    key: "connect",
-    label: "Chainability",
-    note: "Bond formation. Positive values grow end-to-end strings; negative values break nearby bonds.",
-    sparse: true,
-    crossMin: -1,
-    crossMax: 1,
-    selfMin: -0.45,
     selfMax: 1
   }
 ];
 
-/** Draw one fresh value for a channel, on or off the diagonal. */
 function sampleChannel(channel, isSelf) {
   const min = isSelf ? channel.selfMin : channel.crossMin;
   const max = isSelf ? channel.selfMax : channel.crossMax;
   if (!channel.sparse) return randomRange(min, max);
-  // Cubed within the wider half of the range, then clamped back into it, so a
-  // lopsided range (the trophic diagonal) still concentrates around zero.
   return clamp(randomSparse(Math.max(Math.abs(min), Math.abs(max))), min, max);
 }
 
@@ -115,7 +56,7 @@ function sampleChannel(channel, isSelf) {
  *
  * Rows are "how species A feels about species B" and are deliberately NOT
  * symmetric: A -> B may be attraction while B -> A is repulsion. That asymmetry
- * is what produces chases, orbits and predator/prey oscillation.
+ * lets pairs chase each other.
  */
 /**
  * Symbol pool for species names.
@@ -154,9 +95,6 @@ export class SpeciesManager {
     // not of a relationship, and a single array keeps the physics loop's
     // per-species lookup tables trivial to build.
     this.reach = new Float32Array(this.stride).fill(1);
-    this.adoptability = new Float32Array(this.stride);
-    this.clumpability = new Float32Array(this.stride);
-    this.connection = new Float32Array(this.stride);
     this.mutationCount = 0;
   }
 
@@ -198,14 +136,9 @@ export class SpeciesManager {
     this.sampleIndex = 0;
     for (const channel of CHANNELS) this[channel.key].fill(0);
     this.reach.fill(1);
-    this.adoptability.fill(0);
-    this.clumpability.fill(0);
-    this.connection.fill(0);
 
-    // Six founders, evenly spaced hues, completely random interaction values.
-    const hueStep = 360 / CONFIG.initialSpeciesCount;
     for (let index = 0; index < CONFIG.initialSpeciesCount; index++) {
-      const hue = wrapHue(CONFIG.initialHueOffset + index * hueStep);
+      const hue = CONFIG.founders[index].hue;
       this.addSpecies({
         name: this.nameFor(index),
         clade: index,
@@ -216,7 +149,27 @@ export class SpeciesManager {
         generation: 0,
         elapsedSeconds
       });
-      this.randomizeRowAndColumn(index);
+      this.reach[index] = CONFIG.founders[index].reach;
+    }
+    // The first two colors condense. The other four sense them with
+    // different sensitivities. No particle knows its group or a center.
+    for (let i = 0; i < this.count; i++) {
+      for (let j = 0; j < this.count; j++) {
+        const paired = i % 2 === j % 2;
+        if (i < 2) {
+          // Weak feedback limits crowding in the center of a large group.
+          // Both core colors share one nucleus: nearly equal pull, and a
+          // density signal strong enough to cap its size before it swallows
+          // a neighbor's.
+          if (j < 2) this.setChannel("density", i, j, i === j ? 0.22 : 0.18);
+          this.setValue(i, j, i === j ? 0.46 : j < 2 ? 0.42 : paired ? 0.006 : -0.021);
+        } else if (j < 2) {
+          this.setValue(i, j, paired ? 0.83 : 0.54);
+          this.setChannel("density", i, j, paired ? 0.55 : 0.44);
+        } else {
+          this.setValue(i, j, i === j ? -0.004 : -0.008);
+        }
+      }
     }
   }
 
@@ -285,15 +238,6 @@ export class SpeciesManager {
     const reach = new Float32Array(stride).fill(1);
     reach.set(this.reach.subarray(0, Math.min(this.reach.length, stride)));
     this.reach = reach;
-    const adoptability = new Float32Array(stride);
-    adoptability.set(this.adoptability.subarray(0, Math.min(this.adoptability.length, stride)));
-    this.adoptability = adoptability;
-    const clumpability = new Float32Array(stride);
-    clumpability.set(this.clumpability.subarray(0, Math.min(this.clumpability.length, stride)));
-    this.clumpability = clumpability;
-    const connection = new Float32Array(stride);
-    connection.set(this.connection.subarray(0, Math.min(this.connection.length, stride)));
-    this.connection = connection;
     this.stride = stride;
   }
 
@@ -310,9 +254,6 @@ export class SpeciesManager {
       this.setChannel(channel.key, id, id, sampleChannel(channel, true));
     }
     this.reach[id] = randomRange(CONFIG.reachMin, CONFIG.reachMax);
-    this.adoptability[id] = randomRange(-1, 1);
-    this.clumpability[id] = randomRange(-1, 1);
-    this.connection[id] = randomRange(-0.45, 1);
   }
 
   /**
@@ -323,10 +264,6 @@ export class SpeciesManager {
    * can sit in forever. The step is scaled by the square root of the elapsed
    * time, which is what makes the walk's total distance independent of how
    * often this is called.
-   *
-   * The diagonal is clamped to the same positive-skewed range the founders are
-   * drawn from: left free it eventually wanders negative for everyone, and a
-   * world where nothing likes its own kind cannot clump at all.
    */
   driftTraits(seconds, rateScale = 1) {
     if (seconds <= 0 || rateScale <= 0) return;
@@ -347,14 +284,8 @@ export class SpeciesManager {
       }
     }
 
-    const adoptStep = CONFIG.adoptDriftRate * rateScale * elapsed;
-    const clumpStep = CONFIG.clumpDriftRate * rateScale * elapsed;
-    const connectionStep = CONFIG.connectionDriftRate * rateScale * elapsed;
     for (let row = 0; row < count; row++) {
       this.reach[row] = clamp(this.reach[row] + randomSigned(reachStep), CONFIG.reachMin, CONFIG.reachMax);
-      this.adoptability[row] = clamp(this.adoptability[row] + randomSigned(adoptStep), -1, 1);
-      this.clumpability[row] = clamp(this.clumpability[row] + randomSigned(clumpStep), -1, 1);
-      this.connection[row] = clamp(this.connection[row] + randomSigned(connectionStep), -1, 1);
       const species = this.species[row];
       species.hue = wrapHue(species.hue + randomSigned(hueStep));
       species.color = rgbColor(species.hue, species.saturation, species.lightness);
@@ -441,19 +372,6 @@ export class SpeciesManager {
       CONFIG.reachMin,
       CONFIG.reachMax
     );
-    this.adoptability[childId] = clamp(
-      this.adoptability[parentId] + randomSigned(spread * 0.5),
-      -1, 1
-    );
-    this.clumpability[childId] = clamp(
-      this.clumpability[parentId] + randomSigned(spread * 0.5),
-      -1, 1
-    );
-    this.connection[childId] = clamp(
-      this.connection[parentId] + randomSigned(spread * 0.5),
-      -1, 1
-    );
-
     this.mutationCount++;
     return child;
   }
@@ -520,21 +438,12 @@ export class SpeciesManager {
     }
 
     const reach = new Float32Array(stride).fill(1);
-    const adoptability = new Float32Array(stride);
-    const clumpability = new Float32Array(stride);
-    const connection = new Float32Array(stride);
     for (let row = 0; row < previous.length; row++) {
       if (remap[row] >= 0) {
         reach[remap[row]] = this.reach[row];
-        adoptability[remap[row]] = this.adoptability[row];
-        clumpability[remap[row]] = this.clumpability[row];
-        connection[remap[row]] = this.connection[row];
       }
     }
     this.reach = reach;
-    this.adoptability = adoptability;
-    this.clumpability = clumpability;
-    this.connection = connection;
 
     for (let index = 0; index < survivors.length; index++) survivors[index].id = index;
     this.species = survivors;
@@ -564,9 +473,6 @@ export class SpeciesManager {
     return {
       channels,
       reach: this.reach[id],
-      adoptability: this.adoptability[id],
-      clumpability: this.clumpability[id],
-      connection: this.connection[id]
     };
   }
 
@@ -621,9 +527,6 @@ export class SpeciesManager {
       fossil.traits && fossil.traits.reach !== undefined
         ? fossil.traits.reach
         : randomRange(CONFIG.reachMin, CONFIG.reachMax);
-    this.adoptability[id] = fossil.traits?.adoptability ?? randomRange(-1, 1);
-    this.clumpability[id] = fossil.traits?.clumpability ?? randomRange(-1, 1);
-    this.connection[id] = fossil.traits?.connection ?? randomRange(-0.45, 1);
     return fossil;
   }
 

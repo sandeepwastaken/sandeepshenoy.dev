@@ -1,7 +1,7 @@
-import { CONFIG } from "./config.js?v=92267160c9";
-import { Simulation } from "./simulation.js?v=80aedac6d4";
-import { UI } from "./ui.js?v=b287322655";
-import { wrap } from "./utils.js?v=2cb8f8df9a";
+import { CONFIG } from "./config.js?v=8bf2555fbb";
+import { Simulation } from "./simulation.js?v=083c5d8e9b";
+import { UI } from "./ui.js?v=19a920b0a3";
+import { wrap } from "./utils.js?v=ef06dd50d1";
 
 /** Ring colour per brush, matching the tool buttons in the panel. */
 const BRUSH_COLORS = {
@@ -11,7 +11,6 @@ const BRUSH_COLORS = {
   feed: "rgb(140,220,150)",
   seed: "rgb(255,205,120)",
   erase: "rgb(255,255,255)",
-  zap: "rgb(255,230,80)"
 };
 
 /**
@@ -151,7 +150,7 @@ class Renderer {
   resetCamera() {
     this.camera.x = CONFIG.worldSize / 2;
     this.camera.y = CONFIG.worldSize / 2;
-    this.camera.zoom = Math.min(this.width / this.dpr, this.height / this.dpr) / CONFIG.worldSize;
+    this.camera.zoom = Math.max(0.65, Math.min(this.width, this.height) / this.dpr / CONFIG.worldSize * 1.45);
   }
 
   screenToWorld(clientX, clientY) {
@@ -176,7 +175,6 @@ class Renderer {
     const ctx = this.ctx;
     ctx.fillStyle = "#07090c";
     ctx.fillRect(0, 0, this.width, this.height);
-    this.drawConnections(ctx);
     this.drawParticles(ctx);
     this.drawBrush(ctx);
   }
@@ -218,90 +216,6 @@ class Renderer {
     ctx.restore();
   }
 
-  drawConnections(ctx) {
-    const simulation = this.simulation;
-    const pool = simulation.pool;
-    const count = pool.count;
-    if (count === 0) return;
-
-    const px = pool.x;
-    const py = pool.y;
-    const mass = pool.mass;
-    const speciesIds = pool.species;
-    const species = simulation.speciesManager.species;
-    const world = CONFIG.worldSize;
-    const halfWorld = world * 0.5;
-    const scale = this.camera.zoom * this.dpr;
-    const tileSize = world * scale;
-    const originX = (0 - this.camera.x) * scale + this.width / 2;
-    const originY = (0 - this.camera.y) * scale + this.height / 2;
-    const firstTileX = Math.floor(-originX / tileSize);
-    const firstTileY = Math.floor(-originY / tileSize);
-    const tilesX = Math.ceil((this.width - originX - firstTileX * tileSize) / tileSize);
-    const tilesY = Math.ceil((this.height - originY - firstTileY * tileSize) / tileSize);
-    const margin = Math.max(8, simulation.settings.interactionRadius * scale);
-    const highlight = this.highlightSpecies;
-
-    ctx.save();
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-
-    for (let i = 0; i < count; i++) {
-      for (let slot = 0; slot < 2; slot++) {
-        const j = slot === 0 ? pool.link[i] : pool.linkB[i];
-        if (j <= i || j >= count) continue;
-        if (pool.link[j] !== i && pool.linkB[j] !== i) continue;
-
-        const speciesI = species[speciesIds[i]];
-        const speciesJ = species[speciesIds[j]];
-        if (!speciesI || !speciesJ) continue;
-
-        let dx = px[j] - px[i];
-        let dy = py[j] - py[i];
-        if (dx > halfWorld) dx -= world; else if (dx < -halfWorld) dx += world;
-        if (dy > halfWorld) dy -= world; else if (dy < -halfWorld) dy += world;
-
-        const phase = slot === 0 ? pool.linkPhase[i] : pool.linkPhaseB[i];
-        const distance = Math.max(1, Math.hypot(dx, dy));
-        const normalX = -dy / distance;
-        const normalY = dx / distance;
-        const bend = Math.sin(phase * 1.45) * Math.min(6, distance * 0.12) * scale;
-        const lineWidth = Math.max(0.75, (0.8 + Math.sqrt(Math.max(mass[i], mass[j])) * 0.28) * this.dpr);
-        const alpha = highlight && speciesI !== highlight && speciesJ !== highlight ? 0.08 : 0.46;
-
-        ctx.strokeStyle = speciesI.color;
-        ctx.globalAlpha = alpha;
-        ctx.lineWidth = lineWidth;
-
-        for (let tileY = 0; tileY <= tilesY; tileY++) {
-          const offsetY = originY + (firstTileY + tileY) * tileSize;
-          for (let tileX = 0; tileX <= tilesX; tileX++) {
-            const offsetX = originX + (firstTileX + tileX) * tileSize;
-            const x1 = px[i] * scale + offsetX;
-            const y1 = py[i] * scale + offsetY;
-            const x2 = (px[i] + dx) * scale + offsetX;
-            const y2 = (py[i] + dy) * scale + offsetY;
-            if (
-              (x1 < -margin && x2 < -margin) ||
-              (x1 > this.width + margin && x2 > this.width + margin) ||
-              (y1 < -margin && y2 < -margin) ||
-              (y1 > this.height + margin && y2 > this.height + margin)
-            ) {
-              continue;
-            }
-
-            ctx.beginPath();
-            ctx.moveTo(x1, y1);
-            ctx.quadraticCurveTo((x1 + x2) * 0.5 + normalX * bend, (y1 + y2) * 0.5 + normalY * bend, x2, y2);
-            ctx.stroke();
-          }
-        }
-      }
-    }
-
-    ctx.restore();
-  }
-
   drawParticles(ctx) {
     const simulation = this.simulation;
     const pool = simulation.pool;
@@ -320,7 +234,7 @@ class Renderer {
     const tilesX = Math.ceil((this.width - originX - firstTileX * tileSize) / tileSize);
     const tilesY = Math.ceil((this.height - originY - firstTileY * tileSize) / tileSize);
 
-    const radius = Math.max(1, 2 * scale);
+    const radius = Math.max(1, 3.25 * scale);
     const useRects = radius < 1.6; // Rectangles are noticeably cheaper when tiny.
     const diameter = radius * 2;
     const margin = radius + 1;
@@ -346,7 +260,6 @@ class Renderer {
 
     const px = pool.x;
     const py = pool.y;
-    const mass = pool.mass;
 
     const highlight = this.highlightSpecies;
 
@@ -371,18 +284,11 @@ class Renderer {
             const screenY = py[i] * scale + offsetY;
             if (screenY < -margin || screenY > this.height + margin) continue;
 
-            const m = mass[i];
-            if (m <= 1) {
-              if (useRects) {
-                ctx.rect(screenX - radius, screenY - radius, diameter, diameter);
-              } else {
-                ctx.moveTo(screenX + radius, screenY);
-                ctx.arc(screenX, screenY, radius, 0, Math.PI * 2);
-              }
+            if (useRects) {
+              ctx.rect(screenX - radius, screenY - radius, diameter, diameter);
             } else {
-              const r = radius * Math.sqrt(m);
-              ctx.moveTo(screenX + r, screenY);
-              ctx.arc(screenX, screenY, r, 0, Math.PI * 2);
+              ctx.moveTo(screenX + radius, screenY);
+              ctx.arc(screenX, screenY, radius, 0, Math.PI * 2);
             }
           }
         }

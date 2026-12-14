@@ -1,10 +1,10 @@
-import { CONFIG } from "./config.js?v=92267160c9";
+import { CONFIG } from "./config.js?v=8bf2555fbb";
 import { exportHistory, loadWorld, saveWorld } from "./persistence.js?v=329163d330";
-import { CHANNELS } from "./species.js?v=1d82bfa07f";
-import { formatInteger, formatSeconds } from "./utils.js?v=2cb8f8df9a";
+import { CHANNELS } from "./species.js?v=cbe26ac5fb";
+import { formatInteger, formatSeconds } from "./utils.js?v=ef06dd50d1";
 
 /** Tool order in the panel, which is also the order of the 1-7 shortcuts. */
-const TOOLS = ["pan", "attract", "repel", "stir", "feed", "seed", "erase", "zap"];
+const TOOLS = ["pan", "attract", "repel", "stir", "feed", "seed", "erase"];
 
 /**
  * Control panel, statistics, interaction-matrix viewer and population graph.
@@ -47,10 +47,12 @@ export class UI {
     const simulation = this.simulation;
     const elements = this.elements;
 
-    elements.pauseButton.addEventListener("click", () => {
+    this.togglePause = () => {
       simulation.isPaused = !simulation.isPaused;
-      elements.pauseButton.textContent = simulation.isPaused ? "Resume" : "Pause";
-    });
+      elements.pauseButton.classList.toggle("is-paused", simulation.isPaused);
+      elements.pauseButton.setAttribute("aria-label", simulation.isPaused ? "Resume" : "Pause");
+    };
+    elements.pauseButton.addEventListener("click", this.togglePause);
 
     elements.resetButton.addEventListener("click", () => {
       simulation.reset();
@@ -90,13 +92,8 @@ export class UI {
     this.bindSlider("traitDriftControl", "traitDrift");
     this.bindSlider("birthThresholdControl", "birthThreshold");
     this.bindSlider("noiseControl", "noise");
-    this.bindSlider("spinControl", "spin");
-    this.bindSlider("alignmentControl", "alignment");
-    this.bindSlider("predationControl", "predation");
+    this.bindSlider("densityControl", "densityResponse");
     this.bindSlider("nicheOverlapControl", "nicheOverlap");
-    this.bindSlider("adoptabilityControl", "adoptability");
-    this.bindSlider("clumpabilityControl", "clumpability");
-    this.bindSlider("connectionControl", "connection");
 
     // The brush lives on the simulation rather than in settings, because it is
     // a held tool and not a property of the world.
@@ -140,12 +137,81 @@ export class UI {
       this.flash(`Exported ${formatInteger(rows)} rows as CSV`);
     });
 
-    elements.matrixToggle.addEventListener("change", () => {
-      elements.matrixPanel.classList.toggle("is-hidden", !elements.matrixToggle.checked);
+    this.bindPanel();
+  }
+
+  /**
+   * The panel is tabbed and collapsible so the world can have the screen.
+   * Only the visible tab is rendered each refresh: the matrix, graph and
+   * species list are the most expensive things the UI draws.
+   */
+  bindPanel() {
+    const elements = this.elements;
+    const tabs = Array.from(document.querySelectorAll(".panel-tab"));
+    const panels = Array.from(document.querySelectorAll(".tab-panel"));
+    const narrow = window.matchMedia("(max-width: 760px)");
+    this.activeTab = "tune";
+
+    const setOpen = (open) => {
+      this.panelOpen = open;
+      document.body.classList.toggle("panel-closed", !open);
+      elements.panelToggle.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) this.invalidatePanelViews();
+    };
+
+    const selectTab = (name) => {
+      this.activeTab = name;
+      for (const tab of tabs) {
+        const active = tab.dataset.tab === name;
+        tab.classList.toggle("is-active", active);
+        tab.setAttribute("aria-selected", active ? "true" : "false");
+      }
+      for (const panel of panels) panel.classList.toggle("is-active", panel.dataset.panel === name);
+      this.invalidatePanelViews();
+    };
+
+    for (const tab of tabs) {
+      tab.addEventListener("click", () => {
+        // On a phone the tab bar doubles as the sheet handle.
+        if (narrow.matches && this.activeTab === tab.dataset.tab && this.panelOpen) setOpen(false);
+        else {
+          selectTab(tab.dataset.tab);
+          if (!this.panelOpen) setOpen(true);
+        }
+      });
+    }
+    elements.panelToggle.addEventListener("click", () => setOpen(!this.panelOpen));
+    setOpen(!narrow.matches);
+
+    window.addEventListener("keydown", (event) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      const brush = this.simulation.brush;
+      if (event.code === "Space") {
+        // A focused button would also "click" on Space; one toggle is enough.
+        if (target && target.tagName === "BUTTON") target.blur();
+        this.togglePause();
+        event.preventDefault();
+      } else if (event.key === "h" || event.key === "H") {
+        setOpen(!this.panelOpen);
+      } else if (event.key === "0") {
+        this.renderer.resetCamera();
+      } else if (event.key === "[" || event.key === "]") {
+        const step = event.key === "]" ? 1.15 : 1 / 1.15;
+        brush.radius = Math.max(CONFIG.brushRadiusMin, Math.min(CONFIG.brushRadiusMax, brush.radius * step));
+        elements.brushRadiusControl.value = String(Math.round(brush.radius));
+        this.simulation.refreshBrush();
+        this.syncControls();
+      }
     });
-    elements.graphToggle.addEventListener("change", () => {
-      elements.graphPanel.classList.toggle("is-hidden", !elements.graphToggle.checked);
-    });
+  }
+
+  invalidatePanelViews() {
+    this.renderedGraph = "";
+    this.renderedMatrixSize = 0;
+    this.speciesListSignature = "";
+    this.renderedChronicle = -1;
   }
 
   /**
@@ -337,6 +403,9 @@ export class UI {
 
   bindSlider(elementKey, settingKey) {
     const input = this.elements[elementKey];
+    // Remembered so syncControls can move the thumb when settings change
+    // from elsewhere (defaults, a loaded save).
+    (this.sliderBindings ||= []).push([input, () => this.simulation.settings[settingKey]]);
     input.addEventListener("input", () => {
       this.simulation.settings[settingKey] = Number(input.value);
       this.syncControls();
@@ -346,6 +415,7 @@ export class UI {
   /** Same, for the held brush rather than for the world. */
   bindBrushSlider(elementKey, brushKey) {
     const input = this.elements[elementKey];
+    (this.sliderBindings ||= []).push([input, () => this.simulation.brush[brushKey]]);
     input.addEventListener("input", () => {
       this.simulation.brush[brushKey] = Number(input.value);
       this.simulation.refreshBrush();
@@ -354,6 +424,12 @@ export class UI {
   }
 
   syncControls() {
+    for (const [input, read] of this.sliderBindings || []) {
+      // Never move a thumb out from under the pointer that is dragging it.
+      if (document.activeElement === input) continue;
+      const value = read();
+      if (Number.isFinite(value) && Number(input.value) !== value) input.value = String(value);
+    }
     const settings = this.simulation.settings;
     const brush = this.simulation.brush;
     const elements = this.elements;
@@ -366,13 +442,8 @@ export class UI {
     elements.traitDriftValue.value = settings.traitDrift === 0 ? "off" : `${settings.traitDrift.toFixed(1)}x`;
     elements.birthThresholdValue.value = Math.round(settings.birthThreshold);
     elements.noiseValue.value = Math.round(settings.noise);
-    elements.spinValue.value = settings.spin === 0 ? "off" : `${settings.spin.toFixed(2)}x`;
-    elements.alignmentValue.value = settings.alignment === 0 ? "off" : `${settings.alignment.toFixed(2)}x`;
-    elements.predationValue.value = settings.predation === 0 ? "off" : `${settings.predation.toFixed(2)}x`;
+    elements.densityValue.value = settings.densityResponse === 0 ? "off" : settings.densityResponse.toFixed(2) + "×";
     elements.nicheOverlapValue.value = settings.nicheOverlap.toFixed(2);
-    elements.adoptabilityValue.value = settings.adoptability === 0 ? "off" : `${settings.adoptability.toFixed(2)}x`;
-    elements.clumpabilityValue.value = settings.clumpability === 0 ? "off" : `${settings.clumpability.toFixed(2)}x`;
-    elements.connectionValue.value = settings.connection === 0 ? "off" : `${settings.connection.toFixed(2)}x`;
     elements.brushRadiusValue.value = Math.round(brush.radius);
     elements.brushPowerValue.value = Math.round(brush.power);
   }
@@ -423,10 +494,13 @@ export class UI {
     elements.generationCount.textContent = formatInteger(maxGeneration);
     elements.worldClock.textContent = formatSeconds(simulation.elapsedSeconds);
 
-    if (elements.graphToggle.checked) this.drawPopulationGraph();
-    if (elements.matrixToggle.checked) this.renderMatrix();
-    this.renderSpeciesList();
-    this.renderChronicle();
+    if (!this.panelOpen) return;
+    if (this.activeTab === "stats") this.drawPopulationGraph();
+    else if (this.activeTab === "matrix") this.renderMatrix();
+    else if (this.activeTab === "life") {
+      this.renderSpeciesList();
+      this.renderChronicle();
+    }
   }
 
   /**
@@ -791,18 +865,13 @@ function collectElements() {
     "traitDriftControl", "traitDriftValue",
     "birthThresholdControl", "birthThresholdValue",
     "noiseControl", "noiseValue",
-    "spinControl", "spinValue",
-    "alignmentControl", "alignmentValue",
-    "predationControl", "predationValue",
+    "densityControl", "densityValue",
     "nicheOverlapControl", "nicheOverlapValue",
-    "adoptabilityControl", "adoptabilityValue",
-    "clumpabilityControl", "clumpabilityValue",
-    "connectionControl", "connectionValue",
     "toolRow", "channelRow",
     "brushRadiusControl", "brushRadiusValue",
     "brushPowerControl", "brushPowerValue",
     "newSpeciesButton",
-    "matrixToggle", "graphToggle", "matrixPanel", "graphPanel",
+    "panelToggle", "matrixPanel", "graphPanel",
     "matrixView", "matrixNote", "populationGraph", "speciesList",
     "graphRange", "graphAllButton", "graphLiveButton",
     "saveButton", "loadButton", "exportJsonButton", "exportCsvButton", "actionStatus",

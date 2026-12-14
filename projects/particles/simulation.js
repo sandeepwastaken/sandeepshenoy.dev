@@ -1,18 +1,14 @@
-import { CONFIG } from "./config.js?v=92267160c9";
-import { ParticlePool } from "./particle.js?v=2d0ba80980";
-import { stepPhysics } from "./physics.js?v=93f1e45168";
-import { CHANNELS, SpeciesManager } from "./species.js?v=1d82bfa07f";
-import { SpatialGrid } from "./spatialGrid.js?v=24ba7c6884";
-import { Chronicle } from "./chronicle.js?v=dcc4af5706";
-import { decodeTypedArray, encodeTypedArray, random, randomRange, randomState, rgbColor, seedRandom, setRandomState, wrap } from "./utils.js?v=2cb8f8df9a";
+import { CONFIG } from "./config.js?v=8bf2555fbb";
+import { ParticlePool } from "./particle.js?v=9a982a5a66";
+import { stepPhysics } from "./physics.js?v=de5d925d67";
+import { CHANNELS, SpeciesManager } from "./species.js?v=cbe26ac5fb";
+import { SpatialGrid } from "./spatialGrid.js?v=f021fc0829";
+import { Chronicle } from "./chronicle.js?v=677b697671";
+import { decodeTypedArray, encodeTypedArray, random, randomRange, randomState, rgbColor, seedRandom, setRandomState, wrap } from "./utils.js?v=ef06dd50d1";
 
-/**
- * Bumped whenever the save layout changes in a way older files cannot satisfy.
- * Version 2 added the spin, feeding and alignment channels and the per-species
- * reach trait — a version 1 world has no values for any of them, and inventing
- * some on load would restore a world that behaves nothing like the saved one.
- */
-const SAVE_VERSION = 5;
+// Version 6 replaces bonds and stacked particles with local density sensing.
+// Earlier worlds retain their coordinates, energy, lineages and force matrix.
+const SAVE_VERSION = 6;
 
 /** Resolution of the cached resource field. Hotspots are broad and slow, so a
  *  coarse grid is indistinguishable from evaluating them exactly. */
@@ -64,7 +60,7 @@ export class Simulation {
   constructor() {
     this.speciesManager = new SpeciesManager();
     this.grid = new SpatialGrid();
-    this.pool = new ParticlePool(CONFIG.initialSpeciesCount * CONFIG.initialParticlesPerSpecies * 2);
+    this.pool = new ParticlePool(8192);
     this.elapsedSeconds = 0;
     this.sampleAccumulator = 0;
     this.driftAccumulator = 0;
@@ -82,16 +78,8 @@ export class Simulation {
     this.settings = {
       interactionRadius: CONFIG.interactionRadius,
       noise: CONFIG.noise,
-      // Global multipliers on the three channels layered over the radial force.
-      // At zero each one is skipped entirely in the hot loop, so turning a
-      // channel off is also the cheapest the world can run.
-      spin: 1,
-      alignment: 1,
-      predation: 1,
+      densityResponse: CONFIG.densityResponse,
       nicheOverlap: CONFIG.nicheOverlap,
-      adoptability: 1,
-      clumpability: 1,
-      connection: 1,
       energyGain: CONFIG.energyGain,
       energyLoss: CONFIG.energyLoss,
       baseEnergyDrain: CONFIG.baseEnergyDrain,
@@ -138,6 +126,7 @@ export class Simulation {
     // new world. Everything after this point draws from the seeded generator,
     // which is what makes a run reproducible and a save file exact.
     this.seed = seed >>> 0;
+    this.tickRemainder = 0;
     seedRandom(this.seed);
     this.chronicle.clear();
     this.elapsedSeconds = 0;
@@ -152,33 +141,9 @@ export class Simulation {
     this.climate = this.createClimate();
 
     for (const species of this.speciesManager.species) {
-      this.seedSpecies(species.id, CONFIG.initialParticlesPerSpecies);
+      this.scatterSpecies(species.id, CONFIG.founders[species.id].count);
     }
     this.speciesManager.recordPopulation(this.pool, 0);
-  }
-
-  /**
-   * Seed a species as a few patches plus a scattering of drifters.
-   *
-   * The world used to open with every species sprinkled uniformly, on the
-   * reasoning that mixing is what produces inter-species structure. That is
-   * true, but a perfect mix is not a mix — it is a homogeneous soup, and no
-   * region of it is ever coherent enough to condense into anything before it is
-   * stirred flat again. Patches give each lineage somewhere to actually build,
-   * the drifters guarantee the patches find each other, and the boundaries
-   * where they meet are exactly where the niche-overlap term pays best.
-   */
-  seedSpecies(speciesId, count) {
-    const world = CONFIG.worldSize;
-    const drifters = Math.round(count * CONFIG.initialDrifterFraction);
-    const patchCount = Math.max(1, CONFIG.initialPatchesPerSpecies);
-    const perPatch = Math.floor((count - drifters) / patchCount);
-    const spread = world * CONFIG.initialPatchRadiusRatio;
-
-    for (let patch = 0; patch < patchCount; patch++) {
-      this.spawnColony(speciesId, random() * world, random() * world, perPatch, spread, 0);
-    }
-    this.scatterSpecies(speciesId, drifters);
   }
 
   /** Sprinkle a species uniformly across the entire world. */
@@ -323,49 +288,6 @@ export class Simulation {
       return;
     }
 
-    if (brush.mode === "zap") {
-      const pool = this.pool;
-      const world = CONFIG.worldSize;
-      const halfWorld = world * 0.5;
-      const radiusSquared = brush.radius * brush.radius;
-      const zapRadius = brush.radius * 0.5;
-      const zapRadiusSq = zapRadius * zapRadius;
-      const nearby = [];
-      for (let i = 0; i < pool.count; i++) {
-        let dx = pool.x[i] - brush.x;
-        let dy = pool.y[i] - brush.y;
-        if (dx > halfWorld) dx -= world; else if (dx < -halfWorld) dx += world;
-        if (dy > halfWorld) dy -= world; else if (dy < -halfWorld) dy += world;
-        if (dx * dx + dy * dy < radiusSquared) nearby.push(i);
-      }
-      const rest = this.settings.interactionRadius * CONFIG.connectionRestRadius;
-      let formed = 0;
-      for (let a = 0; a < nearby.length && formed < 8; a++) {
-        const i = nearby[a];
-        if (pool.link[i] >= 0 && pool.linkB[i] >= 0) continue;
-        for (let b = a + 1; b < nearby.length && formed < 8; b++) {
-          const j = nearby[b];
-          if (pool.link[j] >= 0 && pool.linkB[j] >= 0) continue;
-          let dx = pool.x[j] - pool.x[i];
-          let dy = pool.y[j] - pool.y[i];
-          if (dx > halfWorld) dx -= world; else if (dx < -halfWorld) dx += world;
-          if (dy > halfWorld) dy -= world; else if (dy < -halfWorld) dy += world;
-          if (dx * dx + dy * dy > zapRadiusSq) continue;
-          if (pool.link[i] === j || pool.linkB[i] === j) continue;
-          const slotI = pool.link[i] < 0 ? 0 : pool.linkB[i] < 0 ? 1 : -1;
-          const slotJ = pool.link[j] < 0 ? 0 : pool.linkB[j] < 0 ? 1 : -1;
-          if (slotI < 0 || slotJ < 0) continue;
-          const phase = Math.random() * Math.PI * 2;
-          if (slotI === 0) { pool.link[i] = j; pool.linkRest[i] = rest; pool.linkPhase[i] = phase; }
-          else { pool.linkB[i] = j; pool.linkRestB[i] = rest; pool.linkPhaseB[i] = phase; }
-          if (slotJ === 0) { pool.link[j] = i; pool.linkRest[j] = rest; pool.linkPhase[j] = phase; }
-          else { pool.linkB[j] = i; pool.linkRestB[j] = rest; pool.linkPhaseB[j] = phase; }
-          formed++;
-        }
-      }
-      return;
-    }
-
     if (brush.mode === "feed") {
       // One drop per brush radius, rather than one per frame: holding the
       // button down should enrich a region, not stack sixty overlapping
@@ -391,125 +313,6 @@ export class Simulation {
         strength: CONFIG.brushFeedRichness
       });
       this.climate.richnessAge = RICHNESS_REFRESH_SECONDS;
-    }
-  }
-
-  processClumps(dt) {
-    const pool = this.pool;
-    const count = pool.count;
-    const clumpScale = this.settings.clumpability;
-    if (count === 0 || clumpScale === 0) return;
-
-    const species = this.speciesManager;
-    const clump = species.clumpability;
-    const clumpMat = species.clump;
-    const clumpStride = species.stride;
-    const mass = pool.mass;
-    const px = pool.x;
-    const py = pool.y;
-    const pvx = pool.vx;
-    const pvy = pool.vy;
-    const pEnergy = pool.energy;
-    const pAge = pool.age;
-    const pSpecies = pool.species;
-
-    const grid = this.grid;
-    const cols = grid.cols;
-    const rows = grid.rows;
-    const cellStart = grid.cellStart;
-
-    const worldSize = CONFIG.worldSize;
-    const halfWorld = worldSize * 0.5;
-    const maxMass = CONFIG.clumpMaxMass;
-    const interactionRadius = this.settings.interactionRadius;
-    const mergeRadius = interactionRadius * CONFIG.coreRadiusRatio * CONFIG.clumpMergeRadius;
-    const mergeRadiusSq = mergeRadius * mergeRadius;
-    const mergeChance = CONFIG.clumpMergeChance * Math.abs(clumpScale);
-
-    const absorbed = new Uint8Array(count);
-
-    for (let cell = 0; cell < cols * rows; cell++) {
-      const start = cellStart[cell];
-      const end = cellStart[cell + 1];
-
-      for (let i = start; i < end; i++) {
-        if (absorbed[i]) continue;
-        const specI = pSpecies[i];
-        const clumpI = (clump[specI] * 0.5 + clumpMat[specI * clumpStride + specI] * 0.5) * clumpScale;
-        if (clumpI <= 0 || mass[i] >= maxMass) continue;
-
-        for (let j = i + 1; j < end; j++) {
-          if (absorbed[j] || pSpecies[j] !== specI) continue;
-          if (mass[i] + mass[j] > maxMass) continue;
-
-          let dx = px[j] - px[i];
-          let dy = py[j] - py[i];
-          if (dx > halfWorld) dx -= worldSize; else if (dx < -halfWorld) dx += worldSize;
-          if (dy > halfWorld) dy -= worldSize; else if (dy < -halfWorld) dy += worldSize;
-
-          if (dx * dx + dy * dy > mergeRadiusSq) continue;
-          if (random() > mergeChance * dt) continue;
-
-          const totalMass = mass[i] + mass[j];
-          const wj = mass[j] / totalMass;
-          px[i] = wrap(px[i] + dx * wj, worldSize);
-          py[i] = wrap(py[i] + dy * wj, worldSize);
-          pvx[i] = pvx[i] * (1 - wj) + pvx[j] * wj;
-          pvy[i] = pvy[i] * (1 - wj) + pvy[j] * wj;
-          pEnergy[i] += pEnergy[j];
-          pAge[i] = Math.max(pAge[i], pAge[j]);
-          mass[i] = totalMass;
-          pool.link[i] = -1;
-          pool.linkB[i] = -1;
-          pool.linkRest[i] = 0;
-          pool.linkRestB[i] = 0;
-          pool.linkPhase[i] = 0;
-          pool.linkPhaseB[i] = 0;
-          pool.link[j] = -1;
-          pool.linkB[j] = -1;
-          pool.linkRest[j] = 0;
-          pool.linkRestB[j] = 0;
-          pool.linkPhase[j] = 0;
-          pool.linkPhaseB[j] = 0;
-          absorbed[j] = 1;
-
-          if (mass[i] >= maxMass) break;
-        }
-      }
-    }
-
-    for (let i = count - 1; i >= 0; i--) {
-      if (absorbed[i]) pool.remove(i);
-    }
-
-    for (let i = pool.count - 1; i >= 0; i--) {
-      const specI = pSpecies[i];
-      const clumpI = (clump[specI] * 0.5 + clumpMat[specI * clumpStride + specI] * 0.5) * clumpScale;
-      if (clumpI >= 0 || mass[i] <= 1) continue;
-      if (random() > -clumpI * CONFIG.clumpSplitChance * dt) continue;
-
-      const splitEnergy = pEnergy[i] / mass[i];
-      mass[i]--;
-      pEnergy[i] -= splitEnergy;
-      const childIndex = pool.spawn(
-        wrap(px[i] + randomRange(-5, 5), worldSize),
-        wrap(py[i] + randomRange(-5, 5), worldSize),
-        pvx[i] + randomRange(-15, 15),
-        pvy[i] + randomRange(-15, 15),
-        splitEnergy,
-        specI,
-        pool.generation[i]
-      );
-      if (childIndex >= 0) {
-        pool.mass[childIndex] = 1;
-        pool.age[childIndex] = pAge[i];
-        pool.link[i] = -1;
-        pool.linkB[i] = -1;
-        pool.linkRest[i] = 0;
-        pool.linkRestB[i] = 0;
-        pool.linkPhase[i] = 0;
-        pool.linkPhaseB[i] = 0;
-      }
     }
   }
 
@@ -619,32 +422,19 @@ export class Simulation {
     return counts;
   }
 
-  /**
-   * Advance the world by one frame's worth of *simulated* time.
-   *
-   * Speed is applied as extra sub-steps, never as a bigger timestep. Scaling dt
-   * directly is what the speed slider used to do, and it breaks the physics
-   * rather than merely approximating it: the hard core is only
-   * `interactionRadius * coreRadiusRatio` wide — 9 units at the defaults — so
-   * once a particle can travel further than that in one step it passes clean
-   * through the repulsion that is supposed to stop it. The stability limit is
-   * about `coreRadius / maxVelocity` = 0.028s, and the old 2.5x setting reached
-   * a 0.0825s step, three times past it.
-   *
-   * Sub-stepping costs linear time instead, which is exactly what the speed is
-   * being spent on. `maxSubsteps` caps the work per frame so a slow machine
-   * falls behind real time rather than spiralling into an ever-longer frame.
-   */
+  // Count fixed ticks so a 120 Hz monitor and a 60 Hz monitor run the same
+  // experiment. Keep the fraction for next frame and cap catch-up work.
   step(realDt) {
     if (this.isPaused) return;
     // Clamp the real frame time so a stalled tab cannot teleport particles.
     const simulated = Math.min(CONFIG.maxFrameSeconds, realDt) * this.settings.timeScale;
     if (simulated <= 0) return;
 
-    let substeps = Math.ceil(simulated / CONFIG.maxTimestep);
-    if (substeps > CONFIG.maxSubsteps) substeps = CONFIG.maxSubsteps;
-    const dt = Math.min(CONFIG.maxTimestep, simulated / substeps);
-    for (let index = 0; index < substeps; index++) this.advance(dt);
+    const ticks = this.tickRemainder + simulated / CONFIG.maxTimestep;
+    const whole = Math.floor(ticks + 1e-9);
+    this.tickRemainder = Math.max(0, ticks - whole);
+    const substeps = Math.min(whole, CONFIG.maxSubsteps);
+    for (let i = 0; i < substeps; i++) this.advance(CONFIG.maxTimestep);
   }
 
   advance(dt) {
@@ -676,7 +466,6 @@ export class Simulation {
     );
 
     this.applyBrush(dt);
-    this.processClumps(dt);
     this.updateLifeCycle(dt);
 
     if (this.sampleAccumulator >= CONFIG.statsSampleSeconds) {
@@ -887,6 +676,7 @@ export class Simulation {
       version: SAVE_VERSION,
       savedAt: new Date().toISOString(),
       seed: this.seed,
+      tickRemainder: this.tickRemainder,
       rngState: randomState(),
       elapsedSeconds: this.elapsedSeconds,
       births: this.births,
@@ -907,8 +697,7 @@ export class Simulation {
         age: encodeTypedArray(pool.age.slice(0, count)),
         maxAge: encodeTypedArray(pool.maxAge.slice(0, count)),
         species: encodeTypedArray(pool.species.slice(0, count)),
-        generation: encodeTypedArray(pool.generation.slice(0, count)),
-        mass: encodeTypedArray(pool.mass.slice(0, count))
+        generation: encodeTypedArray(pool.generation.slice(0, count))
       },
       species: {
         stride: manager.stride,
@@ -918,9 +707,6 @@ export class Simulation {
           CHANNELS.map((channel) => [channel.key, encodeTypedArray(manager[channel.key])])
         ),
         reach: encodeTypedArray(manager.reach),
-        adoptability: encodeTypedArray(manager.adoptability),
-        clumpability: encodeTypedArray(manager.clumpability),
-        connection: encodeTypedArray(manager.connection),
         sampleIndex: manager.sampleIndex,
         rootCount: manager.rootCount,
         cladeCounts: manager.cladeCounts.slice(),
@@ -933,6 +719,7 @@ export class Simulation {
         drops: this.climate.drops.map((drop) => ({ ...drop })),
         foodStock: this.climate.foodStock,
         foodShare: this.climate.foodShare,
+        meanForeignFraction: this.climate.meanForeignFraction,
         richnessAge: this.climate.richnessAge,
         resourcePulse: this.climate.resourcePulse,
         /**
@@ -952,11 +739,12 @@ export class Simulation {
   }
 
   restore(data) {
-    if (!data || (data.version !== SAVE_VERSION && data.version !== 4 && data.version !== 3 && data.version !== 2)) {
+    if (!data || ![2, 3, 4, 5, SAVE_VERSION].includes(data.version)) {
       throw new Error(`Unsupported save format (expected version ${SAVE_VERSION}, got ${data && data.version})`);
     }
 
     this.seed = data.seed >>> 0;
+    this.tickRemainder = data.tickRemainder ?? 0;
     this.elapsedSeconds = data.elapsedSeconds;
     this.births = data.births;
     this.deaths = data.deaths;
@@ -964,8 +752,10 @@ export class Simulation {
     this.driftAccumulator = data.driftAccumulator || 0;
     this.lastSpeciationAt = data.lastSpeciationAt === null ? -Infinity : data.lastSpeciationAt;
     this.lastReseedAt = data.lastReseedAt === null ? -Infinity : data.lastReseedAt;
-    Object.assign(this.settings, data.settings);
-    if (this.settings.connection === undefined) this.settings.connection = 1;
+    for (const key of Object.keys(this.settings)) {
+      if (Number.isFinite(data.settings[key])) this.settings[key] = data.settings[key];
+    }
+    this.settings.densityResponse = data.settings.densityResponse ?? CONFIG.densityResponse;
 
     const pool = this.pool;
     const count = data.particles.count;
@@ -980,17 +770,6 @@ export class Simulation {
     pool.maxAge.set(decodeTypedArray(data.particles.maxAge, Float32Array));
     pool.species.set(decodeTypedArray(data.particles.species, Int32Array));
     pool.generation.set(decodeTypedArray(data.particles.generation, Int32Array));
-    if (data.particles.mass) {
-      pool.mass.set(decodeTypedArray(data.particles.mass, Uint8Array));
-    } else {
-      pool.mass.fill(1, 0, count);
-    }
-    pool.link.fill(-1, 0, count);
-    pool.linkB.fill(-1, 0, count);
-    pool.linkRest.fill(0, 0, count);
-    pool.linkRestB.fill(0, 0, count);
-    pool.linkPhase.fill(0, 0, count);
-    pool.linkPhaseB.fill(0, 0, count);
     pool.count = count;
 
     const manager = this.speciesManager;
@@ -1001,21 +780,6 @@ export class Simulation {
         : new Float32Array(manager.stride * manager.stride);
     }
     manager.reach = decodeTypedArray(data.species.reach, Float32Array);
-    if (data.species.adoptability) {
-      manager.adoptability = decodeTypedArray(data.species.adoptability, Float32Array);
-    } else {
-      manager.adoptability = new Float32Array(manager.stride);
-    }
-    if (data.species.clumpability) {
-      manager.clumpability = decodeTypedArray(data.species.clumpability, Float32Array);
-    } else {
-      manager.clumpability = new Float32Array(manager.stride);
-    }
-    if (data.species.connection) {
-      manager.connection = decodeTypedArray(data.species.connection, Float32Array);
-    } else {
-      manager.connection = new Float32Array(manager.stride);
-    }
     manager.sampleIndex = data.species.sampleIndex;
     manager.rootCount = data.species.rootCount;
     manager.cladeCounts = data.species.cladeCounts.slice();
@@ -1031,6 +795,7 @@ export class Simulation {
     this.climate.drops = (data.climate.drops || []).map((drop) => ({ ...drop }));
     this.climate.foodStock = data.climate.foodStock;
     this.climate.foodShare = data.climate.foodShare;
+    this.climate.meanForeignFraction = data.climate.meanForeignFraction ?? 0;
     this.climate.richnessAge = data.climate.richnessAge;
     this.climate.resourcePulse = data.climate.resourcePulse;
     this.climate.richnessField = decodeTypedArray(data.climate.richnessField, Float32Array);

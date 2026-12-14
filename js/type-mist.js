@@ -6,7 +6,7 @@
   let scenes,
     activeUntil = 0,
     trail = [];
-  import("/js/type-scenes.js?v=df33ad4008").then((m) => {
+  import("/js/type-scenes.js?v=ed337915a4").then((m) => {
     scenes = m.scenes();
     if (w) scenes.resize(w, h, cols, rows, cell, line);
   });
@@ -19,41 +19,66 @@
   const symbols = ".,:;·/(){}ioar+tfx0%8#@1";
   const chrome = document.querySelector("#chrome");
   const silhouette = new Image();
+  const mark = chrome.querySelector("canvas, img");
+  let code = 0, logoMask, clearSpace, intensity, coverage;
+  // Rasterize the artwork once. The fluid grid stays fixed while the plane
+  // carrying the silhouette floats, rotates and tilts in perspective.
+  const resolution = 192;
+  silhouette.onload = () => {
+    const stencil = document.createElement("canvas");
+    stencil.width = stencil.height = resolution;
+    const ink = stencil.getContext("2d");
+    ink.drawImage(silhouette, 0, 0, resolution, resolution);
+    coverage = ink.getImageData(0, 0, resolution, resolution).data;
+  };
   silhouette.src = "/logo.svg?v=56308f7f33";
-  const stencil = document.createElement("canvas");
-  const ink = stencil.getContext("2d", { willReadFrequently: true });
-  let code = 0,
-    logoMask,
-    clearSpace,
-    intensity;
-  function projectLogo() {
-    if (!w) return;
+  function projectLogo(projectInk) {
     const box = chrome.getBoundingClientRect();
-    const cx = w / 2,
-      cy = box.top + box.height / 2 - hero.getBoundingClientRect().top;
+    const stage = canvas.getBoundingClientRect();
+    const cx = box.left + box.width / 2 - stage.left;
+    const cy = box.top + box.height / 2 - stage.top;
     const size = chrome.clientWidth;
-    stencil.width = cols;
-    stencil.height = rows;
-    if (silhouette.naturalWidth) {
-      ink.drawImage(
-        silhouette,
-        1 + (cx - size * 0.42) / cell,
-        1 + (cy - size * 0.42) / line,
-        (size * 0.84) / cell,
-        (size * 0.84) / line,
-      );
-    }
-    logoMask = ink.getImageData(0, 0, cols, rows).data;
-    clearSpace = field();
-    for (let j = 1; j < rows - 1; j++)
-      for (let i = 1; i < cols - 1; i++) {
-        const x = ((i - 0.5) * cell - cx) / size,
-          y = ((j - 0.5) * line - cy) / size;
-        const f = clamp((Math.hypot(x * 1.12, y) - 0.36) / 0.37, 0, 1);
-        clearSpace[j * cols + i] = f * f * (3 - 2 * f);
+    // The bounding box already includes the float translation. Apply only
+    // the host rotation around that center, then the canvas's own tilt.
+    const transform = getComputedStyle(chrome).transform;
+    const pose = new DOMMatrix(transform === "none" ? undefined : transform);
+    pose.m41 = pose.m42 = 0;
+    const tilt = getComputedStyle(mark).transform;
+    if (tilt !== "none") pose.multiplySelf(new DOMMatrix(tilt));
+    const scale = resolution / (size * (mark.tagName === "IMG" ? 0.78 : 0.84));
+    const inv = pose.inverse();
+    // Intersect each screen ray with local z=0. Remove its unknown depth
+    // algebraically, so the inner loop needs no DOMPoint allocations.
+    const ax = inv.m11 - inv.m13 * inv.m31 / inv.m33;
+    const bx = inv.m21 - inv.m23 * inv.m31 / inv.m33;
+    const ay = inv.m12 - inv.m13 * inv.m32 / inv.m33;
+    const by = inv.m22 - inv.m23 * inv.m32 / inv.m33;
+    const aw = inv.m14 - inv.m13 * inv.m34 / inv.m33;
+    const bw = inv.m24 - inv.m23 * inv.m34 / inv.m33;
+    logoMask.fill(0);
+    clearSpace.fill(1);
+    for (let j = Math.max(1, Math.floor((cy - size) / line)); j < rows - 1 && j <= (cy + size) / line + 1; j++) {
+      for (let i = Math.max(1, Math.floor((cx - size) / cell)); i < cols - 1 && i <= (cx + size) / cell + 1; i++) {
+        const k = j * cols + i;
+        const x = (i - 0.5) * cell - cx, y = (j - 0.5) * line - cy;
+        const f = clamp((Math.sqrt(x * x * 1.2544 + y * y) / size - 0.36) / 0.37, 0, 1);
+        clearSpace[k] = f * f * (3 - 2 * f);
+        if (!projectInk || !coverage || f === 1) continue;
+        let alpha = 0;
+        for (let v = -1; v <= 1; v++) {
+          for (let u = -1; u <= 1; u++) {
+            const sx = x + u * cell / 3, sy = y + v * line / 3;
+            const t = scale / (1 + aw * sx + bw * sy);
+            const px = Math.floor(resolution / 2 + (ax * sx + bx * sy) * t);
+            const py = Math.floor(resolution / 2 + (ay * sx + by * sy) * t);
+            if (px >= 0 && py >= 0 && px < resolution && py < resolution)
+              alpha += coverage[4 * (py * resolution + px) + 3];
+          }
+        }
+        logoMask[k] = alpha / (255 * 9);
       }
+    }
   }
-  silhouette.onload = projectLogo;
   const levels = 24,
     step = 1000 / 30;
   const atlas = document.createElement("canvas");
@@ -186,7 +211,7 @@
       for (let j = 1; j < rows - 1; j++)
         for (let i = 1; i < cols - 1; i++) {
           const k = i + j * cols;
-          const amount = (code * logoMask[k * 4 + 3]) / 255;
+          const amount = code * logoMask[k];
           if (!amount) continue;
           dye[k] += amount * (1.08 - dye[k]) * 0.27;
           u[k] += amount * 0.066 * Math.sin(j * 0.29 + time * 1.8);
@@ -229,9 +254,6 @@
     canvas.width = w * dpr;
     canvas.height = h * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const end =
-      hero.querySelector(".scroll-pill").getBoundingClientRect().top - hero.getBoundingClientRect().top;
-    canvas.style.setProperty("--mist-end", end + "px");
     const headline = hero.querySelector(".headline").getBoundingClientRect();
     canvas.style.setProperty("--mist-title", headline.top - hero.getBoundingClientRect().top + "px");
     line = clamp(Math.round(w / 122), 10, 16);
@@ -241,7 +263,9 @@
     [u, v, dye, oldU, oldV, oldD, p, q, div, curl] = Array.from({ length: 10 }, field);
     intensity = field();
     glyphs(dpr);
-    projectLogo();
+    logoMask = field();
+    clearSpace = field();
+    projectLogo(code > 0);
     scenes?.resize(w, h, cols, rows, cell, line);
     // Start with developed eddies without blocking first paint on a warmup.
     for (let i = 0; i < cols; i++)
@@ -285,8 +309,8 @@
     const dt = Math.min(0.085, (now - last) / 1000);
     last = now;
     const active = pressed || now < activeUntil;
-    const coding = chrome.classList.contains("in-field");
-    if (coding && code === 0) projectLogo();
+    const coding = !!coverage && chrome.classList.contains("in-field");
+    if (coding || code > 0) projectLogo(true);
     code = clamp(code + dt * (coding ? 2.4 : -2.9), 0, 1);
     chrome.style.opacity = code ? 1 - code * code * (3 - 2 * code) : "";
     const gasVisible = scenes?.update(dt, active, coding, trail) ?? true;
@@ -307,11 +331,11 @@
         const signal = scenes ? scenes.value(k, gas) : gas;
         intensity[k] += (signal - intensity[k]) * response;
         const fieldValue = intensity[k];
-        const mask = logoMask[k * 4 + 3] / 255;
+        const mask = logoMask[k];
         const local = code * (1 - clearSpace[k]);
-        const density = fieldValue * (clearSpace[k] + local * (0.48 + mask * 0.36));
-        const imprint = mask * (0.77 + 0.11 * Math.sin(time * 3 + j * 0.33) + fieldValue * 0.24);
-        const d = Math.min(1, edge * Math.max(density, local * (imprint + gas * 0.12), local * gas * 0.56));
+        const density = fieldValue * (clearSpace[k] + local * (0.22 + mask * 0.62));
+        const imprint = mask * (0.91 + 0.065 * Math.sin(time * 3 + j * 0.33) + fieldValue * 0.14);
+        const d = Math.min(1, edge * Math.max(density, code * imprint, local * gas * 0.33));
         const level = Math.floor(d * (levels - 1));
         if (!level) continue;
         const quadrant = (i > cols * 0.5 ? 1 : 0) + (j > rows * 0.35 ? 2 : 0);

@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Particle Life Evolution</title>
-    <link rel="stylesheet" href="./styles.css?v=b87d600b4f">
+    <title>Particle Life</title>
+    <link rel="stylesheet" href="./styles.css?v=7e150fb3fd">
   <link rel="stylesheet" href="/css/transitions.css?v=2d010fa6a3" />
   <script src="/js/passage.js?v=a1fd88cf26"></script>
 </head>
@@ -12,202 +12,233 @@
     <main class="app-shell">
       <section class="simulation-stage" aria-label="Particle Life Evolution simulation">
         <canvas id="worldCanvas"></canvas>
-        <div class="hud">
-          <div>
-            <strong id="particleCount">0</strong>
-            <span>particles</span>
-          </div>
-          <div>
-            <strong id="speciesCount">0</strong>
-            <span>current species</span>
-          </div>
-          <div>
-            <strong id="mutationCount">0</strong>
-            <span>mutations</span>
-          </div>
-          <div>
-            <strong id="fps">60</strong>
-            <span>fps</span>
-          </div>
-        </div>
-      </section>
 
-      <aside class="control-panel" aria-label="Simulation controls">
-        <header class="panel-header">
-          <div>
-            <h1>Particle Life Evolution</h1>
-            <p>Six founding species on an endless torus. Five asymmetric interaction channels — force, spin, feeding, alignment, chainability — plus energy, reproduction, mutation and extinction.</p>
-          </div>
-        </header>
-
-        <div class="button-row">
-          <button id="pauseButton" type="button">Pause</button>
-          <button id="resetButton" type="button">Reset</button>
-          <button id="randomizeButton" type="button">Randomize Matrix</button>
-          <button id="resetCameraButton" type="button">Reset View</button>
-          <button id="newSpeciesButton" type="button" class="span-2">Introduce Random Species</button>
+        <div class="hud" aria-label="World summary">
+          <div><strong id="particleCount">0</strong><span>particles</span></div>
+          <div><strong id="speciesCount">0</strong><span>species</span></div>
+          <div><strong id="mutationCount">0</strong><span>mutations</span></div>
+          <div><strong id="worldClock">0 s</strong><span>world time</span></div>
+          <div class="hud-fps"><strong id="fps">60</strong><span>fps</span></div>
         </div>
 
-        <div class="button-row">
-          <button id="saveButton" type="button">Save World</button>
-          <button id="loadButton" type="button">Load World</button>
-          <button id="exportJsonButton" type="button">Export JSON</button>
-          <button id="exportCsvButton" type="button">Export CSV</button>
-        </div>
-        <p id="actionStatus" class="action-status" role="status" aria-live="polite"></p>
-
-        <section class="panel-section" aria-label="World tools">
-          <div class="section-title">Tools</div>
-          <p class="section-note">Drag on the world to use a tool. Shift-drag or middle-drag always pans.</p>
+        <div class="dock" role="toolbar" aria-label="World controls">
+          <button id="pauseButton" type="button" class="dock-button dock-play" title="Pause or resume (Space)" aria-label="Pause">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path class="icon-pause" d="M4.5 3h2.4v10H4.5zM9.1 3h2.4v10H9.1z"/><path class="icon-play" d="M5 3.2v9.6L12.8 8z"/></svg>
+          </button>
+          <span class="dock-divider" aria-hidden="true"></span>
           <div id="toolRow" class="tool-row" role="radiogroup" aria-label="Active tool">
-            <button type="button" class="tool-button is-active" data-tool="pan" role="radio" aria-checked="true" title="Drag to pan the view (1)"><span class="tool-glyph">✥</span>Pan</button>
-            <button type="button" class="tool-button" data-tool="attract" role="radio" aria-checked="false" title="Pull particles toward the cursor (2)"><span class="tool-glyph">◉</span>Attract</button>
-            <button type="button" class="tool-button" data-tool="repel" role="radio" aria-checked="false" title="Push particles away from the cursor (3)"><span class="tool-glyph">◎</span>Repel</button>
-            <button type="button" class="tool-button" data-tool="stir" role="radio" aria-checked="false" title="Swirl particles around the cursor (4)"><span class="tool-glyph">↻</span>Stir</button>
-            <button type="button" class="tool-button" data-tool="feed" role="radio" aria-checked="false" title="Drop a patch of food that fades over time (5)"><span class="tool-glyph">✿</span>Feed</button>
-            <button type="button" class="tool-button" data-tool="seed" role="radio" aria-checked="false" title="Click to drop a colony — the selected species if one is highlighted (6)"><span class="tool-glyph">✦</span>Seed</button>
-            <button type="button" class="tool-button" data-tool="erase" role="radio" aria-checked="false" title="Wipe out everything under the cursor (7)"><span class="tool-glyph">⌫</span>Erase</button>
-            <button type="button" class="tool-button" data-tool="zap" role="radio" aria-checked="false" title="Force chain connections between nearby particles (8)"><span class="tool-glyph">⚡</span>Zap</button>
+            <button type="button" class="tool-button is-active" data-tool="pan" role="radio" aria-checked="true" title="Pan — drag to move the view (1)">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v13M1.5 8h13M8 1.5 6.2 3.3M8 1.5l1.8 1.8M8 14.5l-1.8-1.8M8 14.5l1.8-1.8M1.5 8l1.8-1.8M1.5 8l1.8 1.8M14.5 8l-1.8-1.8M14.5 8l-1.8 1.8"/></svg>
+              <span class="tool-label">Pan</span><kbd>1</kbd></button>
+            <button type="button" class="tool-button" data-tool="attract" role="radio" aria-checked="false" title="Attract — pull particles toward the cursor (2)">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="1.6" class="fill"/><path d="M8 2.2v2.6M8 11.2v2.6M2.2 8h2.6M11.2 8h2.6M6.8 3.6 8 4.8l1.2-1.2M6.8 12.4 8 11.2l1.2 1.2M3.6 6.8 4.8 8 3.6 9.2M12.4 6.8 11.2 8l1.2 1.2"/></svg>
+              <span class="tool-label">Attract</span><kbd>2</kbd></button>
+            <button type="button" class="tool-button" data-tool="repel" role="radio" aria-checked="false" title="Repel — push particles away (3)">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="1.6" class="fill"/><path d="M8 4.6V2M8 11.4V14M4.6 8H2M11.4 8H14M6.8 3.2 8 2l1.2 1.2M6.8 12.8 8 14l1.2-1.2M3.2 6.8 2 8l1.2 1.2M12.8 6.8 14 8l-1.2 1.2"/></svg>
+              <span class="tool-label">Repel</span><kbd>3</kbd></button>
+            <button type="button" class="tool-button" data-tool="stir" role="radio" aria-checked="false" title="Stir — swirl particles around the cursor (4)">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.6v2.6h-2.6"/></svg>
+              <span class="tool-label">Stir</span><kbd>4</kbd></button>
+            <button type="button" class="tool-button" data-tool="feed" role="radio" aria-checked="false" title="Feed — drop a patch of food that fades (5)">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5" cy="6" r="1.3" class="fill"/><circle cx="10.5" cy="4.8" r="1.1" class="fill"/><circle cx="8.4" cy="9.4" r="1.5" class="fill"/><circle cx="4.4" cy="11.4" r="1" class="fill"/><circle cx="12" cy="10.6" r="1.1" class="fill"/></svg>
+              <span class="tool-label">Feed</span><kbd>5</kbd></button>
+            <button type="button" class="tool-button" data-tool="seed" role="radio" aria-checked="false" title="Seed — click to drop a colony of the selected species (6)">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.6"/><circle cx="8" cy="8" r="1.7" class="fill"/></svg>
+              <span class="tool-label">Seed</span><kbd>6</kbd></button>
+            <button type="button" class="tool-button" data-tool="erase" role="radio" aria-checked="false" title="Erase — remove everything under the cursor (7)">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m9.6 2.8 3.6 3.6-6.4 6.4H3.4v-3.4zM7 5.4l3.6 3.6M6.8 12.8h6"/></svg>
+              <span class="tool-label">Erase</span><kbd>7</kbd></button>
           </div>
-          <div class="controls-grid">
-            <label>
-              <span>Brush Size <output id="brushRadiusValue">150</output></span>
+          <span class="dock-divider" aria-hidden="true"></span>
+          <div class="dock-sliders">
+            <label title="Brush size ( [ and ] )">
+              <span>Size <output id="brushRadiusValue">150</output></span>
               <input id="brushRadiusControl" type="range" min="40" max="520" value="150" step="10">
             </label>
-            <label>
-              <span>Brush Strength <output id="brushPowerValue">2600</output></span>
+            <label title="Brush strength">
+              <span>Force <output id="brushPowerValue">2600</output></span>
               <input id="brushPowerControl" type="range" min="200" max="9000" value="2600" step="100">
             </label>
           </div>
-        </section>
+          <span class="dock-divider" aria-hidden="true"></span>
+          <button id="resetCameraButton" type="button" class="dock-button" title="Reset view (0)" aria-label="Reset view">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5v-3h3M13.5 5.5v-3h-3M2.5 10.5v3h3M13.5 10.5v3h-3"/><circle cx="8" cy="8" r="1.6" class="fill"/></svg>
+          </button>
+          <button id="resetButton" type="button" class="dock-button" title="Start a new world" aria-label="New world">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.6v2.6h2.6"/></svg>
+          </button>
+        </div>
 
-        <section class="controls-grid" aria-label="Interaction channels">
-          <label>
-            <span>Spin <output id="spinValue">1.00x</output></span>
-            <input id="spinControl" type="range" min="0" max="2.5" value="1" step="0.05">
-          </label>
-          <label>
-            <span>Alignment <output id="alignmentValue">1.00x</output></span>
-            <input id="alignmentControl" type="range" min="0" max="3" value="1" step="0.05">
-          </label>
-          <label>
-            <span>Predation <output id="predationValue">1.00x</output></span>
-            <input id="predationControl" type="range" min="0" max="2.5" value="1" step="0.05">
-          </label>
-          <label>
-            <span>Niche Overlap <output id="nicheOverlapValue">0.50</output></span>
-            <input id="nicheOverlapControl" type="range" min="0" max="0.9" value="0.5" step="0.05">
-          </label>
-          <label>
-            <span>Adoptability <output id="adoptabilityValue">1.00x</output></span>
-            <input id="adoptabilityControl" type="range" min="0" max="2.5" value="1" step="0.05">
-          </label>
-          <label>
-            <span>Clumpability <output id="clumpabilityValue">1.00x</output></span>
-            <input id="clumpabilityControl" type="range" min="0" max="2.5" value="1" step="0.05">
-          </label>
-          <label>
-            <span>Chainability <output id="connectionValue">1.00x</output></span>
-            <input id="connectionControl" type="range" min="0" max="2.5" value="1" step="0.05">
-          </label>
-        </section>
+        <button id="panelToggle" type="button" class="panel-toggle" aria-controls="controlPanel" aria-expanded="true" title="Show or hide the panel (H)">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11M2.5 8h11M2.5 12.5h11"/><circle cx="5.5" cy="3.5" r="1.4" class="fill"/><circle cx="10.5" cy="8" r="1.4" class="fill"/><circle cx="7" cy="12.5" r="1.4" class="fill"/></svg>
+          <span>Panel</span>
+        </button>
+      </section>
 
-        <section class="controls-grid" aria-label="Tunable parameters">
-          <label>
-            <span>Simulation Speed <output id="speedValue">1.00x</output></span>
-            <input id="speedControl" type="range" min="0.1" max="16" value="1" step="0.1">
-          </label>
-          <label>
-            <span>Mutation Rate <output id="mutationRateValue">0.05%</output></span>
-            <input id="mutationRateControl" type="range" min="0" max="0.2" value="0.0006" step="0.00005">
-          </label>
-          <label>
-            <span>Interaction Radius <output id="radiusValue">50</output></span>
-            <input id="radiusControl" type="range" min="30" max="300" value="50" step="2">
-          </label>
-          <label>
-            <span>Food Supply <output id="energyGainValue">1.00</output></span>
-            <input id="energyGainControl" type="range" min="0.4" max="1.6" value="1" step="0.05">
-          </label>
-          <label>
-            <span>Metabolism <output id="energyLossValue">1.00</output></span>
-            <input id="energyLossControl" type="range" min="0.7" max="2" value="1" step="0.05">
-          </label>
-          <label>
-            <span>Rare-Species Advantage <output id="rareAdvantageValue">0.9</output></span>
-            <input id="rareAdvantageControl" type="range" min="0" max="4" value="0.9" step="0.1">
-          </label>
-          <label>
-            <span>Trait Drift <output id="traitDriftValue">1.0x</output></span>
-            <input id="traitDriftControl" type="range" min="0" max="4" value="1" step="0.1">
-          </label>
-          <label>
-            <span>Birth Threshold <output id="birthThresholdValue">150</output></span>
-            <input id="birthThresholdControl" type="range" min="80" max="300" value="150" step="5">
-          </label>
-          <label>
-            <span>Temperature <output id="noiseValue">170</output></span>
-            <input id="noiseControl" type="range" min="0" max="420" value="170" step="10">
-          </label>
-        </section>
-
-        <section class="switch-row" aria-label="View options">
-          <label><input id="matrixToggle" type="checkbox" checked> Show Matrix</label>
-          <label><input id="graphToggle" type="checkbox" checked> Show Population Graph</label>
-        </section>
-
-        <section class="stats-grid" aria-label="Population statistics">
-          <div><span>Oldest Species</span><strong id="oldestSpecies">0 s</strong></div>
-          <div><span>Newest Species</span><strong id="newestSpecies">0 s</strong></div>
-          <div><span>Largest Population</span><strong id="largestSpecies">-</strong></div>
-          <div><span>Extinct Species</span><strong id="extinctSpecies">0</strong></div>
-          <div><span>Births</span><strong id="birthCount">0</strong></div>
-          <div><span>Deaths</span><strong id="deathCount">0</strong></div>
-          <div><span>Average Age</span><strong id="averageAge">0 s</strong></div>
-          <div><span>Deepest Generation</span><strong id="generationCount">0</strong></div>
-          <div><span>World Time</span><strong id="worldClock">0 s</strong></div>
-        </section>
-
-        <section id="graphPanel" class="panel-section" aria-label="Population graph">
-          <div class="section-title">Population History</div>
-          <p class="section-note">Drag to pan, scroll to zoom. History is kept for the whole run.</p>
-          <canvas id="populationGraph" height="180"></canvas>
-          <div class="graph-controls">
-            <span id="graphRange" class="graph-range">0 s</span>
-            <button id="graphAllButton" type="button">Whole Run</button>
-            <button id="graphLiveButton" type="button">Live</button>
+      <aside id="controlPanel" class="control-panel" aria-label="Simulation controls">
+        <header class="panel-header">
+          <div>
+            <h1>Particle Life</h1>
+            <p>Six colors start scattered. Each pushes or pulls its neighbors, and as a patch gets crowded some colors reverse their pull, which is how a nucleus grows a membrane.</p>
           </div>
-        </section>
+        </header>
 
-        <section id="matrixPanel" class="panel-section" aria-label="Interaction matrix">
-          <div class="section-title">Interaction Matrix</div>
-          <div id="channelRow" class="tool-row is-compact" role="radiogroup" aria-label="Matrix channel"></div>
-          <p id="matrixNote" class="section-note">Each row is how that species feels about the one in each column.</p>
-          <div class="button-row">
-            <button id="increaseAttractionButton" type="button" class="shift-button is-attract" title="Shift every value on this channel up by 0.1">
-              <span class="shift-icon" aria-hidden="true">⊕</span> Shift Up
-            </button>
-            <button id="increaseRepelButton" type="button" class="shift-button is-repel" title="Shift every value on this channel down by 0.1">
-              <span class="shift-icon" aria-hidden="true">⊖</span> Shift Down
-            </button>
-          </div>
-          <div id="matrixView" class="matrix-view"></div>
-        </section>
+        <nav class="panel-tabs" role="tablist" aria-label="Panel sections">
+          <button type="button" role="tab" class="panel-tab is-active" data-tab="tune" aria-selected="true">Tune</button>
+          <button type="button" role="tab" class="panel-tab" data-tab="matrix" aria-selected="false">Matrix</button>
+          <button type="button" role="tab" class="panel-tab" data-tab="life" aria-selected="false">Life</button>
+          <button type="button" role="tab" class="panel-tab" data-tab="stats" aria-selected="false">Stats</button>
+          <button type="button" role="tab" class="panel-tab" data-tab="world" aria-selected="false">World</button>
+        </nav>
 
-        <section class="panel-section" aria-label="Event log">
-          <div class="section-title">Chronicle <span id="chronicleCount" class="section-count">0</span></div>
-          <p class="section-note">Overtakes, speciation, extinction and revival, newest first.</p>
-          <div id="chronicleList" class="chronicle-list"></div>
-        </section>
+        <div class="panel-body">
+          <section class="tab-panel is-active" data-panel="tune" role="tabpanel">
+            <div class="group">
+              <div class="section-title">Structure</div>
+              <div class="controls-grid">
+                <label>
+                  <span>Density response <output id="densityValue">1.00×</output></span>
+                  <input id="densityControl" type="range" min="0" max="2.5" value="1" step="0.05">
+                  <small>At 0 nothing turns back when crowded, and no membranes form.</small>
+                </label>
+                <label>
+                  <span>Interaction radius <output id="radiusValue">94</output></span>
+                  <input id="radiusControl" type="range" min="30" max="300" value="94" step="2">
+                </label>
+                <label>
+                  <span>Temperature <output id="noiseValue">170</output></span>
+                  <input id="noiseControl" type="range" min="0" max="420" value="170" step="10">
+                </label>
+                <label>
+                  <span>Simulation speed <output id="speedValue">1.00x</output></span>
+                  <input id="speedControl" type="range" min="0.1" max="16" value="1" step="0.1">
+                </label>
+              </div>
+            </div>
+            <div class="group">
+              <div class="section-title">Ecology</div>
+              <div class="controls-grid">
+                <label>
+                  <span>Food supply <output id="energyGainValue">1.00</output></span>
+                  <input id="energyGainControl" type="range" min="0.4" max="1.6" value="1" step="0.05">
+                </label>
+                <label>
+                  <span>Metabolism <output id="energyLossValue">1.00</output></span>
+                  <input id="energyLossControl" type="range" min="0.7" max="2" value="1" step="0.05">
+                </label>
+                <label>
+                  <span>Birth threshold <output id="birthThresholdValue">150</output></span>
+                  <input id="birthThresholdControl" type="range" min="80" max="300" value="150" step="5">
+                </label>
+                <label>
+                  <span>Niche overlap <output id="nicheOverlapValue">0.50</output></span>
+                  <input id="nicheOverlapControl" type="range" min="0" max="0.9" value="0.5" step="0.05">
+                </label>
+              </div>
+            </div>
+            <div class="group">
+              <div class="section-title">Evolution</div>
+              <div class="controls-grid">
+                <label>
+                  <span>Mutation rate <output id="mutationRateValue">0.05%</output></span>
+                  <input id="mutationRateControl" type="range" min="0" max="0.2" value="0.0006" step="0.00005">
+                </label>
+                <label>
+                  <span>Trait drift <output id="traitDriftValue">1.0x</output></span>
+                  <input id="traitDriftControl" type="range" min="0" max="4" value="1" step="0.1">
+                </label>
+                <label>
+                  <span>Rare-species advantage <output id="rareAdvantageValue">0.9</output></span>
+                  <input id="rareAdvantageControl" type="range" min="0" max="4" value="0.9" step="0.1">
+                </label>
+              </div>
+            </div>
+          </section>
 
-        <section class="panel-section" aria-label="Species list">
-          <div class="section-title">Species</div>
-          <p class="section-note">Click a species to isolate it in the world.</p>
-          <div id="speciesList" class="species-list"></div>
-        </section>
+          <section id="matrixPanel" class="tab-panel" data-panel="matrix" role="tabpanel">
+            <div id="channelRow" class="segmented" role="radiogroup" aria-label="Matrix channel"></div>
+            <p id="matrixNote" class="section-note">Each row is how that species feels about the one in each column.</p>
+            <div id="matrixView" class="matrix-view"></div>
+            <div class="button-row">
+              <button id="increaseAttractionButton" type="button" class="shift-button is-attract" title="Shift every value on this channel up by 0.1">
+                <span class="shift-icon" aria-hidden="true">+</span> Shift up
+              </button>
+              <button id="increaseRepelButton" type="button" class="shift-button is-repel" title="Shift every value on this channel down by 0.1">
+                <span class="shift-icon" aria-hidden="true">−</span> Shift down
+              </button>
+              <button id="randomizeButton" type="button" class="span-2">Randomize matrix</button>
+            </div>
+          </section>
+
+          <section class="tab-panel" data-panel="life" role="tabpanel">
+            <div class="group">
+              <div class="section-title">Species</div>
+              <p class="section-note">Click a species to isolate it. Seed drops a colony of the selected one.</p>
+              <div id="speciesList" class="species-list"></div>
+              <button id="newSpeciesButton" type="button" class="full">Introduce random species</button>
+            </div>
+            <div class="group">
+              <div class="section-title">Chronicle <span id="chronicleCount" class="section-count">0</span></div>
+              <div id="chronicleList" class="chronicle-list"></div>
+            </div>
+          </section>
+
+          <section class="tab-panel" data-panel="stats" role="tabpanel">
+            <div id="graphPanel" class="group">
+              <div class="section-title">Population history</div>
+              <canvas id="populationGraph" height="180"></canvas>
+              <div class="graph-controls">
+                <span id="graphRange" class="graph-range">0 s</span>
+                <button id="graphAllButton" type="button">Whole run</button>
+                <button id="graphLiveButton" type="button">Live</button>
+              </div>
+              <p class="section-note">Drag to pan, scroll to zoom.</p>
+            </div>
+            <div class="stats-grid" aria-label="Population statistics">
+              <div><span>Oldest species</span><strong id="oldestSpecies">0 s</strong></div>
+              <div><span>Newest species</span><strong id="newestSpecies">0 s</strong></div>
+              <div class="span-2"><span>Largest population</span><strong id="largestSpecies">-</strong></div>
+              <div><span>Extinct species</span><strong id="extinctSpecies">0</strong></div>
+              <div><span>Deepest generation</span><strong id="generationCount">0</strong></div>
+              <div><span>Births</span><strong id="birthCount">0</strong></div>
+              <div><span>Deaths</span><strong id="deathCount">0</strong></div>
+              <div class="span-2"><span>Average age</span><strong id="averageAge">0 s</strong></div>
+            </div>
+          </section>
+
+          <section class="tab-panel" data-panel="world" role="tabpanel">
+            <div class="group">
+              <div class="section-title">Save</div>
+              <div class="button-row">
+                <button id="saveButton" type="button">Save world</button>
+                <button id="loadButton" type="button">Load world</button>
+              </div>
+            </div>
+            <div class="group">
+              <div class="section-title">Export history</div>
+              <div class="button-row">
+                <button id="exportJsonButton" type="button">JSON</button>
+                <button id="exportCsvButton" type="button">CSV</button>
+              </div>
+            </div>
+            <div class="group">
+              <div class="section-title">Shortcuts</div>
+              <dl class="shortcuts">
+                <dt>Space</dt><dd>Pause / resume</dd>
+                <dt>1 – 7</dt><dd>Pick a tool</dd>
+                <dt>[ ]</dt><dd>Brush size</dd>
+                <dt>Shift-drag</dt><dd>Pan with any tool</dd>
+                <dt>Scroll</dt><dd>Zoom</dd>
+                <dt>0</dt><dd>Reset view</dd>
+                <dt>H</dt><dd>Hide the panel</dd>
+              </dl>
+            </div>
+          </section>
+        </div>
+        <p id="actionStatus" class="action-status" role="status" aria-live="polite"></p>
       </aside>
     </main>
 
-    <script type="module" src="./main.js?v=07f0aa8637"></script>
+    <script type="module" src="./main.js?v=2d9d8f93d1"></script>
   </body>
 </html>

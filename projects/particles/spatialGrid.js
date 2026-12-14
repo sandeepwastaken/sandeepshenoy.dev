@@ -1,4 +1,4 @@
-import { CONFIG } from "./config.js?v=92267160c9";
+import { CONFIG } from "./config.js?v=8bf2555fbb";
 
 /**
  * Uniform spatial hash over the toroidal world, built with a counting sort.

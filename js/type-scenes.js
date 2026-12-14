@@ -280,42 +280,48 @@ export function scenes() {
     }
   }
 
-  // Gray-Scott reaction diffusion, evaluated at the resolution of the
-  // text grid. No framebuffer readback or per-pixel GPU work is needed.
+  // Smaller chemical features than the glyph grid. A 2x3 sample footprint
+  // makes the solver cells close to square despite the tall type.
   function diffuse() {
-    const warm = !chemistry;
-    if (warm) {
-      chemistry = Array.from({ length: 4 }, () => new Float32Array(cols * rows));
+    const nx = cols * 2, ny = rows * 3;
+    if (!chemistry) {
+      chemistry = Array.from({ length: 4 }, () => new Float32Array(nx * ny));
       chemistry[0].fill(1);
       chemistry[2].fill(1);
-      for (let j = 3; j < rows - 3; j++)
-        for (let i = 3; i < cols - 3; i++) {
-          const k = j * cols + i;
-          if (rank[k] > 0.996)
-            for (let a = -2; a <= 2; a++)
-              for (let b = -2; b <= 2; b++) {
-                chemistry[1][k + a * cols + b] = 0.48 + 0.16 * rank[k];
-                chemistry[0][k + a * cols + b] = 0.5;
-              }
+      // Jitter one seed per patch so even narrow screens have many fronts.
+      for (let y = 4; y < ny - 4; y += 18)
+        for (let x = 4; x < nx - 4; x += 18) {
+          const cx = x + Math.floor(Math.random() * 14);
+          const cy = y + Math.floor(Math.random() * 14);
+          if (cx >= nx - 4 || cy >= ny - 4) continue;
+          const radius = 5 + 8 * Math.random();
+          for (let j = -3; j <= 3; j++)
+            for (let i = -3; i <= 3; i++) {
+              if (i * i + j * j > radius) continue;
+              const k = (cy + j) * nx + cx + i;
+              chemistry[0][k] = 0.46;
+              chemistry[1][k] = 0.58;
+            }
         }
     }
     let [a, b, c, d] = chemistry;
-    // Paint fresh reagent into the actual simulation, with a depleted
-    // ring around it so a stroke can split even a mature pattern.
-    for (let k = 0; k < wake.length; k++)
-      if (wake[k] > 0.37) {
-        const core = wake[k] > 0.66;
-        a[k] = core ? 0.43 : 1;
-        b[k] = core ? 0.57 : 0;
+    for (let k = 0; k < wake.length; k++) {
+      if (wake[k] <= 0.37) continue;
+      const core = wake[k] > 0.66;
+      const start = Math.floor(k / cols) * 3 * nx + (k % cols) * 2;
+      for (let j = start; j <= start + nx * 2; j += nx) {
+        a[j] = a[j + 1] = core ? 0.43 : 1;
+        b[j] = b[j + 1] = core ? 0.57 : 0;
       }
+    }
     // The dissolve gives the pattern time to develop over several frames.
-    for (let iter = 0; iter < 5; iter++) {
-      for (let j = 1; j < rows - 1; j++)
-        for (let i = 1; i < cols - 1; i++) {
-          const k = j * cols + i;
+    for (let iter = 0; iter < 4; iter++) {
+      for (let j = 1; j < ny - 1; j++)
+        for (let i = 1; i < nx - 1; i++) {
+          const k = j * nx + i;
           const reaction = a[k] * b[k] * b[k];
-          const lapA = a[k - 1] + a[k + 1] + a[k - cols] + a[k + cols] - 4 * a[k];
-          const lapB = b[k - 1] + b[k + 1] + b[k - cols] + b[k + cols] - 4 * b[k];
+          const lapA = a[k - 1] + a[k + 1] + a[k - nx] + a[k + nx] - 4 * a[k];
+          const lapB = b[k - 1] + b[k + 1] + b[k - nx] + b[k + nx] - 4 * b[k];
           c[k] = a[k] + 0.21 * lapA - reaction + 0.036 * (1 - a[k]);
           d[k] = b[k] + 0.105 * lapB + reaction - 0.096 * b[k];
         }
@@ -323,53 +329,20 @@ export function scenes() {
       [b, d] = [d, b];
     }
     chemistry = [a, b, c, d];
-    for (let k = 0; k < a.length; k++) {
-      const stripe = clamp((b[k] - 0.12) * 4.2);
-      fields[5][k] = 0.09 + 0.76 * stripe * stripe * (3 - 2 * stripe);
-    }
-  }
-  // Offset strands share an axis. Depth changes the apparent width and
-  // luminance of each strand as it rolls past the other one.
-  function helix(t) {
-    const out = fields[6];
-    const turns = Math.max(1.35, Math.min(3.1, (w / h) * 1.58));
-    for (let i = 1; i < cols - 1; i++) {
-      const u = ((i - 0.5) * cell) / w;
-      const a = u * turns * 2 * Math.PI + t * 0.86;
-      const pull = cursor.strength * Math.exp(-((u - cursor.x) ** 2) * 54);
-      const axis =
-        w < h * 0.8
-          ? 0.192 + 0.026 * Math.sin(u * 6.7 + t * 0.46)
-          : 0.345 + 0.073 * Math.sin(u * 6.7 + t * 0.46) - 0.105 * (u - 0.5);
-      const center = ((axis + pull * (cursor.y - axis) * 0.64) * h) / line;
-      const depth = Math.cos(a);
-      const span = (Math.min(h * 0.157, w * 0.17) / line) * (1 + pull * 0.42);
-      const offset = span * Math.sin(a);
-      const phase = u * turns * 14 - t * 0.4;
-      const rung = Math.max(0, 1 - Math.abs(phase - Math.round(phase)) * 3.4);
-      for (let j = 1; j < rows - 1; j++) {
-        const k = j * cols + i;
-        const y = j - 0.5 - center;
-        const front = (y - offset) / (1.14 + 0.33 * depth);
-        const back = (y + offset) / (1.14 - 0.33 * depth);
-        const pair = clamp(Math.abs(offset) - Math.abs(y) + 0.5);
-        const bond = pair * (0.082 + rung * (0.53 + 0.17 * Math.cos((3 * y) / span)));
-        out[k] =
-          0.038 +
-          bond +
-          wake[k] * 0.51 +
-          (0.74 + 0.22 * depth) / (1 + front * front) +
-          (0.74 - 0.22 * depth) / (1 + back * back);
+    for (let j = 1; j < rows - 1; j++)
+      for (let i = 1; i < cols - 1; i++) {
+        const p = j * 3 * nx + i * 2;
+        const avg = (b[p] + b[p+1] + b[p+nx] + b[p+nx+1] + b[p+2*nx] + b[p+2*nx+1]) / 6;
+        const stripe = clamp((avg - 0.1) * 4.5);
+        fields[5][j * cols + i] = 0.08 + 0.76 * stripe * stripe * (3 - 2 * stripe);
       }
-    }
   }
-
   // Slowly folding contour lines. Each stroke pushes a travelling wave
   // through the height field, bending the isolines around the contact.
   const ripples = [];
   let lastRipple = -1;
   function contours(t) {
-    const out = fields[7];
+    const out = fields[6];
     if (cursor.strength === 1 && t - lastRipple > 0.22) {
       lastRipple = t;
       ripples.push({ x: cursor.x, y: cursor.y, born: t });
@@ -411,7 +384,7 @@ export function scenes() {
     return { x: Math.cos(a) * speed, y: Math.sin(a) * speed, life: 1.42 + ((i * 0.618) % 1) * 0.83 };
   });
   function fireworks(t) {
-    const out = fields[8];
+    const out = fields[7];
     out.fill(0.055);
     if (cursor.strength === 1 && t - lastBurst > 0.19) {
       lastBurst = t;
@@ -470,7 +443,7 @@ export function scenes() {
     for (const b of bursts) burst(b.x, b.y, t - b.born, 0.66);
     for (let k = 0; k < out.length; k++) out[k] = 0.99 * (1 - 1 / (1 + out[k] * 2.42)) + 0.4 * wake[k];
   }
-  const render = [null, earth, swim, galaxy, rain, diffuse, helix, contours, fireworks];
+  const render = [null, earth, swim, galaxy, rain, diffuse, contours, fireworks];
   let remaining = [],
     lastScene = 0,
     touched = false;

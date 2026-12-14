@@ -28,7 +28,7 @@ window.SITE = {
       title: "Particle Life",
       blurb: "Dot-based simulation",
       role: "HTML + CSS + JS",
-      href: "/projects/particles/?v=7592a1eba3",
+      href: "/projects/particles/?v=0d1e5212a4",
       thumb: "/images/thumbnails/particle.png?v=7217b3649a",
       accent: "#6d5cff",
       date: "2026-07-25",
