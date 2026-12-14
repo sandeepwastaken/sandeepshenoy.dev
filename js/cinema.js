@@ -1,7 +1,7 @@
-import { seating, drapery } from "./auditorium.js?v=5acfeb65fe";
+import { seating, drapery } from "./auditorium.js?v=c692e15898";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/RoundedBoxGeometry.js";
-import { surface, glowTexture } from "./materials.js?v=3cc379b7e7";
+import { seed, surface, glowTexture } from "./materials.js?v=742c692553";
 
 // Screen centre is the origin, dimensions in metres. Repeated furniture
 // shares geometry and draw calls, including the curved backs and piping.
@@ -73,22 +73,34 @@ export function cinema(scene, rig, fixtures) {
     // Gather the pleats toward the tieback, easing out into a pooling hem.
     const cloth = new T.PlaneGeometry(1, 1, 170, 56);
     const p = cloth.attributes.position;
+    // Alternate raised ridges and deep tucks, each pulled differently by
+    // the tieback. Width, compression and drop belong to a specific pleat.
+    const tailor = seed(side > 0 ? 167 : 512);
+    const pins = Array.from({ length: 19 }, (_, j) => ({
+      u: (j + (j && j < 18 ? 0.42 * (tailor() - 0.5) : 0)) / 18,
+      z: (j % 2 ? -0.65 : 1) * (0.077 + tailor() * 0.108),
+      sag: 0.015 + tailor() * 0.075,
+      bias: (tailor() - 0.5) * 0.044,
+    }));
     for (let i = 0; i < p.count; i++) {
       const u = p.getX(i) + 0.5,
         v = p.getY(i) + 0.5;
       const tuck = Math.exp(-(((v - 0.32) * 3.6) ** 2));
-      const phase =
-        55 * u +
-        0.8 * Math.sin(12 * u + v * 3 + side) +
-        0.65 * Math.sin(v * 6.2 + side * 2) +
-        0.23 * Math.sin(31 * u - 5 * v);
-      const fold = Math.sin(phase) + Math.cos(phase * 2.07) * 0.28 + Math.sin(v * 17 + u * 4) * 0.08;
-      const x = 2.17 + u * 1.46 + (0.31 * tuck - 0.04) * (1 - u);
+      const offset = u + 4 * u * (1 - u) * (0.042 * tuck - 0.018 * v) * side;
+      let j = 1;
+      while (j < pins.length - 1 && pins[j].u < offset) j++;
+      const a = pins[j - 1],
+        b = pins[j];
+      const f = (offset - a.u) / (b.u - a.u);
+      const fold = T.MathUtils.lerp(a.z, b.z, f * f * (3 - 2 * f));
+      const sag = T.MathUtils.lerp(a.sag, b.sag, f);
+      const crease = T.MathUtils.lerp(a.bias, b.bias, f);
+      const x = 2.17 + u * 1.46 + (0.31 * tuck - 0.04) * (1 - u) + crease * v * (1 - v) * 4;
       p.setXYZ(
         i,
         side * x,
-        v * 4.06 - 1.8 + 0.04 * fold,
-        0.12 + (0.139 - 0.083 * tuck) * fold + 0.064 * tuck + 0.021 * Math.sin(15 * v + u * 14),
+        v * 4.06 - 1.8 - sag * (1 - v) ** 3 + crease * tuck,
+        0.12 + (1 - 0.66 * tuck) * fold + 0.064 * tuck + sag * (1 - v) ** 4,
       );
     }
     cloth.computeVertexNormals();
@@ -107,7 +119,18 @@ export function cinema(scene, rig, fixtures) {
   // Perforated cornice and a strip of warm marquee bulbs.
   box(trim, 0, 1.72, 0.22, 9, 0.42, 0.38, 0.08);
   for (const y of [1.51, 1.58, 1.87]) box(gold, 0, y, 0.424, 9, 0.018, 0.04);
-  for (let i = -26; i <= 26; i++) box(lamp, i * 0.167, 1.72, 0.43, 0.047, 0.047, 0.046, 0.022);
+  const amber = lamp.clone();
+  amber.emissive.set(0xb74e19);
+  amber.color.set(0xe49457);
+  fixtures.push(amber);
+  const sockets = seed(640);
+  for (let i = -26; i <= 26; i++) {
+    const x = i * 0.167,
+      y = 1.72 + (sockets() - 0.5) * 0.008;
+    box(trim, x, y, 0.411, 0.066, 0.066, 0.064, 0.031);
+    const bulb = i === 13 ? dark : sockets() < 0.23 ? amber : lamp;
+    box(bulb, x, y, 0.43, 0.047, 0.047, 0.046, 0.022);
+  }
   seating(scene);
   drapery(scene, velvet, gold);
   for (let row = 0; row < 4; row++) {

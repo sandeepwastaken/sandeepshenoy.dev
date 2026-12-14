@@ -13,11 +13,8 @@
   <link rel="icon" href="/logo.svg?v=56308f7f33" type="image/svg+xml" />
   <link rel="stylesheet" href="/css/style.css?v=340ed14691" />
   <link rel="stylesheet" href="/css/theater.css?v=64f2c79940" />
-  <link rel="stylesheet" href="/css/transitions.css?v=713253c31b" />
-  <script src="/js/passage.js?v=e8f2f2c4ad"></script>
-  <script type="speculationrules">
-    { "prerender": [{ "urls": ["/"], "eagerness": "moderate" }] }
-  </script>
+  <link rel="stylesheet" href="/css/transitions.css?v=5a7786c207" />
+  <script src="/js/passage.js?v=76121edde6"></script>
   <script type="importmap">
     {
       "imports": {
@@ -26,7 +23,7 @@
       }
     }
   </script>
-  <script type="module" blocking="render" src="/js/theater.js?v=430be9159f"></script>
+  <script type="module" blocking="render" src="/js/theater.js?v=a492406d19"></script>
 </head>
 <body class="theater-page">
   <header class="page-top theater-top" id="top">
@@ -103,16 +100,9 @@
     <div class="theater-sound-note" id="soundNote" hidden>Tap to enable sound</div>
   </main>
 
-  <script>
-    (function () {
-      var d = new Date();
-      var v = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0') + String(d.getSeconds()).padStart(2, '0');
-      var scripts = ['/data.js?v=5091d9f0ed', '/js/site.js?v=5d6736b914'];
-      scripts.forEach(function (src) {
-        document.write('<script src="' + src + '?v=' + v + '"><\/script>');
-      });
-    })();
-  </script>
+  <script src="/data.js?v=5091d9f0ed"></script>
+  <script src="/js/site.js?v=9eca6608ea"></script>
+
   <script async src="https://www.youtube.com/iframe_api"></script>
 </body>
 </html>

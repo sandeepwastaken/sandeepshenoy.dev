@@ -1,6 +1,6 @@
-import { masonry } from "./masonry.js?v=cd8cb7ee61";
+import { masonry } from "./masonry.js?v=b703b403a6";
 import * as T from "three";
-import { surface, seed, glowTexture } from "./materials.js?v=3cc379b7e7";
+import { surface, seed, glowTexture } from "./materials.js?v=742c692553";
 
 export function garden(scene, bay, count) {
   const rand = seed(226),
@@ -17,6 +17,7 @@ export function garden(scene, bay, count) {
     opacity: 0.86,
     depthWrite: false,
   });
+  const leafWear = seed(812);
   const leafMat = new T.MeshStandardMaterial({ side: T.DoubleSide, vertexColors: true, roughness: 0.8 });
   const breeze = { value: new T.Vector2() };
   const trailing = bark.clone();
@@ -119,26 +120,36 @@ export function garden(scene, bay, count) {
       const side = new T.Vector3(-Math.sin(a), 0.18 * Math.sin(a * 3), Math.cos(a)).multiplyScalar(
         size * 0.34,
       );
-      const color = new T.Color().setHSL(
-        0.17 + 0.115 * rand(),
-        0.33 + 0.28 * rand(),
-        0.15 + 0.24 * rand(),
-      );
+      const color = new T.Color().setHSL(0.17 + 0.115 * rand(), 0.33 + 0.28 * rand(), 0.15 + 0.24 * rand());
+      // A nick cuts through one margin only. Older leaves lose pigment
+      // at the cut and curl toward the dried tip.
+      const nick = leafWear() < 0.21 ? 2 + Math.floor(leafWear() * 3) : -1;
+      const margin = leafWear() < 0.5 ? 1 : -1;
+      const dry = leafWear() < 0.19 ? 0.46 + leafWear() * 0.53 : 0;
+      const curl = leafWear() * 0.32;
       // A bent midrib and curled margins keep even the silhouettes rounded.
       const first = leafPos.length / 3;
       for (let j = 0; j <= 5; j++) {
         const t = j / 5;
-        const spread = Math.sin(Math.PI * t) ** 0.73 * (1.2 - 0.5 * t);
+        const spread = (4 * t * (1 - t)) ** 0.84 * (1.2 - 0.5 * t);
         for (let k = -1; k <= 1; k++) {
+          const damaged = j === nick && k === margin;
+          const width = spread * (damaged ? 0.38 : 1 - 0.11 * k * margin);
           const v = p
             .clone()
             .addScaledVector(dir, t)
-            .addScaledVector(side, k * spread * (1 + 0.17 * Math.sin(a * 37 + j * 4 + k)));
-          v.y += size * (0.14 * Math.sin(Math.PI * t) - 0.29 * t * t - 0.11 * spread * Math.abs(k));
+            .addScaledVector(side, k * width);
+          v.y +=
+            size * (0.56 * t * (1 - t) - (0.21 + curl) * t * t - (0.1 + dry * 0.15) * width * Math.abs(k));
           const gain = (k === 0 ? 1.26 : 0.88) * (0.58 + 0.57 * t);
           leafPos.push(v.x, v.y, v.z);
           leafFlex.push(size * t * t, a * 4.1 + p.y * 5 + phase, weight, anchor);
-          leafColors.push(color.r * gain, color.g * gain, color.b * gain);
+          const brown = damaged ? 0.88 : dry * t ** 2;
+          leafColors.push(
+            (color.r + brown * 0.19) * gain,
+            color.g * (1 - 0.45 * brown) * gain,
+            color.b * (1 - 0.69 * brown) * gain,
+          );
           if (j && k > -1) {
             const idx = first + 3 * j + k + 1;
             leafIndices.push(idx - 4, idx - 3, idx, idx - 4, idx, idx - 1);

@@ -1,9 +1,10 @@
 import * as T from "three";
-import { suspend } from "./suspension.js?v=1b6b5ba5bb";
+import { moulding } from "./moulding.js?v=68d2ab4f56";
+import { suspend } from "./suspension.js?v=ea502f0bb9";
 import { viewer } from "./art-viewer.js?v=f4a4293c4d";
-import { garden } from "./garden.js?v=563f977368";
-import { valley } from "./valley.js?v=9dc444fdcf";
-import { surface, glowTexture, seed } from "./materials.js?v=3cc379b7e7";
+import { garden } from "./garden.js?v=c0c1e4f44f";
+import { valley } from "./valley.js?v=f5ccdd8960";
+import { surface, glowTexture, seed } from "./materials.js?v=742c692553";
 
 const pieces = window.SITE.gallery;
 const $ = (id) => document.getElementById(id);
@@ -124,56 +125,87 @@ function build() {
   const loader = new T.TextureLoader(),
     frames = [];
   const brass = new T.MeshStandardMaterial({ color: 0xf7c779, metalness: 0.29, roughness: 0.32 });
-  const walnut = surface("wood", 0x553020);
+  const walnut = surface("wood", 0x794325);
+  walnut.vertexColors = true;
+  const liner = new T.MeshStandardMaterial({ color: 0x382218, roughness: 0.73 });
   const paper = new T.MeshStandardMaterial({ color: 0xfff1d8 });
   const suspension = [];
   inspector = viewer(modal, pane, camera, reduce, setZoom);
-  pieces.forEach((piece, i) => {
-    loader.load(
-      piece.preview || piece.src,
-      (map) => {
-        map.colorSpace = T.SRGBColorSpace;
-        map.anisotropy = 4;
-        const ar = map.image.width / map.image.height;
-        const w = Math.min(2.74, 2.32 * ar),
-          h = w / ar;
-        const center = 2.04;
-        const mount = new T.Group();
-        mount.position.set(i * bay, center, 0);
-        mount.userData = { width: w + 0.46, height: h + 0.46 };
-        scene.add(mount);
-        mounts[i] = mount;
-        function slab(width, height, z, material, depth) {
-          const m = new T.Mesh(new T.BoxGeometry(width, height, depth), material);
-          m.position.z = z;
-          mount.add(m);
-          if (depth > 0.1) m.castShadow = true;
-          return m;
-        }
-        const settle = suspend(scene, mount, w, h, center, brass, i * 1.65);
-        settle(0, 0, 0);
-        suspension.push(settle);
-        slab(w + 0.46, h + 0.46, 0, walnut, 0.16);
-        slab(w + 0.39, h + 0.39, 0.084, brass, 0.018);
-        slab(w + 0.35, h + 0.35, 0.095, paper, 0.012);
-        slab(w + 0.025, h + 0.025, 0.103, walnut, 0.01);
-        const art = slab(w, h, 0.115, new T.MeshBasicMaterial({ map }), 0.01);
-        art.userData.index = i;
-        frames.push(art);
-        if (i === 0) {
-          const warm = () => inspector.prepare(mount);
-          if (window.requestIdleCallback) requestIdleCallback(warm, { timeout: 1100 });
-          else setTimeout(warm, 550);
-        }
-        if (modal.open && i === selected && !zoom) inspector.open(mount, 0);
-        $("galleryLoading").classList.add("is-hidden");
-        dirty = true;
-      },
-      undefined,
-      () => {
+  let dirty = true;
+  const requested = new Set();
+  function loadPiece(i) {
+    const piece = pieces[i];
+    if (!piece || requested.has(i)) return;
+    requested.add(i);
+    const url = piece.preview || piece.src;
+    const image = $("openingWork");
+    // Reuse the decoded first image so its frame and materials compile
+    // with the room, before the first transition animation frame.
+    if (i === 0 && image.naturalWidth && image.getAttribute("src") === url) {
+      const map = new T.Texture(image);
+      map.needsUpdate = true;
+      hang(map);
+    } else {
+      loader.load(url, hang, undefined, () => {
         $("galleryLoading").textContent = "Artwork unavailable";
-      },
-    );
+      });
+    }
+    function hang(map) {
+      map.colorSpace = T.SRGBColorSpace;
+      map.anisotropy = 4;
+      const ar = map.image.naturalWidth / map.image.naturalHeight;
+      const w = Math.min(2.74, 2.32 * ar),
+        h = w / ar;
+      const center = 2.04;
+      const mount = new T.Group();
+      mount.position.set(i * bay, center, 0);
+      mount.userData = { width: w + 0.46, height: h + 0.46 };
+      scene.add(mount);
+      mounts[i] = mount;
+      function slab(width, height, z, material, depth) {
+        const m = new T.Mesh(new T.BoxGeometry(width, height, depth), material);
+        m.position.z = z;
+        mount.add(m);
+        if (depth > 0.1) m.castShadow = true;
+        return m;
+      }
+      const settle = suspend(scene, mount, w, h, center, brass, i * 1.65);
+      settle(0, 0, 0);
+      suspension.push(settle);
+      const rail = new T.Mesh(moulding(w + 0.46, h + 0.46, i), walnut);
+      rail.castShadow = true;
+      mount.add(rail);
+      slab(w + 0.3, h + 0.3, 0, liner, 0.16);
+      slab(w + 0.29, h + 0.29, 0.086, brass, 0.022);
+      slab(w + 0.266, h + 0.266, 0.095, paper, 0.012);
+      slab(w + 0.024, h + 0.024, 0.103, liner, 0.01);
+      const art = slab(w, h, 0.115, new T.MeshBasicMaterial({ map }), 0.01);
+      art.userData.index = i;
+      frames.push(art);
+      if (i === 0) {
+        // A cold load can push the reveal past an ordinary idle callback.
+        // Never compile a second WebGL context while the circle is opening.
+        const warm = () => {
+          if (document.documentElement.classList.contains("arriving")) {
+            setTimeout(warm, 180);
+            return;
+          }
+          if (window.requestIdleCallback)
+            requestIdleCallback(() => inspector.prepare(mount), { timeout: 1100 });
+          else inspector.prepare(mount);
+        };
+        setTimeout(warm, 1100);
+      }
+      if (modal.open && i === selected && !zoom) inspector.open(mount, 0);
+      $("galleryLoading").classList.add("is-hidden");
+      dirty = true;
+    }
+  }
+  // Reserve the reveal for the opening bay. A fast scroll or a history
+  // restore prioritises the visible artwork, even before preloading finishes.
+  loadPiece(0);
+  pieces.forEach((_, i) => {
+    if (i) setTimeout(() => loadPiece(i), 810 + i * 140);
   });
   const rng = seed(124),
     pos = [];
@@ -202,7 +234,6 @@ function build() {
     if (piece) show(piece.userData.index);
   };
   canvas.onpointermove = (e) => (canvas.style.cursor = hit(e) ? "zoom-in" : "");
-  let dirty = true;
   addEventListener("materialready", () => {
     dirty = true;
   });
@@ -232,8 +263,17 @@ function build() {
     const dt = Math.min(0.1, (now - then) * 0.001);
     const pct = T.MathUtils.clamp(scrollY / track, 0, 1);
     target = start + (last - start) * pct;
+    if (target > start + 0.01) {
+      loadPiece(Math.round(target));
+      loadPiece(Math.ceil(target) + 1);
+    }
     const moving = Math.abs(x - target) > 0.0001;
-    if (!dirty && !moving && (reduce || dt < 0.033)) return;
+    if (
+      !dirty &&
+      !moving &&
+      (reduce || dt < 0.033 || document.documentElement.classList.contains("arriving"))
+    )
+      return;
     then = now;
     const prior = x;
     x = reduce || !moving ? target : T.MathUtils.damp(x, target, 8, dt);
@@ -268,7 +308,8 @@ function build() {
     renderer.render(scene, camera);
     dirty = false;
   }
-  requestAnimationFrame(frame);
+  // Submit the first scene before the browser captures the incoming page.
+  frame(performance.now());
 }
 if (canvas.getContext("webgl2", { antialias: true })) build();
 else {

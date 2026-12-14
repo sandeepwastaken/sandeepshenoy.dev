@@ -1,5 +1,5 @@
 import * as T from "three";
-import { seed, surface } from "./materials.js?v=3cc379b7e7";
+import { seed, surface } from "./materials.js?v=742c692553";
 
 // Upholstery wraps around the sides and folds into a welt near the perimeter.
 // All copies share the cushion mesh, with slight variations in fit and dye.
@@ -40,6 +40,14 @@ export function seating(scene) {
     mesh.castShadow = mesh.receiveShadow = true;
     scene.add(mesh);
   }
+  // Compressed gathers start at the seam and taper as the padding
+  // pushes back. The worn patches sit just where hands grip a seat.
+  const gathers = Array.from({ length: 13 }, () => ({
+    x: random() * 1.8 - 0.9,
+    width: 0.014 + random() * 0.05,
+    slant: (random() - 0.5) * 1.3,
+    depth: 0.004 + random() * 0.011,
+  }));
   // Arc, corner radius and a slight backward bow in the middle of each chair.
   function point(u, v) {
     const x = u * (0.326 - 0.025 * (1 - v) ** 2);
@@ -47,16 +55,15 @@ export function seating(scene) {
     const edge = Math.min((1 - Math.abs(u)) * 0.31, Math.min(v, 1 - v) * 0.92);
     const roll = Math.sqrt(Math.max(0, 1 - Math.max(0, 1 - edge / 0.073) ** 2));
     const seam = Math.exp(-(((edge - 0.046) / 0.012) ** 2));
-    const puckers = Math.sin(83 * u + v * 17) * 0.0036 * Math.exp(-edge * 15);
+    let puckers = 0;
+    if (v > 0.8)
+      for (const fold of gathers) {
+        const delta = (u - fold.x - fold.slant * (1 - v)) / fold.width;
+        puckers -= fold.depth * Math.max(0, 1 - Math.abs(delta)) * (1 - 5 * (1 - v)) ** 2;
+      }
     const button = Math.exp(-((Math.abs(u) - 0.59) ** 2 * 129 + (v - 0.78) ** 2 * 374));
     const z =
-      0.043 +
-      0.116 * roll -
-      0.063 * u * u +
-      0.015 * Math.sin(v * Math.PI) -
-      0.015 * seam +
-      puckers -
-      0.022 * button;
+      0.043 + 0.116 * roll - 0.063 * u * u + 0.06 * v * (1 - v) - 0.015 * seam + puckers - 0.022 * button;
     return new T.Vector3(x, y, z);
   }
   const cloth = new T.PlaneGeometry(1, 1, 52, 43);
@@ -69,8 +76,9 @@ export function seating(scene) {
     p.setXYZ(i, pos.x, pos.y, pos.z);
     const edge = Math.min((1 - Math.abs(u)) * 0.31, Math.min(v, 1 - v) * 0.92);
     const shadow = 0.43 + 0.66 * v - 0.41 * Math.exp(-(((edge - 0.047) / 0.016) ** 2));
-    const fade = shadow * (1 + 0.05 * Math.sin(16 * u + 4 * Math.cos(v * 8)) + 0.06 * random());
-    colors.push(fade, fade * 0.92, fade * 0.87);
+    const rub = Math.max(0, 1 - ((u + 0.41) / 0.42) ** 2 - ((v - 0.976) / 0.058) ** 2);
+    const fade = shadow * (1 + 0.23 * rub);
+    colors.push(fade, fade * (0.92 + 0.32 * rub), fade * (0.87 + 0.21 * rub));
   }
   cloth.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
   cloth.computeVertexNormals();
@@ -87,6 +95,62 @@ export function seating(scene) {
     const { x, y, z } = point(0.59 * s, 0.78);
     batch(new T.SphereGeometry(0.016, 10, 7).scale(1, 1, 0.6).translate(x, y, z + 0.008), cord);
   }
+  // Loose stitches and short darns on selected seats. One batch of
+  // tapered triangles follows the upholstery instead of a repeated decal.
+  const fibres = [],
+    threadColors = [];
+  function thread(a, b, width, tint) {
+    const dx = b.x - a.x,
+      dy = b.y - a.y;
+    const scale = width / Math.max(0.001, Math.hypot(dx, dy));
+    fibres.push(
+      a.x - dy * scale,
+      a.y + dx * scale,
+      a.z,
+      a.x + dy * scale,
+      a.y - dx * scale,
+      a.z,
+      b.x,
+      b.y,
+      b.z,
+    );
+    for (let v = 0; v < 3; v++) threadColors.push(tint, 0.29 * tint, 0.16 * tint);
+  }
+  slots.forEach(({ matrix }, i) => {
+    const stitch = (u, v) => {
+      const p = point(u, v);
+      p.z += 0.006;
+      return p.applyMatrix4(matrix);
+    };
+    const wear = random();
+    const start = random() * 0.98 - 0.65;
+    for (let j = 0; j < 9 + wear * 20; j++) {
+      const u = start + random() * 0.28;
+      const v = 0.961 + random() * 0.029;
+      thread(
+        stitch(u, v),
+        stitch(u + 0.017 + random() * 0.039, v + random() * 0.004),
+        0.0009 + random() * 0.0016,
+        0.37 + wear * 0.65,
+      );
+    }
+    if (i % 7 === 2 || i === 38) {
+      for (let j = 0; j < 7; j++) {
+        const u = start + 0.031 * j;
+        const v = 0.905 - j * 0.003 + random() * 0.005;
+        thread(stitch(u, v), stitch(u + 0.012, v + 0.013 + random() * 0.006), 0.0028, 0.87);
+      }
+    }
+  });
+  const patches = new T.BufferGeometry();
+  patches.setAttribute("position", new T.Float32BufferAttribute(fibres, 3));
+  patches.setAttribute("color", new T.Float32BufferAttribute(threadColors, 3));
+  scene.add(
+    new T.Mesh(
+      patches,
+      new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.93 }),
+    ),
+  );
   // Aged brass oval number plates with recessed fasteners.
   const label = document.createElement("canvas");
   label.width = 128;
@@ -123,12 +187,12 @@ export function seating(scene) {
   decals.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   scene.add(new T.Mesh(decals, labels));
   batch(new T.SphereGeometry(1, 24, 12).scale(0.071, 0.031, 0.008).translate(0, 0.231, 0.181), brass);
-  for (const s of [-1, 1])
-    batch(new T.SphereGeometry(0.0048, 6, 5).translate(0.052 * s, 0.231, 0.188), dark);
+  for (const s of [-1, 1]) batch(new T.SphereGeometry(0.0048, 6, 5).translate(0.052 * s, 0.231, 0.188), dark);
 }
 
 // Folded swags and braided gold cords along the top of the proscenium.
 export function drapery(scene, velvet, gold) {
+  const tailor = seed(4981);
   const rope = surface("fabric", 0xe4ac51, 3, 1);
   function braid(points, radius) {
     const geo = new T.TubeGeometry(new T.CatmullRomCurve3(points), 64, radius, 7);
@@ -142,8 +206,8 @@ export function drapery(scene, velvet, gold) {
         points.push(
           new T.Vector3(
             sign * (2.425 + 1.17 * t),
-            -0.42 - 0.12 * Math.sin(t * 3.3) - 0.042 * strand,
-            0.35 + 0.019 * Math.sin(t * 44),
+            -0.42 - (0.41 + 0.049 * strand) * t * (1 - t) - 0.039 * strand + sign * t * 0.026,
+            0.35 + 0.048 * t * (1 - t) + strand * 0.004,
           ),
         );
       }
@@ -157,8 +221,19 @@ export function drapery(scene, velvet, gold) {
       ],
       0.019,
     );
-    const tassel = new T.Mesh(new T.CylinderGeometry(0.034, 0.081, 0.26, 20), rope);
-    tassel.position.set(sign * 2.7, -0.99, 0.36);
+    // Small bundles hang from the binding, with unequal frayed ends.
+    const tassel = new T.InstancedMesh(new T.CylinderGeometry(0.004, 0.008, 0.24, 5), rope, 84);
+    const tuft = new T.Object3D();
+    for (let n = 0; n < tassel.count; n++) {
+      const u = tailor() - 0.5,
+        v = tailor() - 0.5;
+      tuft.scale.y = 0.87 + tailor() * 0.27;
+      tuft.rotation.set(-v * 0.38, 0, u * 0.39);
+      tuft.position.set(sign * 2.7 + u * 0.098, -0.866 - 0.12 * tuft.scale.y, 0.36 + v * 0.095);
+      tuft.updateMatrix();
+      tassel.setMatrixAt(n, tuft.matrix);
+      tassel.setColorAt(n, new T.Color().setScalar(0.56 + tailor() * 0.63));
+    }
     const knot = new T.Mesh(new T.SphereGeometry(0.052, 12, 10), gold);
     knot.position.set(sign * 2.7, -0.86, 0.36);
     scene.add(tassel, knot);
@@ -167,12 +242,18 @@ export function drapery(scene, velvet, gold) {
     const geo = new T.PlaneGeometry(1, 1, 65, 30),
       p = geo.attributes.position;
     const cord = [];
+    const slack = 0.164 + tailor() * 0.047;
+    const creases = [0.14, 0.33, 0.58, 0.85].map((y) => y + (tailor() - 0.5) * 0.08);
     function fold(t, v) {
-      const curve = Math.sin(t * Math.PI);
-      const depth = 0.051 * Math.sin(20 * v + curve * 3 + Math.sin(t * 13) * 0.3);
+      const curve = 4 * t * (1 - t);
+      let depth = 0.045 * curve;
+      for (const crease of creases) {
+        const distance = (v - crease + curve * 0.065) / 0.102;
+        depth -= 0.086 * Math.max(0, 1 - Math.abs(distance)) ** 2;
+      }
       return new T.Vector3(
         (bay + t - 0.5) * 1.78,
-        1.58 - 0.185 * curve + v * (0.41 + 0.16 * curve),
+        1.58 - slack * curve + v * (0.41 + 0.16 * curve),
         0.22 + depth + 0.064 * curve,
       );
     }
@@ -266,19 +347,36 @@ export function leaderCard() {
       const k = (y * 1280 + x) * 4;
       const vignette = Math.max(0, 1 - ((x - 633) / 790) ** 2 - ((y - 333) / 520) ** 2);
       const spill = Math.exp(-(((x - 230) / 440) ** 2 + ((y - 640) / 180) ** 2));
-      const grain = (random() - 0.5) * 24;
-      const fleck = random() > 0.9997 ? random() * 82 : 0;
-      const stain = 4 * Math.cos(x * 0.012 + Math.sin(y / 64)) + 2 * Math.sin(y * 0.051 + x * 0.028);
-      const light = vignette * 55 + spill * 30 + grain + fleck + stain;
+      const light = vignette * 55 + spill * 30;
       image.data[k] = 18 + light;
       image.data[k + 1] = 11 + light * 0.61;
       image.data[k + 2] = 12 + light * 0.42;
       image.data[k + 3] = 255;
     }
   g.putImageData(image, 0, 0);
-  for (let n = 0; n < 80; n++) {
-    g.fillStyle = "rgba(255,227,200," + random() * 0.1 + ")";
-    g.fillRect(random() * 1280, random() * 720 - 170, random() * 1.8, random() * 530);
+  // Scratches left by the gate follow the film travel in narrow groups.
+  for (let lane = 0; lane < 14; lane++) {
+    const x = random() * 1280;
+    for (let n = 0; n < 6; n++) {
+      const start = random() * 720 - 150,
+        drift = random() * 4;
+      g.strokeStyle = "rgba(255,227,200," + random() * 0.14 + ")";
+      g.lineWidth = 0.35 + random();
+      g.beginPath();
+      g.moveTo(x + drift, start);
+      g.quadraticCurveTo(x + drift + 2, start + 41, x + drift, start + 65 + random() * 387);
+      g.stroke();
+    }
+  }
+  // Tiny curls of lint caught at the edges of the aperture.
+  for (let n = 0; n < 42; n++) {
+    const x = random() * 1280,
+      y = (n % 2 ? 700 : 20) + (random() - 0.5) * 130;
+    g.strokeStyle = "rgba(252,217,178,.23)";
+    g.beginPath();
+    g.moveTo(x, y);
+    g.bezierCurveTo(x - 4, y - 11, x + 22, y - 4, x + 16, y + 8);
+    g.stroke();
   }
   for (let i = 0; i < 130; i++) {
     const x = random() * 1280,

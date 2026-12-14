@@ -3,12 +3,13 @@ import * as T from "three";
 // Two Verlet chains share a rigid bottom link, the top rail of the frame.
 // Units are metres and seconds. The anchor points never move.
 export function suspend(scene, frame, width, height, center, brass, phase) {
-  const steps = 9,
+  const steps = 24,
     span = width * 0.38,
     top = 4.47 - 0.14 * span;
   const offset = height / 2 + 0.23;
   const segment = (top - center - offset) / steps;
   const links = new T.InstancedMesh(new T.CylinderGeometry(0.008, 0.008, 1, 7), brass, steps * 2);
+  links.instanceMatrix.setUsage(T.DynamicDrawUsage);
   links.frustumCulled = false;
   scene.add(links);
   const unit = new T.Object3D(),
@@ -45,14 +46,25 @@ export function suspend(scene, frame, width, height, center, brass, phase) {
           velocity.subVectors(p, last).multiplyScalar(0.984);
           last.copy(p);
           p.add(velocity);
-          const breeze = 0.038 * Math.sin(t * 1.3 + phase + j * 0.09);
-          p.x += step * step * (draft * (0.65 + (j / steps) * 0.5) + breeze);
+          const u = j / steps;
+          const belly = 4 * u * (1 - u);
+          const breeze = (0.04 + belly * 0.18) * Math.sin(t * 1.3 + phase + u * 2.4 + s * 0.4);
+          p.x += step * step * (draft * (0.65 + u * 0.5 + belly * 0.94) + breeze);
           p.y -= step * step * 9.81;
           p.z += step * step * (draft * (s - 0.32) + 0.062 * Math.sin(t * 1.73 + phase + s));
         }
       }
-      for (let pass = 0; pass < 12; pass++) {
-        for (const rope of ropes) for (let j = 1; j <= steps; j++) constrain(rope[j - 1], rope[j], segment);
+      // Limit stretch from the fixed anchor first, then propagate the
+      // local corrections in both directions along the finer chain.
+      for (let pass = 0; pass < 10; pass++) {
+        for (const rope of ropes) {
+          for (let j = steps; j > 0; j--) {
+            if (rope[j].p.distanceToSquared(rope[0].p) > (segment * j) ** 2)
+              constrain(rope[0], rope[j], segment * j);
+            constrain(rope[j - 1], rope[j], segment);
+          }
+          for (let j = 1; j <= steps; j++) constrain(rope[j - 1], rope[j], segment);
+        }
         constrain(left, right, 2 * span);
       }
     }

@@ -20,6 +20,7 @@ export function scenes() {
     fishField,
     points,
     rank,
+    dissolve,
     elapsed = 0;
   const clamp = (x) => Math.min(1, Math.max(0, x));
   let wake,
@@ -59,12 +60,13 @@ export function scenes() {
     line = ch;
     w = width;
     h = height;
-    fields = [null, ...Array.from({ length: 5 }, () => new Float32Array(c * r))];
+    fields = [null, ...Array.from({ length: render.length - 1 }, () => new Float32Array(c * r))];
     [, globe, fishField] = fields;
     chemistry = null;
     wake = new Float32Array(c * r);
     drops = new Float32Array(c).fill(-100);
     rank = new Float32Array(c * r);
+    dissolve = new Float32Array(c * r);
     points = [];
     // Orthographic sphere. Cache its inverse projection and lighting, then
     // rotate the longitude samples, keeping the terminator and rim fixed.
@@ -74,6 +76,8 @@ export function scenes() {
       for (let i = 1; i < c - 1; i++) {
         const k = j * c + i;
         rank[k] = ((Math.imul(k, 1597334677) ^ Math.imul(j, 3812015801)) >>> 0) / 4294967296;
+        // A soft sweep across the grid with a little per-glyph dither.
+        dissolve[k] = (0.5 * i) / c + (0.16 * j) / r + 0.34 * rank[k];
         const x = ((i - 0.5) * cw - w * 0.5) / radius;
         const y = (centerY - (j - 0.5) * ch) / radius;
         const z2 = 1 - x * x - y * y;
@@ -304,7 +308,8 @@ export function scenes() {
         a[k] = core ? 0.43 : 1;
         b[k] = core ? 0.57 : 0;
       }
-    for (let iter = 0; iter < (warm ? 65 : 5); iter++) {
+    // The dissolve gives the pattern time to develop over several frames.
+    for (let iter = 0; iter < 5; iter++) {
       for (let j = 1; j < rows - 1; j++)
         for (let i = 1; i < cols - 1; i++) {
           const k = j * cols + i;
@@ -323,7 +328,149 @@ export function scenes() {
       fields[5][k] = 0.09 + 0.76 * stripe * stripe * (3 - 2 * stripe);
     }
   }
-  const render = [null, earth, swim, galaxy, rain, diffuse];
+  // Offset strands share an axis. Depth changes the apparent width and
+  // luminance of each strand as it rolls past the other one.
+  function helix(t) {
+    const out = fields[6];
+    const turns = Math.max(1.35, Math.min(3.1, (w / h) * 1.58));
+    for (let i = 1; i < cols - 1; i++) {
+      const u = ((i - 0.5) * cell) / w;
+      const a = u * turns * 2 * Math.PI + t * 0.86;
+      const pull = cursor.strength * Math.exp(-((u - cursor.x) ** 2) * 54);
+      const axis =
+        w < h * 0.8
+          ? 0.192 + 0.026 * Math.sin(u * 6.7 + t * 0.46)
+          : 0.345 + 0.073 * Math.sin(u * 6.7 + t * 0.46) - 0.105 * (u - 0.5);
+      const center = ((axis + pull * (cursor.y - axis) * 0.64) * h) / line;
+      const depth = Math.cos(a);
+      const span = (Math.min(h * 0.157, w * 0.17) / line) * (1 + pull * 0.42);
+      const offset = span * Math.sin(a);
+      const phase = u * turns * 14 - t * 0.4;
+      const rung = Math.max(0, 1 - Math.abs(phase - Math.round(phase)) * 3.4);
+      for (let j = 1; j < rows - 1; j++) {
+        const k = j * cols + i;
+        const y = j - 0.5 - center;
+        const front = (y - offset) / (1.14 + 0.33 * depth);
+        const back = (y + offset) / (1.14 - 0.33 * depth);
+        const pair = clamp(Math.abs(offset) - Math.abs(y) + 0.5);
+        const bond = pair * (0.082 + rung * (0.53 + 0.17 * Math.cos((3 * y) / span)));
+        out[k] =
+          0.038 +
+          bond +
+          wake[k] * 0.51 +
+          (0.74 + 0.22 * depth) / (1 + front * front) +
+          (0.74 - 0.22 * depth) / (1 + back * back);
+      }
+    }
+  }
+
+  // Slowly folding contour lines. Each stroke pushes a travelling wave
+  // through the height field, bending the isolines around the contact.
+  const ripples = [];
+  let lastRipple = -1;
+  function contours(t) {
+    const out = fields[7];
+    if (cursor.strength === 1 && t - lastRipple > 0.22) {
+      lastRipple = t;
+      ripples.push({ x: cursor.x, y: cursor.y, born: t });
+    }
+    while (ripples.length && t - ripples[0].born > 1.45) ripples.shift();
+    for (let j = 1; j < rows - 1; j++) {
+      const y = ((j - 0.5) * line) / h;
+      const bend = 1.26 * Math.sin(y * 5.2 + t * 0.39);
+      for (let i = 1; i < cols - 1; i++) {
+        const k = j * cols + i;
+        const x = ((i - 0.5) * cell - w * 0.5) / h;
+        const a = x * 5.6 + bend + t * 0.18;
+        const b = y * 7.3 + Math.sin(x * 4.3 - t * 0.37);
+        let z =
+          0.89 * Math.cos(a) +
+          0.56 * Math.sin(b) +
+          0.23 * Math.cos(1.4 * a - b + t * 0.55) +
+          0.11 * Math.sin(a * 2.4 + 1.6 * b);
+        for (const wave of ripples) {
+          const age = t - wave.born;
+          const d = Math.sqrt((x + ((0.5 - wave.x) * w) / h) ** 2 + (y - wave.y) ** 2) - age * 0.31;
+          if (Math.abs(d) < 0.12) z += (0.36 - age * 0.24) * Math.cos(39 * d) * (1 - Math.abs(d) / 0.12);
+        }
+        const n = z * 1.84 - t * 0.23;
+        const nearest = Math.round(n);
+        const lineLight = clamp(1 - Math.abs(n - nearest) * 4.9);
+        out[k] = 0.145 + 0.064 * z + wake[k] * 0.48 + (nearest % 3 ? 0.52 : 0.79) * lineLight;
+      }
+    }
+  }
+
+  // Ballistic shells, sampled along each trajectory rather than storing
+  // previous frames. Pointer strokes launch additional, smaller bursts.
+  let lastBurst = -1;
+  const bursts = [];
+  const sparks = Array.from({ length: 64 }, (_, i) => {
+    const a = i * 2.399963;
+    const speed = 0.68 + 0.32 * Math.sqrt((i + 0.5) / 64);
+    return { x: Math.cos(a) * speed, y: Math.sin(a) * speed, life: 1.42 + ((i * 0.618) % 1) * 0.83 };
+  });
+  function fireworks(t) {
+    const out = fields[8];
+    out.fill(0.055);
+    if (cursor.strength === 1 && t - lastBurst > 0.19) {
+      lastBurst = t;
+      bursts.push({ x: cursor.x, y: cursor.y, born: t });
+    }
+    while (bursts.length && t - bursts[0].born > 2.3) bursts.shift();
+    function glow(x, y, strength) {
+      const ix = Math.floor(x),
+        iy = Math.floor(y);
+      if (ix < 1 || ix >= cols - 2 || iy < 1 || iy >= rows - 2) return;
+      const k = iy * cols + ix;
+      const a = x - ix,
+        b = y - iy;
+      out[k] += (1 - a) * (1 - b) * strength;
+      out[k + 1] += a * (1 - b) * strength;
+      out[k + cols] += (1 - a) * b * strength;
+      out[k + cols + 1] += a * b * strength;
+    }
+    function burst(x, y, age, scale) {
+      const cx = (x * w) / cell,
+        cy = (y * h) / line;
+      const span = Math.min(w * 0.42, h * 0.285) * scale;
+      if (age < 0) {
+        for (let n = 0; n < 14; n++) {
+          const f = n / 14 - age;
+          glow(cx + Math.sin(f * 7) * 1.9, cy + (f * f * h) / line, 1.5 - n / 10);
+        }
+        return;
+      }
+      for (let n = 0; n < 9; n++) {
+        const elapsed = age - n * 0.064;
+        if (elapsed < 0) break;
+        const travel = (1 - Math.exp(-elapsed * 1.64)) * span;
+        const fall = 0.107 * elapsed * elapsed * span;
+        const light = n === 0 ? 2.1 : 0.96 * (1 - n / 9);
+        for (let i = 0; i < sparks.length; i += scale < 1 ? 2 : 1) {
+          const p = sparks[i];
+          if (age >= p.life) continue;
+          glow(
+            cx + (p.x * travel) / cell,
+            cy + (p.y * travel + fall) / line,
+            light * clamp((p.life - age) * 1.18),
+          );
+        }
+      }
+    }
+    for (let n = 0; n < 4; n++) {
+      const clock = t + n * 0.87;
+      const cycle = Math.floor(clock / 3.48);
+      const phone = w < h * 0.8;
+      const x =
+        (phone ? 0.29 + (n % 2) * 0.42 : 0.2 + (n % 2) * 0.57) + 0.082 * Math.sin(cycle * 4 + n * 2.17);
+      const y = (phone ? 0.195 : 0.31) + (phone ? 0.045 : 0.118) * Math.cos(n * 2.43 + cycle);
+      burst(x, y, (clock % 3.48) - 0.8, 1);
+    }
+    for (const b of bursts) burst(b.x, b.y, t - b.born, 0.66);
+    for (let k = 0; k < out.length; k++) out[k] = 0.99 * (1 - 1 / (1 + out[k] * 2.42)) + 0.4 * wake[k];
+  }
+  const render = [null, earth, swim, galaxy, rain, diffuse, helix, contours, fireworks];
   let remaining = [],
     lastScene = 0,
     touched = false;
@@ -331,7 +478,7 @@ export function scenes() {
     // Shuffle each full set of non-gas scenes. Gas gets an idle turn
     // between sets, never as the immediate response to interacting.
     if (!remaining.length) {
-      remaining = land ? [1, 2, 3, 4, 5] : [2, 3, 4, 5];
+      remaining = render.map((_, i) => i).slice(land ? 1 : 2);
       if (current && !touched) return 0;
     }
     const choices = remaining.filter((id) => id !== lastScene);
@@ -369,7 +516,7 @@ export function scenes() {
         fade = 0;
       }
     }
-    if (!(current && !next && (active || coding))) fade = Math.min(1, fade + dt / 1.45);
+    if (!(current && !next && (active || coding))) fade = Math.min(1, fade + dt / 1.65);
     if (fade === 1) current = next;
     render[current]?.(elapsed, dt);
     if (current !== next) render[next]?.(elapsed, dt);
@@ -379,7 +526,8 @@ export function scenes() {
     const first = current ? fields[current][k] : gas;
     if (current === next) return first;
     const second = next ? fields[next][k] : gas;
-    const f = clamp((fade - rank[k] * 0.74) / 0.26);
+    const delay = next % 2 ? dissolve[k] : 1 - dissolve[k];
+    const f = clamp((fade - delay * 0.44) / 0.56);
     return first + (second - first) * f * f * (3 - 2 * f);
   }
   return { resize, update, value };

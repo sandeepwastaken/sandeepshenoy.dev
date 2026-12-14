@@ -1,33 +1,36 @@
 import * as T from "three";
-import { pixelsFor } from "./texture-field.js?v=cd891bdfed";
-export { seed } from "./texture-field.js?v=cd891bdfed";
+import { pixelsFor } from "./texture-field.js?v=9e82757f15";
+export { seed } from "./texture-field.js?v=9e82757f15";
 
 const patterns = new Map();
 let worker;
-function finish(kind, pixels) {
+function finish(kind, pattern) {
   const entry = patterns.get(kind);
-  entry.pixels = pixels;
-  for (const map of entry.maps) {
-    map.image = { width: 512, height: 512, data: pixels };
+  entry.pattern = pattern;
+  for (const [channel, map] of entry.maps) {
+    // Three allocates immutable GPU storage on the first draw. Release
+    // the 1x1 placeholder before uploading a full-size texture.
+    map.dispose();
+    map.image = { width: pattern.size, height: pattern.size, data: pattern[channel] };
     map.needsUpdate = true;
   }
   entry.maps.length = 0;
   window.dispatchEvent(new Event("materialready"));
-  if ([...patterns.values()].every((p) => p.pixels)) {
+  if ([...patterns.values()].every((p) => p.pattern)) {
     worker?.terminate();
     worker = null;
   }
 }
 function prepare(kind) {
   if (patterns.has(kind)) return patterns.get(kind);
-  const entry = { pixels: null, maps: [] };
+  const entry = { pattern: null, maps: [], textures: new Map() };
   patterns.set(kind, entry);
   try {
     if (!worker) {
-      worker = new Worker(new URL("./texture-field.js?v=cd891bdfed", import.meta.url), { type: "module" });
-      worker.onmessage = ({ data }) => finish(data.kind, data.pixels);
+      worker = new Worker(new URL("./texture-field.js?v=9e82757f15", import.meta.url), { type: "module" });
+      worker.onmessage = ({ data }) => finish(data.kind, data.pattern);
       worker.onerror = () => {
-        for (const [key, item] of patterns) if (!item.pixels) finish(key, pixelsFor(key));
+        for (const [key, item] of patterns) if (!item.pattern) finish(key, pixelsFor(key));
       };
     }
     worker.postMessage(kind);
@@ -38,20 +41,31 @@ function prepare(kind) {
 }
 export function surface(kind, color, repeatX = 1, repeatY = 1) {
   const entry = prepare(kind);
-  const size = entry.pixels ? 512 : 1;
-  const map = new T.DataTexture(entry.pixels || new Uint8Array([184, 184, 184, 255]), size, size);
-  if (!entry.pixels) entry.maps.push(map);
-  map.wrapS = map.wrapT = T.RepeatWrapping;
-  map.repeat.set(repeatX, repeatY);
-  map.generateMipmaps = true;
-  map.minFilter = T.LinearMipmapLinearFilter;
-  map.anisotropy = 4;
-  map.needsUpdate = true;
+  function texture(channel, placeholder) {
+    const key = [channel, repeatX, repeatY].join(":");
+    if (entry.textures.has(key)) return entry.textures.get(key);
+    const size = entry.pattern?.size || 1;
+    const map = new T.DataTexture(entry.pattern?.[channel] || new Uint8Array(placeholder), size, size);
+    if (!entry.pattern) entry.maps.push([channel, map]);
+    map.wrapS = map.wrapT = T.RepeatWrapping;
+    map.repeat.set(repeatX, repeatY);
+    map.generateMipmaps = true;
+    map.minFilter = T.LinearMipmapLinearFilter;
+    map.magFilter = T.LinearFilter;
+    map.anisotropy = 4;
+    map.needsUpdate = true;
+    entry.textures.set(key, map);
+    return map;
+  }
+  const map = texture("color", [184, 184, 184, 255]);
+  const relief =
+    kind === "fabric"
+      ? { bumpMap: map, bumpScale: 0.105 }
+      : { normalMap: texture("normal", [128, 128, 255, 255]) };
   return new T.MeshStandardMaterial({
     color,
     map,
-    bumpMap: map,
-    bumpScale: kind === "stone" ? 0.33 : kind === "fabric" ? 0.105 : 0.045,
+    ...relief,
     roughness: kind === "wood" ? 0.48 : 0.86,
   });
 }

@@ -6,7 +6,7 @@
   let scenes,
     activeUntil = 0,
     trail = [];
-  import("/js/type-scenes.js?v=f8f9656ec7").then((m) => {
+  import("/js/type-scenes.js?v=df33ad4008").then((m) => {
     scenes = m.scenes();
     if (w) scenes.resize(w, h, cols, rows, cell, line);
   });
@@ -24,7 +24,8 @@
   const ink = stencil.getContext("2d", { willReadFrequently: true });
   let code = 0,
     logoMask,
-    clearSpace;
+    clearSpace,
+    intensity;
   function projectLogo() {
     if (!w) return;
     const box = chrome.getBoundingClientRect();
@@ -238,6 +239,7 @@
     cols = 2 + Math.ceil(w / cell);
     rows = 2 + Math.ceil(h / line);
     [u, v, dye, oldU, oldV, oldD, p, q, div, curl] = Array.from({ length: 10 }, field);
+    intensity = field();
     glyphs(dpr);
     projectLogo();
     scenes?.resize(w, h, cols, rows, cell, line);
@@ -296,12 +298,15 @@
     ctx.clearRect(0, 0, w, h);
     const ratio = Math.min(devicePixelRatio, 2);
     const sz = atlasSize / ratio;
+    const response = 1 - Math.exp(-dt * (active ? 28 : 17));
     for (let j = 1; j < rows - 1; j++)
       for (let i = 1; i < cols - 1; i++) {
         const k = j * cols + i;
         const edge = Math.min(1, Math.min(i - 1, cols - 2 - i) / (cols * 0.11));
         const gas = Math.min(1, 0.86 * dye[k] + 0.12 * Math.abs(curl[k]));
-        const fieldValue = scenes ? scenes.value(k, gas) : gas;
+        const signal = scenes ? scenes.value(k, gas) : gas;
+        intensity[k] += (signal - intensity[k]) * response;
+        const fieldValue = intensity[k];
         const mask = logoMask[k * 4 + 3] / 255;
         const local = code * (1 - clearSpace[k]);
         const density = fieldValue * (clearSpace[k] + local * (0.48 + mask * 0.36));

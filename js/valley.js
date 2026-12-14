@@ -1,5 +1,5 @@
 import * as T from "three";
-import { seed } from "./materials.js?v=3cc379b7e7";
+import { seed } from "./materials.js?v=742c692553";
 
 // Render the sky, ridges and birds into a shared view. The lake samples that
 // view each frame so the moving birds and the parallax stay in the reflection.

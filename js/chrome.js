@@ -409,7 +409,18 @@
   var drawCubes, phase=0, lastCraftTime=0;
   host.addEventListener("resetMark", function () { phase=0; });
   var start = performance.now();
+  // Leave the GPU free for navigation once the mark is offscreen.
+  var visible = true;
+  if (!reduce && "IntersectionObserver" in window) {
+    new IntersectionObserver(function (entries) {
+      visible = entries[0].isIntersecting;
+    }, { rootMargin: "120px" }).observe(host);
+  }
   function frame(now) {
+    if (!visible) {
+      requestAnimationFrame(frame);
+      return;
+    }
     resize();
     var dt = Math.min(60,now-lastCraftTime);
     lastCraftTime=now;

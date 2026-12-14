@@ -31,8 +31,8 @@
    around you sounds like a big empty house.
    ============================================================ */
 import * as THREE from "three";
-import { leaderCard,projector } from "./auditorium.js?v=5acfeb65fe";
-import { cinema } from "./cinema.js?v=27cd5ad6ee";
+import { leaderCard,projector } from "./auditorium.js?v=c692e15898";
+import { cinema } from "./cinema.js?v=d55193c677";
 import { CSS3DRenderer, CSS3DObject } from "three/addons/CSS3DRenderer.js";
 import { RectAreaLightUniformsLib } from "three/addons/RectAreaLightUniformsLib.js";
 
@@ -866,8 +866,11 @@ function updateDust(dt) {
 /* ============================================================
    LOOP
    ============================================================ */
-function animate() {
+let lastRender = 0;
+function animate(now = performance.now()) {
   requestAnimationFrame(animate);
+  if (document.hidden || (lastRender && document.documentElement.classList.contains("arriving") && now-lastRender < 100)) return;
+  lastRender = now;
   const dt = Math.min(clock.getDelta(), 0.05);
   updateLight(dt);
   updateCamera(dt);

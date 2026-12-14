@@ -34,16 +34,10 @@
     const a = e.target.closest("a[href]");
     if (!a || a.target || a.hasAttribute("download") || a.origin !== location.origin) return;
     if (a.pathname === location.pathname || a.hash) return;
-    const back = a.href === document.referrer && history.length > 1;
-    if (back) e.preventDefault();
-    const go = () => back ? history.back() : location.assign(a.href);
-    const root = document.documentElement;
-    if (root.classList.contains("pt")) {
+    if (a.href === document.referrer && history.length > 1) {
       e.preventDefault();
-      root.classList.remove("pt-in");
-      setTimeout(go, 185);
-      setTimeout(() => root.classList.add("pt-in"), 1800);
-    } else if (back) go();
+      history.back();
+    }
   });
 
   /* ---------- reveal on scroll ---------- */
