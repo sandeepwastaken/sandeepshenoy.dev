@@ -2,17 +2,20 @@ RewriteEngine On
 Options -Indexes
 
 # Repo tooling is not part of the public site.
-RewriteRule ^\.githooks(/|$) - [F,L]
+RewriteRule ^\.(githooks|tools)(/|$) - [F,L]
 
 AddDefaultCharset UTF-8
 
 # ---- Caching: code is never served stale ----
-# Pages, scripts, styles and data must be revalidated on every load
-# (a 304 when unchanged), so neither browsers nor the Cloudflare edge can
-# pair new code with an old file. Asset URLs also carry ?v=<content hash>
-# (see .githooks/cachebust.mjs), which bypasses copies cached before this.
+# Always fetch the HTML that selects the current hashed assets.
+# Scripts, styles and data can be reused after revalidation.
 <IfModule mod_headers.c>
-  <FilesMatch "\.(html?|php|m?js|css|json|map|webmanifest)$">
+  <FilesMatch "\.html?$">
+    Header unset Cache-Control
+    Header always set Cache-Control "no-store"
+    Header always unset Expires
+  </FilesMatch>
+  <FilesMatch "\.(php|m?js|css|json|map|webmanifest)$">
     Header always set Cache-Control "no-cache, must-revalidate"
     Header always unset Expires
   </FilesMatch>

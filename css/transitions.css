@@ -32,13 +32,9 @@
       transform: scale(1);
     }
   }
-  .pt main,
-  .pt .footer {
-    animation: arrive 0.32s ease-out both;
-  }
-  @keyframes arrive {
-    from {
-      opacity: 0;
-    }
+  /* Show the site's background outside the circle when a browser has
+     no outgoing capture to place below the new page. */
+  html {
+    background-color: #050505;
   }
 }

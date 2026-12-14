@@ -25,8 +25,7 @@ const CHECK = process.argv.includes("--check");
 const SOURCE = /\.(html?|m?js|css)$/i;
 // Never edit third-party or generated code; it is still stamped when referenced.
 const FROZEN = /(^|\/)(vendor|node_modules|build|dist|tools|\.githooks)\/|\.min\.(js|css)$/i;
-// Files that get a ?v= when referenced. Pages (html/php) are navigation
-// targets, never stamped. Video is left alone for the /videos player rewrite.
+// Video is left alone for the /videos player rewrite.
 const ASSET =
   /\.(m?js|css|json|svg|png|jpe?g|webp|avif|gif|ico|glb|gltf|bin|hdr|exr|ktx2|basis|wasm|woff2?|ttf|otf|mp3|wav|ogg|txt|csv|vtt|webmanifest)$/i;
 
@@ -46,7 +45,7 @@ const visiting = new Set();
 // would make the browser evaluate the module twice).
 const cyclic = new Set();
 const stableHash = (rel) =>
-  sha(fs.readFileSync(path.join(ROOT, rel), "utf8").replace(/([?&])v=[0-9a-f]{10}/g, ""));
+  sha(fs.readFileSync(path.join(ROOT, rel), "utf8").replace(/[?&]v=(?:[0-9a-f]{10}|(?=["']))/g, ""));
 
 const stripV = (s) => s.replace(/([?&])v=[0-9a-zA-Z._-]*(&?)/g, (_, p, amp) => (amp ? p : "")).replace(/[?&]$/, "");
 
@@ -54,6 +53,12 @@ const stripV = (s) => s.replace(/([?&])v=[0-9a-zA-Z._-]*(&?)/g, (_, p, amp) => (
 function resolve(ref, baseDir) {
   if (!ref || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#|data:|\$\{)/i.test(ref)) return null;
   const clean = ref.split(/[?#]/)[0];
+  // Only directory links explicitly marked ?v= opt into HTML versioning.
+  // Keep normal links, fragments and external navigation untouched.
+  if (clean.startsWith("/") && clean.endsWith("/") && ref.startsWith(clean + "?v=")) {
+    const page = clean.slice(1) + "index.html";
+    return exists.has(page) ? page : null;
+  }
   if (!ASSET.test(clean)) return null;
   const rel = clean.startsWith("/")
     ? clean.slice(1)
@@ -66,7 +71,9 @@ function stamp(ref, target) {
   const [beforeHash, ...hashParts] = ref.split("#");
   const [p, q = ""] = beforeHash.split("?");
   const rest = stripV("?" + q).replace(/^\?/, "");
-  const v = "v=" + hashOf(target);
+  // Pages can link back to each other or load the script that links to
+  // them. Ignore nested stamps for these links to avoid a hash cycle.
+  const v = "v=" + (target.endsWith(".html") ? stableHash(target) : hashOf(target));
   return p + "?" + (rest ? rest + "&" : "") + v + (hashParts.length ? "#" + hashParts.join("#") : "");
 }
 

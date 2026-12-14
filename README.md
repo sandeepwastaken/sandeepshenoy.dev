@@ -16,6 +16,8 @@ This is my personal portfolio website. It shows my work in web design, coding, a
 
 ## How To Run It
 
+For a static preview at http://127.0.0.1:8791/ with fresh HTML, scripts and styles on each visit, run `python3 .tools/preview.py` with Python 3.9 or newer.
+
 Use a local HTTP server for ES modules and workers. The gallery and theater generate their rooms with Three.js. Theater cassettes use YouTube. Open video plays a local file in the same room.
 
 For PHP features, run the site with a local PHP server:

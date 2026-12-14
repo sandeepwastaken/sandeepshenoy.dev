@@ -17,7 +17,7 @@ window.SITE = {
   },
 
   sections: [
-    { key: "projects", title: "Projects", blurb: "Websites, games & products I've built.", href: "/projects/" },
+    { key: "projects", title: "Projects", blurb: "Websites, games & products I've built.", href: "/projects/?v=b2aed42a52" },
     { key: "gallery",  title: "Gallery",  blurb: "A hall for my personal favorite art pieces.",        href: "/gallery/"  },
     { key: "theater",  title: "Theater",  blurb: "Watch my creations come to life.",     href: "/theater/"  },
     { key: "toolkit",  title: "Toolkit",  blurb: "Free tools I made and actually use.",     href: "/toolkit/"  }
@@ -28,7 +28,7 @@ window.SITE = {
       title: "Particle Life",
       blurb: "Dot-based simulation",
       role: "HTML + CSS + JS",
-      href: "/projects/particles",
+      href: "/projects/particles/?v=7592a1eba3",
       thumb: "/images/thumbnails/particle.png?v=7217b3649a",
       accent: "#6d5cff",
       date: "2026-07-25",
@@ -68,8 +68,8 @@ window.SITE = {
       title: "Earth",
       blurb: "Shader-based 3D Globe with realistic lighting",
       role: "ThreeJS",
-      href: "/projects/earth",
-      thumb: "/images/thumbnails/earth.png?v=3ba0f7ccc1",
+      href: "/projects/earth/?v=12c3c216f1",
+      thumb: "/images/thumbnails/earth.webp?v=04f0502109",
       accent: "#12303a",
       date: "2026-07-31",
       tags: ["Realistic", "Simulation"]
@@ -78,8 +78,8 @@ window.SITE = {
       title: "Orbitarium",
       blurb: "Real-sky observatory & telescope",
       role: "WebGL + Aladin Lite",
-      href: "/projects/orbitarium",
-      thumb: "/images/thumbnails/orbitarium.png?v=f2b22cab28",
+      href: "/projects/orbitarium/?v=cafde7bd48",
+      thumb: "/images/thumbnails/orbitarium.webp?v=ff05ef641e",
       accent: "#0b1424",
       date: "2026-11-04",
       tags: ["Astronomy", "Real data"]
