@@ -12,11 +12,12 @@
 
   <link rel="icon" href="logo.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="css/style.css" />
-  <script>document.documentElement.classList.add("pt");</script>
+  <link rel="stylesheet" href="/css/transitions.css" />
+  <script src="/js/passage.js"></script>
   <script type="speculationrules">
     {
-      "prerender": [{ "urls": ["/projects/", "/toolkit/"], "eagerness": "moderate" }],
-      "prefetch":  [{ "urls": ["/gallery/"], "eagerness": "moderate" }]
+      "prerender": [{ "where": {"selector_matches": ".index-link"}, "eagerness": "moderate" }],
+      "prefetch":  [{ "urls": ["/gallery/", "/theater/"], "eagerness": "eager" }]
     }
   </script>
 </head>
@@ -105,7 +106,7 @@
     (function () {
       var d = new Date();
       var v = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0') + String(d.getSeconds()).padStart(2, '0');
-      var scripts = ['data.js', 'js/lenis.min.js', 'js/smooth.js', 'js/site.js', 'js/chrome.js', 'js/main.js', 'js/headline.js', 'js/type-mist.js'];
+      var scripts = ['data.js', 'js/lenis.min.js', 'js/smooth.js', 'js/site.js', 'js/craft.js', 'js/chrome.js', 'js/main.js', 'js/headline.js', 'js/type-mist.js'];
       scripts.forEach(function (src) {
         document.write('<script src="' + src + '?v=' + v + '"><\/script>');
       });

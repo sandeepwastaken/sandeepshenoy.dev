@@ -1,4 +1,6 @@
 import * as T from "three";
+import { suspend } from "./suspension.js";
+import { viewer } from "./art-viewer.js";
 import { garden } from "./garden.js";
 import { valley } from "./valley.js";
 import { surface, glowTexture, seed } from "./materials.js";
@@ -13,6 +15,8 @@ const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const bay = 6,
   last = pieces.length - 1;
 const num = (i) => String(i + 1).padStart(2, "0");
+const mounts = [];
+let inspector;
 let current = 0,
   selected = 0,
   track,
@@ -22,31 +26,43 @@ let current = 0,
   zoom = false;
 const wrap = (i) => (i + pieces.length) % pieces.length;
 function show(i) {
+  const dir = modal.open ? Math.sign(i - selected) : 0;
   selected = wrap(i);
   const p = pieces[selected];
-  photo.src = p.src;
+  photo.src = p.preview || p.src;
   photo.alt = p.title;
   $("artTitle").textContent = p.title;
   $("artInfo").textContent = [p.medium, p.year].join(" · ");
   $("artCount").textContent = num(selected) + " / " + num(last);
   setZoom(false);
   if (!modal.open) modal.showModal();
+  if (mounts[selected]) inspector.open(mounts[selected], dir);
+  else pane.classList.remove("inspect");
 }
 function setZoom(on) {
   zoom = on;
   pane.classList.toggle("zoomed", zoom);
   $("artZoom").textContent = zoom ? "Fit" : "Zoom in";
   if (on) {
+    if (pieces[selected].preview) photo.src = pieces[selected].src;
     pane.scrollLeft = (pane.scrollWidth - pane.clientWidth) / 2;
     pane.scrollTop = (pane.scrollHeight - pane.clientHeight) / 2;
-  } else pane.scrollTo(0, 0);
+  } else {
+    pane.scrollTo(0, 0);
+    inspector?.fit();
+  }
 }
 $("artZoom").onclick = photo.onclick = () => setZoom(!zoom);
-$("artClose").onclick = () => modal.close();
+const dismiss = () => (inspector && pane.classList.contains("inspect") ? inspector.close() : modal.close());
+$("artClose").onclick = dismiss;
+modal.oncancel = (e) => {
+  e.preventDefault();
+  dismiss();
+};
 $("artPrev").onclick = () => show(selected - 1);
 $("artNext").onclick = () => show(selected + 1);
 modal.onclick = (e) => {
-  if (e.target === pane || e.target === modal) modal.close();
+  if (e.target === pane || e.target === modal) dismiss();
 };
 let drag;
 photo.ondragstart = () => false;
@@ -110,10 +126,11 @@ function build() {
   const brass = new T.MeshStandardMaterial({ color: 0xf7c779, metalness: 0.29, roughness: 0.32 });
   const walnut = surface("wood", 0x553020);
   const paper = new T.MeshStandardMaterial({ color: 0xfff1d8 });
-  const wire = new T.CylinderGeometry(0.008, 0.008, 1, 6);
+  const suspension = [];
+  inspector = viewer(modal, pane, camera, reduce, setZoom);
   pieces.forEach((piece, i) => {
     loader.load(
-      piece.src,
+      piece.preview || piece.src,
       (map) => {
         map.colorSpace = T.SRGBColorSpace;
         map.anisotropy = 4;
@@ -121,21 +138,21 @@ function build() {
         const w = Math.min(2.74, 2.32 * ar),
           h = w / ar;
         const center = 2.04;
+        const mount = new T.Group();
+        mount.position.set(i * bay, center, 0);
+        mount.userData = { width: w + 0.46, height: h + 0.46 };
+        scene.add(mount);
+        mounts[i] = mount;
         function slab(width, height, z, material, depth) {
           const m = new T.Mesh(new T.BoxGeometry(width, height, depth), material);
-          m.position.set(i * bay, center, z);
-          scene.add(m);
+          m.position.z = z;
+          mount.add(m);
           if (depth > 0.1) m.castShadow = true;
           return m;
         }
-        for (const s of [-1, 1]) {
-          const cable = new T.Mesh(wire, brass);
-          const bottom = center + h / 2 + 0.16,
-            top = 4.47 - 0.14 * w * 0.38;
-          cable.scale.y = top - bottom;
-          cable.position.set(i * bay + s * w * 0.38, (top + bottom) / 2, 0);
-          scene.add(cable);
-        }
+        const settle = suspend(scene, mount, w, h, center, brass, i * 1.65);
+        settle(0, 0, 0);
+        suspension.push(settle);
         slab(w + 0.46, h + 0.46, 0, walnut, 0.16);
         slab(w + 0.39, h + 0.39, 0.084, brass, 0.018);
         slab(w + 0.35, h + 0.35, 0.095, paper, 0.012);
@@ -143,6 +160,12 @@ function build() {
         const art = slab(w, h, 0.115, new T.MeshBasicMaterial({ map }), 0.01);
         art.userData.index = i;
         frames.push(art);
+        if (i === 0) {
+          const warm = () => inspector.prepare(mount);
+          if (window.requestIdleCallback) requestIdleCallback(warm, { timeout: 1100 });
+          else setTimeout(warm, 550);
+        }
+        if (modal.open && i === selected && !zoom) inspector.open(mount, 0);
         $("galleryLoading").classList.add("is-hidden");
         dirty = true;
       },
@@ -171,10 +194,7 @@ function build() {
   scene.add(pollen);
   const ray = new T.Raycaster();
   function hit(e) {
-    ray.setFromCamera(
-      { x: (e.clientX / innerWidth) * 2 - 1, y: 1 - (e.clientY / innerHeight) * 2 },
-      camera,
-    );
+    ray.setFromCamera({ x: (e.clientX / innerWidth) * 2 - 1, y: 1 - (e.clientY / innerHeight) * 2 }, camera);
     return ray.intersectObjects(frames, false)[0]?.object;
   }
   canvas.onclick = (e) => {
@@ -183,6 +203,9 @@ function build() {
   };
   canvas.onpointermove = (e) => (canvas.style.cursor = hit(e) ? "zoom-in" : "");
   let dirty = true;
+  addEventListener("materialready", () => {
+    dirty = true;
+  });
   function resize() {
     const ar = innerWidth / innerHeight;
     start = ar < 0.95 ? -1 : -0.47;
@@ -219,7 +242,9 @@ function build() {
     camera.position.set(cx, 1.92, 6 + intro * 0.45);
     camera.lookAt(cx, 2.04, 0);
     if (!reduce) elapsed += dt;
-    wind(elapsed, reduce ? 0 : ((x - prior) * bay) / Math.max(dt, 0.001), dt);
+    const speed = reduce ? 0 : ((x - prior) * bay) / Math.max(dt, 0.001);
+    wind(elapsed, speed, dt);
+    if (!reduce) for (const update of suspension) update(elapsed, dt, speed);
     sky.render(renderer, (x - start) / (last - start), elapsed);
     sun.position.set(cx - 6, 6, -8);
     sun.target.position.set(cx, 0, 0);

@@ -34,6 +34,11 @@
     "varying vec2 uv;",
     "uniform sampler2D uNormal;",   // RG = encoded normal.xy, A = coverage
     "uniform sampler2D uScratch;",  // scratch/roughness texture
+    "#ifdef SOLID",
+    "varying vec3 viewNormal, local;",
+    "varying float split, front;",
+    "uniform float progress;",
+    "#endif",
     "uniform float uTime;",
     "uniform vec2 uTilt;",          // hover tilt: shifts the lighting slightly
     "float bar(float y,float c,float w){float d=(y-c)/w;return exp(-d*d);}",
@@ -128,6 +133,24 @@
     "void main(){",
     "  float cov;",
     "  float c = shade(uv, cov);",
+    `#ifdef SOLID
+      vec3 n = normalize(viewNormal);
+      vec3 d = 1. - abs(local);
+      float edge = min(max(d.x,d.y),min(max(d.y,d.z),max(d.z,d.x)));
+      float bevel = exp(-edge*11.);
+      float card = uv.x*1.45 + uv.y*.68 + n.x*.39 + n.y*.26 + local.z*.11 - uTime*.04;
+      float spec = bar(fract(card),.54,.105) + .5*bar(fract(card),.36,.022);
+      float metal = .047 + .16*abs(n.y) + .045*n.x + .42*spec;
+      metal *= .54 + .46*smoothstep(-.85,.93,local.z);
+      metal += bevel*(.18+.62*spec+.14*max(n.y,0.));
+      if(front<.5){
+        c=metal;
+        cov=smoothstep(0.,.16,split);
+      } else {
+        c=mix(c, .44*c+metal, smoothstep(0.,.68,split));
+        cov=mix(cov,1.,smoothstep(.015,.3,split));
+      }
+    #endif`,
     "  if(cov < 0.004){ discard; }",
     "  c = pow(c, 0.92);",
     "  gl_FragColor = vec4(vec3(c)*cov, cov);",   // premultiplied
@@ -170,9 +193,9 @@
     if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) console.warn(gl.getShaderInfoLog(sh));
     return sh;
   }
-  function makeProgram(fragSrc) {
+  function makeProgram(fragSrc, vertSrc) {
     var p = gl.createProgram();
-    gl.attachShader(p, compile(gl.VERTEX_SHADER, VERT));
+    gl.attachShader(p, compile(gl.VERTEX_SHADER, vertSrc || VERT));
     gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fragSrc));
     gl.linkProgram(p);
     return p;
@@ -206,6 +229,7 @@
   /* offscreen scene target the post pass reads from */
   var sceneTex = gl.createTexture();
   var sceneFbo = gl.createFramebuffer();
+  var depthBuffer = gl.createRenderbuffer();
   var fboW = 0, fboH = 0;
   function allocScene(w, h) {
     if (w === fboW && h === fboH) return;
@@ -217,6 +241,9 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFbo);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depthBuffer);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthBuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sceneTex, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
@@ -317,6 +344,7 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (!reduce) drawCubes = chromeCubes(gl, alpha, TEX, makeProgram, FRAG);
     normalReady = true;
     markReady();
   };
@@ -378,9 +406,18 @@
     arena.addEventListener("mouseleave", function () { targX = 0; targY = 0; });
   }
 
+  var drawCubes, phase=0, lastCraftTime=0;
+  host.addEventListener("resetMark", function () { phase=0; });
   var start = performance.now();
   function frame(now) {
     resize();
+    var dt = Math.min(60,now-lastCraftTime);
+    lastCraftTime=now;
+    var held = host.classList.contains("disassemble");
+    phase = Math.max(0,Math.min(1,phase+dt*(held?1/850:-1/720)));
+    // Expand the drawing area in lockstep with the projection so the
+    // outer cubes can drift past the original square without clipping.
+    canvas.style.scale = drawCubes && phase>0 ? String(1+.62*phase) : "";
     // ease the tilt toward the cursor for a weighty, physical feel
     // while a headline effect runs (headline.js sets .face-forward) the
     // mark eases flat — a forward-facing mark has no tilt to warp
@@ -407,7 +444,15 @@
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, scratchTexture);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (drawCubes && phase > 0) {
+        drawCubes((now-start)*.001, tiltX*.85, -tiltY*.85, phase);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        [prog, progPost].forEach(function (p) {
+          var loc = gl.getAttribLocation(p, "p");
+          gl.enableVertexAttribArray(loc);
+          gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+        });
+      } else gl.drawArrays(gl.TRIANGLES, 0, 3);
 
       // pass 2: bloom + chromatic aberration onto the page
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);

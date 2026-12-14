@@ -27,101 +27,24 @@
     });
   });
 
-  /* ---------- page transitions ----------
-     Each page's <head> stamps html.pt before first paint (body starts
-     transparent); here we fade it in, and fade out before following any
-     internal link so navigations crossfade through the dark background.
-     Runs in the bubble phase so per-link handlers (data-scroll, lightboxes)
-     can preventDefault first and opt out. */
-  var root = document.documentElement;
-  var GALLERY = /^\/gallery(\/|$)/;
-  var pageIn = function () {
-    root.classList.remove("pt-out", "pt-out-left", "pt-out-right");
-    // rAF lets the hidden state paint first so the transition runs, but it
-    // stalls in throttled/background tabs — the timeout guarantees entry.
-    var entered = false;
-    var enter = function () {
-      if (entered) return;
-      entered = true;
-      root.classList.add("pt-in");
-    };
-    requestAnimationFrame(enter);
-    setTimeout(enter, 150);
-  };
-  if (root.classList.contains("pt")) {
-    var OUT_MS = 240;
-
-    var beginEnter = function () {
-      // directional entrance requested by the page we came from (gallery swipe)
-      var enterDir = "";
-      try {
-        enterDir = sessionStorage.getItem("ptEnter") || "";
-        sessionStorage.removeItem("ptEnter");
-      } catch (err) {}
-      if (enterDir && !reduce) {
-        root.classList.add("pt-" + enterDir);
-        // drop the swipe class once it has played — a lingering transform
-        // animation would keep hijacking hover/scroll transforms inside main
-        var swipeDone = function () {
-          root.classList.remove("pt-from-right", "pt-from-left");
-        };
-        document.addEventListener("animationend", function (ev) {
-          if (ev.animationName === "ptFromRight" || ev.animationName === "ptFromLeft") swipeDone();
-        });
-        setTimeout(swipeDone, 900);
-      }
-      pageIn();
-    };
-    // prerendered pages (speculation rules) hold the entrance until they're
-    // actually on screen, otherwise it plays invisibly before activation
-    if (document.prerendering) document.addEventListener("prerenderingchange", beginEnter, { once: true });
-    else beginEnter();
-
-    // restored from the back/forward cache — the leave state is still applied
-    window.addEventListener("pageshow", function (e) {
-      if (!e.persisted) return;
-      try { sessionStorage.removeItem("ptEnter"); } catch (err) {}
-      pageIn();
-    });
-
-    document.addEventListener("click", function (e) {
-      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      var a = e.target && e.target.closest && e.target.closest("a[href]");
-      if (!a || a.target || a.hasAttribute("download")) return;
-      var url;
-      try { url = new URL(a.href, location.href); } catch (err) { return; }
-      if (url.origin !== location.origin) return;
-      // in-page anchors scroll, they don't navigate
-      if (url.pathname === location.pathname && url.search === location.search && url.hash) return;
+  // Preserve the scroll position of the index when returning from a
+  // section. New locations use ordinary navigation and native transitions.
+  document.addEventListener("click", function (e) {
+    if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target.closest("a[href]");
+    if (!a || a.target || a.hasAttribute("download") || a.origin !== location.origin) return;
+    if (a.pathname === location.pathname || a.hash) return;
+    const back = a.href === document.referrer && history.length > 1;
+    if (back) e.preventDefault();
+    const go = () => back ? history.back() : location.assign(a.href);
+    const root = document.documentElement;
+    if (root.classList.contains("pt")) {
       e.preventDefault();
-
-      // returning to the exact page we came from? go through history so the
-      // browser restores it instantly from the back/forward cache (scroll
-      // position and all) instead of reloading it
-      var goBack = false;
-      try {
-        var ref = document.referrer ? new URL(document.referrer) : null;
-        goBack = !!ref && ref.origin === location.origin &&
-                 ref.pathname === url.pathname && history.length > 1;
-      } catch (err) {}
-      var go = function () { if (goBack) history.back(); else location.href = url.href; };
-      if (reduce) { go(); return; }
-
-      // gallery gets a directional swipe; everything else crossfades
-      var toGallery = GALLERY.test(url.pathname);
-      var fromGallery = document.body.classList.contains("gallery-page");
-      var outClass = "pt-out";
-      try {
-        if (toGallery && !fromGallery) { outClass = "pt-out-left"; sessionStorage.setItem("ptEnter", "from-right"); }
-        else if (fromGallery && !toGallery) { outClass = "pt-out-right"; sessionStorage.setItem("ptEnter", "from-left"); }
-      } catch (err) {}
       root.classList.remove("pt-in");
-      root.classList.add(outClass);
-      setTimeout(go, OUT_MS);
-      // failsafe: if the navigation stalls, bring the page back
-      setTimeout(pageIn, OUT_MS + 2000);
-    });
-  }
+      setTimeout(go, 185);
+      setTimeout(() => root.classList.add("pt-in"), 1800);
+    } else if (back) go();
+  });
 
   /* ---------- reveal on scroll ---------- */
   function reveal(nodes) {

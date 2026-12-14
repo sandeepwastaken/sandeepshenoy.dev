@@ -1,21 +1,4 @@
-/* ============================================================
-   headline.js — home page only. Hovering a headline word plays
-   an effect ON THE CHROME LOGO (the words are only the trigger):
-     Art.   → the mark fades to a traced pencil outline, then the
-              real chrome colors itself back in like a drawing
-     Code.  → the mark becomes flickering binary, every digit
-              colored by the live chrome pixels, with a soft bloom
-     Craft. → the mark shatters into little 3D blocks that tumble
-              away into the dark, then blocks fly back in from all
-              over and snap into place like an assembly
-   All three sample the live WebGL render as their pixel source,
-   so the glossy 3D look never goes away. While an effect runs the
-   mark eases to face forward (.face-forward on .chrome — chrome.js
-   steers the tilt to zero), and the overlay and the mark both read
-   the same --tilt variable, so they always carry the exact same
-   transform by construction. First and last frames are exact copies
-   of the live mark — the handoff is invisible.
-   ============================================================ */
+// Art traces the logo. Craft runs in the chrome renderer, Code in the text grid.
 (function () {
   "use strict";
 
@@ -53,13 +36,7 @@
   })();
 
   function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
-  function rand(a, b) { return a + Math.random() * (b - a); }
   function smooth(p) { return p * p * (3 - 2 * p); }
-  function backOut(p) {                  // gentle overshoot, no wobble
-    var c1 = 0.9, c3 = c1 + 1, q = p - 1;
-    return 1 + c3 * q * q * q + c1 * q * q;
-  }
-
   var FX = {};
 
   /* ──────────────── Art. — drawn back in ────────────────
@@ -115,174 +92,6 @@
       return t > 1620;                             // whole again — hand back
     } };
   };
-
-  /* ──────────────── Code. — live binary ────────────────
-     A grid of flickering 1s and 0s, each digit colored by the
-     chrome pixel underneath it right now — tilt, shimmer and all —
-     over a soft bloom of itself. Runs until the cursor leaves. */
-  FX.binary = function (env) {
-    var ctx = env.ctx, sw = env.sw, sh = env.sh, pad = env.pad;
-    var cell = Math.max(9, Math.round(sw / 34));
-    var cols = Math.ceil(sw / cell), rows = Math.ceil(sh / cell), n = cols * rows;
-    var bits = new Uint8Array(n), phase = new Float32Array(n), spark = new Float32Array(n);
-    for (var i = 0; i < n; i++) { bits[i] = Math.random() < 0.5 ? 1 : 0; phase[i] = Math.random() * 6.2832; }
-
-    var tiny = document.createElement("canvas");   // live chrome → one px per cell
-    tiny.width = cols; tiny.height = rows;
-    var tc = tiny.getContext("2d", { willReadFrequently: true });
-
-    var off = document.createElement("canvas");    // the digit layer
-    off.width = sw * DPR; off.height = sh * DPR;
-    var o = off.getContext("2d");
-    o.scale(DPR, DPR);
-    o.font = "500 " + (cell * 1.12) + "px ui-monospace, 'SF Mono', Menlo, monospace";
-    o.textAlign = "center"; o.textBaseline = "middle";
-
-    var lastFlip = -1e9;
-    return { frame: function (t) {
-      if (t - lastFlip > 96) {                     // roughly ten updates per second
-        lastFlip = t;
-        for (var i = 0; i < n; i++) {
-          if (Math.random() < 0.08) { bits[i] ^= 1; spark[i] = 1; }
-        }
-      }
-      tc.clearRect(0, 0, cols, rows);
-      tc.drawImage(env.gl, 0, 0, cols, rows);
-      var px = tc.getImageData(0, 0, cols, rows).data;
-
-      o.clearRect(0, 0, sw, sh);
-      for (var r = 0; r < rows; r++) {
-        var cy = r * cell + cell / 2;
-        for (var c = 0; c < cols; c++) {
-          var i2 = r * cols + c, k = i2 * 4;
-          var a = px[k + 3];
-          if (a < 26) { spark[i2] *= 0.86; continue; }
-          var b = 0.78 + 0.3 * Math.sin(phase[i2] + t * 0.006) + spark[i2] * 0.9;
-          spark[i2] *= 0.86;
-          o.fillStyle = "rgba(" +
-            Math.min(255, (px[k] + 22) * b | 0) + "," +
-            Math.min(255, (px[k + 1] + 23) * b | 0) + "," +
-            Math.min(255, (px[k + 2] + 25) * b | 0) + "," +
-            (a / 255).toFixed(3) + ")";
-          o.fillText(bits[i2] ? "1" : "0", c * cell + cell / 2, cy);
-        }
-      }
-
-      ctx.clearRect(0, 0, env.w, env.h);
-      var entry = smooth(clamp01(t / 290));                // dissolve out of the chrome
-      if (entry < 1) env.drawLive(1 - entry);
-      ctx.filter = "blur(" + (cell * 0.55) + "px)";   // bloom underlay
-      ctx.globalAlpha = entry * 0.8;
-      ctx.drawImage(off, pad, pad, sw, sh);
-      ctx.filter = "none";
-      ctx.globalAlpha = entry;
-      ctx.drawImage(off, pad, pad, sw, sh);
-      ctx.globalAlpha = 1;
-      return false;
-    } };
-  };
-
-  /* ──────────────── Craft. — assembly ────────────────
-     Every cell of the stage becomes a little 3D block. Each one gets
-     a random throw — outward direction, a depth kick toward or away
-     from the camera, a spin and a tumbling flip — and they scatter in
-     a loosely top-down but heavily randomized order. After a beat of
-     empty, blocks fly back in from a *different* scatter (so the
-     rebuild reads as assembly, not a reversed explosion), loosely
-     bottom-up, and every block lands exactly on its grid spot.
-     Blocks are cut from the live render each frame, so the chrome
-     keeps moving inside them; the final frame is the live mark. */
-  FX.blocks = function (env) {
-    var ctx = env.ctx, sw = env.sw, sh = env.sh, pad = env.pad;
-    var cell = Math.max(12, Math.round(sw / 22));
-    var cols = Math.ceil(sw / cell), rows = Math.ceil(sh / cell);
-    var fxs, fys;   // buffer→CSS ratio, re-read each frame (the buffer can resize)
-    var P = 900;    // same perspective depth as the mark's CSS tilt
-
-    var OUT = 420, IN = 490, BEAT = 25;
-
-    function throwFrom(base) {      // one random 3D trajectory
-      var ang = base + rand(-1.2, 1.2);
-      var d = rand(0.16, 0.38) * sw;
-      return {
-        x: Math.cos(ang) * d,
-        y: Math.sin(ang) * d,
-        z: rand(-150, 210),                       // toward / away from camera
-        spin: rand(-2.6, 2.6),                    // screen-plane rotation
-        tum: rand(1.8, 4.6) * (Math.random() < 0.5 ? -1 : 1),   // 3D flip
-        ax: Math.random() < 0.5                   // ...about x or y axis
-      };
-    }
-
-    var cells = [], lastIn = 0;
-    for (var r = 0; r < rows; r++) {
-      for (var c = 0; c < cols; c++) {
-        var base = Math.atan2((r + 0.5) * cell - sh / 2, (c + 0.5) * cell - sw / 2);
-        cells.push({
-          c: c, r: r,
-          out: throwFrom(base), inn: throwFrom(base),
-          vanishAt: r * 10 + rand(0, 125)        // a soft wave across the mark
-        });
-      }
-    }
-    var HOLD_END = (rows - 1) * 10 + 125 + OUT * .6 + BEAT;
-    cells.forEach(function (cl) {
-      cl.rebuildAt = HOLD_END + (rows - 1 - cl.r) * 11 + rand(0, 135);   // bottom-up-ish
-      if (cl.rebuildAt > lastIn) lastIn = cl.rebuildAt;
-    });
-    var wholeAt = lastIn + IN;
-
-    function seated(cl) {           // a block sitting exactly on its grid spot
-      ctx.drawImage(env.gl, cl.c * cell * fxs, cl.r * cell * fys, cell * fxs, cell * fys,
-                    pad + cl.c * cell, pad + cl.r * cell, cell, cell);
-    }
-
-    function piece(cl, v, g) {      // g: 0 = seated, 1 = fully scattered
-      var a = 1 - smooth(clamp01((g - 0.35) / 0.45));   // gone by g ≈ 0.8
-      if (a <= 0.01) return;
-      var tum = Math.cos(v.tum * g);
-      var flat = Math.abs(tum) < 0.06 ? (tum < 0 ? -0.06 : 0.06) : tum;
-      var persp = P / (P - v.z * g);
-      ctx.save();
-      // edge-on blocks go translucent — on the dark page that reads as shading
-      ctx.globalAlpha = a * (0.55 + 0.45 * Math.abs(tum));
-      ctx.translate(pad + cl.c * cell + cell / 2 + v.x * g,
-                    pad + cl.r * cell + cell / 2 + v.y * g);
-      ctx.rotate(v.spin * g);
-      ctx.scale(persp * (v.ax ? flat : 1), persp * (v.ax ? 1 : flat));
-      ctx.drawImage(env.gl, cl.c * cell * fxs, cl.r * cell * fys, cell * fxs, cell * fys,
-                    -cell / 2, -cell / 2, cell, cell);
-      ctx.restore();
-    }
-
-    return { frame: function (t) {
-      fxs = env.gl.width / sw; fys = env.gl.height / sh;
-      ctx.clearRect(0, 0, env.w, env.h);
-      if (t >= wholeAt) {
-        env.drawLive(1);                           // every pixel back, exactly
-        return t > wholeAt + 200;
-      }
-      var flights = [];
-      for (var i = 0; i < cells.length; i++) {
-        var cl = cells[i];
-        if (t < cl.vanishAt) { seated(cl); continue; }
-        if (t < cl.vanishAt + OUT) {
-          var p = (t - cl.vanishAt) / OUT;
-          flights.push({ cl: cl, v: cl.out, g: smooth(p) });          // fling away
-        } else if (t >= cl.rebuildAt) {
-          var q = Math.min(1, (t - cl.rebuildAt) / IN);
-          var g = 1 - smooth(q);
-          if (g < 0.001) { seated(cl); continue; }
-          flights.push({ cl: cl, v: cl.inn, g: g });
-        }
-      }
-      // painter's order: farthest blocks first, nearest on top
-      flights.sort(function (A, B) { return A.v.z * A.g - B.v.z * B.g; });
-      for (var j = 0; j < flights.length; j++) piece(flights[j].cl, flights[j].v, flights[j].g);
-      return false;
-    } };
-  };
-  FX.blocks.pad = 0.5;   // flying blocks need room well past the mark's box
 
   /* ──────────────── controller ────────────────
      The overlay's first frame is an exact copy of the live mark,
@@ -401,7 +210,18 @@
     clearTimeout(timer);
     if (current) current.cancel();
     active = word;
-    current = start(FX[word.dataset.fx]);
+    if (word.dataset.fx === "blocks") {
+      chrome.classList.add("disassemble");
+      const release = () => chrome.classList.remove("disassemble");
+      current = { leave: release, cancel: release };
+    } else if (word.dataset.fx === "binary") {
+      chrome.classList.add("in-field");
+      var end = function () { chrome.classList.remove("in-field"); };
+      current = { leave: end, cancel: end };
+    } else {
+      chrome.dispatchEvent(new Event("resetMark"));
+      current = start(FX.draw);
+    }
     if (tapped) timer = setTimeout(function () { leave(word); }, 2400);
   }
   function leave(word) {
@@ -409,17 +229,37 @@
     current.leave();
     active = null;
   }
+  window.addEventListener("blur", function () { if (active) leave(active); });
   words.forEach(function (word) {
+    word.addEventListener("blur", function () { leave(word); });
     word.addEventListener("pointerenter", function (e) {
       if (e.pointerType === "mouse") play(word);
     });
     word.addEventListener("pointerleave", function (e) {
       if (e.pointerType === "mouse") leave(word);
     });
+    if (word.dataset.fx === "blocks") {
+      word.addEventListener("pointerdown", function (e) {
+        if (active !== word) play(word);
+        word.setPointerCapture(e.pointerId);
+      });
+      for (const event of ["pointerup","pointercancel","lostpointercapture"])
+        word.addEventListener(event, () => leave(word));
+      word.addEventListener("keydown", function (e) {
+        if (e.key === " " || e.key === "Enter") {
+          e.preventDefault();
+          if (!e.repeat) play(word);
+        }
+      });
+      word.addEventListener("keyup", function (e) {
+        if (e.key === " " || e.key === "Enter") leave(word);
+      });
+      word.addEventListener("contextmenu",e=>e.preventDefault());
+      return;
+    }
     word.addEventListener("focus", function () {
       if (word.matches(":focus-visible")) play(word);
     });
-    word.addEventListener("blur", function () { leave(word); });
     word.addEventListener("click", function (e) {
       if (e.detail === 0 || active !== word) play(word, true);
     });

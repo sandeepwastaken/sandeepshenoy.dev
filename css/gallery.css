@@ -210,3 +210,22 @@ html:has(#artView[open]){overflow:hidden}
   .gallery-intro{bottom:22vh}
   #viewArt{font-size:.87rem}
 }
+
+#artModel {display:none}
+#artPane.inspect:not(.zoomed){overflow:hidden;padding:0;position:relative}
+#artPane.inspect:not(.zoomed) #artPhoto{position:absolute;width:1px;height:1px;opacity:0}
+#artPane.inspect:not(.zoomed) #artModel{
+  display:block;width:100%;height:100%;touch-action:none;
+  filter:drop-shadow(0 22px 26px #1007028f);
+}
+#artView::backdrop{
+  background:radial-gradient(ellipse at 44% 34%,#4d342565,#100907ec);
+  backdrop-filter:blur(24px) saturate(.62);
+}
+@media(prefers-reduced-motion:no-preference) {
+  #artView[open]::backdrop{animation:shade-in .48s both}
+  #artView[open] :is(header,footer){animation:label-in .48s .13s both}
+  #artView.returning::backdrop,#artView.returning :is(header,footer){animation:shade-in .35s reverse both}
+  @keyframes shade-in{from{opacity:0}to{opacity:1}}
+  @keyframes label-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+}

@@ -1,0 +1,58 @@
+/* Keep the brand stationary while the next page opens from the link. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+  .nav__brand,
+  .g-brand {
+    view-transition-name: site-mark;
+  }
+  ::view-transition-group(site-mark) {
+    z-index: 2;
+    animation-duration: 0.58s;
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    mix-blend-mode: normal;
+    transform-origin: var(--entry, 50% 50%);
+    animation-duration: 0.76s;
+    animation-timing-function: cubic-bezier(0.32, 0.03, 0.16, 1);
+    animation-fill-mode: both;
+  }
+  ::view-transition-old(root) {
+    animation-name: recede;
+  }
+  ::view-transition-new(root) {
+    animation-name: aperture;
+  }
+  @keyframes recede {
+    to {
+      transform: scale(1.11);
+      filter: brightness(0.54) blur(6px);
+    }
+  }
+  @keyframes aperture {
+    from {
+      clip-path: circle(0 at var(--entry, 50% 50%));
+      transform: scale(0.94);
+      filter: blur(6px);
+    }
+    75% {
+      filter: blur(0);
+    }
+    to {
+      clip-path: circle(145vmax at var(--entry, 50% 50%));
+      transform: scale(1);
+    }
+  }
+  /* A short dissolve for engines without cross-document transitions. */
+  .pt main,
+  .pt .footer {
+    opacity: 0;
+    transition: opacity 0.32s ease;
+  }
+  .pt.pt-in main,
+  .pt.pt-in .footer {
+    opacity: 1;
+  }
+}

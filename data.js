@@ -107,7 +107,7 @@ window.SITE = {
   ],
 
   gallery: [
-    { title: "Mr. Parrot",  src: "/art/parrot.png",  year: "2026", medium: "Colored Pencils" },
+    { title: "Mr. Parrot",  src: "/art/parrot.png", preview: "/art/parrot-preview.webp",  year: "2026", medium: "Colored Pencils" },
     { title: "Hopeful",  src: "/art/hopeful.webp",  year: "2023", medium: "Adobe Illustrator" },
     { title: "Colorful Mandala",  src: "/art/mandala.webp",  year: "2024", medium: "Colored Pencils, Pen" },
     { title: "Emerald Beetle",  src: "/art/beetle.webp",  year: "2025", medium: "Cardboard, Markers, Pen, Paper" },

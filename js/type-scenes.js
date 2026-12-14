@@ -1,4 +1,4 @@
-// The same cells sample all three scenes. The land bitset is an 8x8
+// The same cells sample every scene. The land bitset is an 8x8
 // majority vote over the Earth project's 4096x2048 water-mask alpha.
 export function scenes() {
   let land;
@@ -14,12 +14,44 @@ export function scenes() {
     line,
     w,
     h,
+    fields,
+    chemistry,
     globe,
     fishField,
     points,
     rank,
     elapsed = 0;
   const clamp = (x) => Math.min(1, Math.max(0, x));
+  let wake,
+    drops,
+    longitude = 0,
+    spin = 0;
+  const cursor = { x: 0, y: 0, strength: 0 };
+  // A short-lived brush records swept positions between renders, so
+  // quick swipes still affect cells between pointer events.
+  function interact(dt, trail) {
+    const decay = Math.exp(-3.5 * dt);
+    cursor.strength *= decay;
+    for (let k = 0; k < wake.length; k++) wake[k] *= decay;
+    if (!trail.length) return;
+    const radius = Math.max(5, Math.min(cols, rows) * 0.135);
+    for (const { x, y } of trail) {
+      for (let j = Math.max(1, Math.floor(y - radius)); j < Math.min(rows - 1, y + radius); j++)
+        for (let i = Math.max(1, Math.floor(x - radius)); i < Math.min(cols - 1, x + radius); i++) {
+          const k = j * cols + i;
+          const influence = clamp(1 - ((i - x) ** 2 + (((j - y) * line) / cell) ** 2) / (radius * radius));
+          wake[k] = Math.max(wake[k], influence * influence);
+        }
+    }
+    const hit = trail[trail.length - 1];
+    cursor.x = (hit.x * cell) / w;
+    cursor.y = (hit.y * line) / h;
+    cursor.strength = 1;
+    if (current === 1 || next === 1) {
+      const impulse = trail.reduce((sum, p) => sum + p.dx, 0);
+      spin = Math.max(-185, Math.min(185, spin - (380 * impulse) / cols));
+    }
+  }
   function resize(width, height, c, r, cw, ch) {
     cols = c;
     rows = r;
@@ -27,8 +59,11 @@ export function scenes() {
     line = ch;
     w = width;
     h = height;
-    globe = new Float32Array(c * r);
-    fishField = new Float32Array(c * r);
+    fields = [null, ...Array.from({ length: 5 }, () => new Float32Array(c * r))];
+    [, globe, fishField] = fields;
+    chemistry = null;
+    wake = new Float32Array(c * r);
+    drops = new Float32Array(c).fill(-100);
     rank = new Float32Array(c * r);
     points = [];
     // Orthographic sphere. Cache its inverse projection and lighting, then
@@ -42,7 +77,10 @@ export function scenes() {
         const x = ((i - 0.5) * cw - w * 0.5) / radius;
         const y = (centerY - (j - 0.5) * ch) / radius;
         const z2 = 1 - x * x - y * y;
-        if (z2 < 0) continue;
+        if (z2 < 0) {
+          globe[k] = 0.71 * Math.exp(z2 * 8.2);
+          continue;
+        }
         const z = Math.sqrt(z2),
           tilt = 0.34;
         const north = y * Math.cos(tilt) + z * Math.sin(tilt);
@@ -55,18 +93,27 @@ export function scenes() {
           row: row * 64,
           lon: 512 * (0.5 + lon / (2 * Math.PI)),
           light,
-          limb: Math.exp(-z2 * 23),
+          limb: Math.exp(-z2 * 10),
           grid: Math.abs(Math.sin(12 * lat)) < 0.086,
         });
       }
   }
-  function earth(t) {
-    const angle = t * 13.8 - 134;
+  function earth(t, dt) {
+    longitude += spin * dt;
+    spin *= Math.exp(-2.7 * dt);
+    const angle = t * 13.8 - 134 + longitude;
     for (const { k, row, lon, light, limb, grid } of points) {
       const x = Math.floor(lon + angle) & 511;
-      const solid = (land[row + (x >> 3)] >> (x & 7)) & 1;
+      // Blend neighbouring land samples at coastlines as the globe rolls.
+      const x2 = (x + 1) & 511,
+        f = lon + angle - Math.floor(lon + angle);
+      const solid =
+        (1 - f) * ((land[row + (x >> 3)] >> (x & 7)) & 1) + f * ((land[row + (x2 >> 3)] >> (x2 & 7)) & 1);
       const line = grid || x % 32 === 0;
-      globe[k] = 0.08 + 0.11 * light + 0.44 * limb + (solid ? 0.265 + 0.406 * light : line ? 0.09 : 0);
+      const ocean = 0.19 + 0.25 * light + (line ? 0.065 : 0);
+      const continent = 0.46 + 0.35 * light + 0.064 * Math.sin(x * 0.13 + row * 0.00087);
+      const shade = ocean + (continent - ocean) * solid;
+      globe[k] = shade * (1 - limb) + limb * (0.71 + 0.12 * light) + wake[k] * 0.37;
     }
   }
 
@@ -82,7 +129,31 @@ export function scenes() {
     beat: i * 4.71,
   }));
   function swim(t, dt) {
-    fishField.fill(0);
+    // Refract drifting bands of sunlight from a point above the water.
+    for (let j = 1; j < rows - 1; j++) {
+      const y = j / rows;
+      for (let i = 1; i < cols - 1; i++) {
+        const k = j * cols + i;
+        const ray = (i / cols - 0.28) / (y + 0.49);
+        const wave = wake[k] * 1.8 + ray * 17 + Math.sin(7 * ray + t * 0.57) * 0.83 + Math.sin(t * 0.54);
+        const beam = (0.5 + 0.5 * Math.sin(wave)) ** 4 * (0.56 + 0.44 * Math.cos(wave * 2.24 + t));
+        const glint = (0.5 + 0.5 * Math.cos(wave * 3.41 + t * 0.58)) ** 9;
+        fishField[k] = 0.28 * wake[k] + 0.075 + Math.max(0, 0.9 - y) * (0.095 + 0.68 * beam + 0.17 * glint);
+      }
+    }
+    for (let b = 0; b < 31; b++) {
+      const rise = (t * (0.049 + 0.009 * (b % 6)) + b * 0.618) % 1;
+      const bx = cols * (0.09 + ((b * 37) % 81) * 0.01 + 0.012 * Math.sin(t * 1.6 + b));
+      const by = rows * (0.85 - rise);
+      const r = 0.55 + (b % 5) * 0.37;
+      for (let j = Math.max(1, Math.floor(by - 3)); j < Math.min(rows - 1, by + 3); j++)
+        for (let i = Math.max(1, Math.floor(bx - 3)); i < Math.min(cols - 1, bx + 3); i++) {
+          const d = Math.hypot(i - bx, ((j - by) * line) / cell);
+          const light = 0.68 - (0.12 * (j - by)) / r;
+          const k = j * cols + i;
+          fishField[k] = Math.max(fishField[k], light * Math.exp(-2.3 * (d - r) ** 2));
+        }
+    }
     // Keep enough glyphs across each silhouette for fins and tails on phones.
     const s = Math.min(Math.max(w, 88 * cell), w * 1.65, h * 1.6);
     for (const a of shoal) {
@@ -101,17 +172,24 @@ export function scenes() {
         align += b.vy;
         if (d2 < 0.032) repel += dy / (d2 + 0.003);
       }
-      const home =
-        0.37 + 0.125 * Math.sin(a.x * 4 + t * 0.62 + a.direction * 1.6) + 0.042 * Math.cos(a.beat);
+      const home = 0.37 + 0.125 * Math.sin(a.x * 4 + t * 0.62 + a.direction * 1.6) + 0.042 * Math.cos(a.beat);
+      const away = a.y - cursor.y;
+      const alarm = cursor.strength * clamp(1 - ((((a.x - cursor.x) * w) / h) ** 2 + away ** 2) / 0.086);
       const steering =
+        alarm * (away > 0 ? 0.91 : -0.91) +
         0.12 * (home - a.y) +
         0.023 * repel +
         0.047 * Math.cos(a.beat * 0.87 + t * 0.84) +
         (near ? (0.27 * align + 0.14 * center) / near : 0);
-      a.vy = Math.max(-0.062, Math.min(0.062, a.vy + dt * (steering - 1.5 * a.vy)));
-      a.speed = 0.045 + 0.035 * a.depth + 0.014 * Math.cos(t * 0.5 + a.beat);
+      const maxSpeed = 0.062 + 0.16 * alarm;
+      a.vy = Math.max(-maxSpeed, Math.min(maxSpeed, a.vy + dt * (steering - 1.5 * a.vy)));
+      a.speed = 0.15 * alarm + 0.045 + 0.035 * a.depth + 0.014 * Math.cos(t * 0.5 + a.beat);
       a.x += dt * a.direction * a.speed;
       a.y += dt * a.vy;
+      if (a.y < 0.09 || a.y > 0.68) {
+        a.y = Math.max(0.09, Math.min(0.68, a.y));
+        a.vy *= -0.6;
+      }
       if (a.x > 1.19) a.x = -0.19;
       if (a.x < -0.19) a.x = 1.19;
       const L = (0.094 + 0.092 * a.depth) * s;
@@ -137,47 +215,170 @@ export function scenes() {
           const tail = x < -0.25 && Math.abs(y) < (-x - 0.24) * 0.72 && x > -0.416 - Math.abs(y) * 0.82;
           const fin = Math.abs(x + 0.043) < 0.14 && Math.abs(y) < 0.265 - 0.91 * Math.abs(x + 0.061);
           if (!(flank || tail || fin)) continue;
-          let value = flank ? 0.7 + 0.23 * Math.cos(13 * y) + 0.08 * Math.cos(x * 37) : 0.62;
-          if ((x - 0.327) ** 2 + (y + 0.039) ** 2 < 0.00098) value = 0.02;
           const k = j * cols + i;
-          fishField[k] = Math.max(fishField[k], value * a.depth);
+          const scales = 0.06 * Math.cos(39 * x + 12 * y + beat * 0.3);
+          let value = flank
+            ? 0.72 + 0.19 * Math.cos(14 * y) - 0.47 * y + scales + 0.18 * fishField[k]
+            : 0.59 + 0.08 * Math.cos(y * 40);
+          value *= 0.53 + 0.47 * a.depth;
+          if ((x - 0.327) ** 2 + (y + 0.039) ** 2 < 0.00098) value = 0.02;
+          fishField[k] = value;
         }
     }
+  }
+  // Flatten a rotating spiral disk in perspective. The smaller stars
+  // travel slightly faster on the inside of the spiral arms.
+  function galaxy(t) {
+    const stars = fields[3];
+    const radius = Math.min(w * 0.515, h * 0.83);
+    for (let j = 1; j < rows - 1; j++)
+      for (let i = 1; i < cols - 1; i++) {
+        const k = j * cols + i;
+        const x = ((i - 0.5) * cell - w * 0.5) / radius;
+        const y = ((j - 0.5) * line - h * 0.36) / radius;
+        const u = x * 0.973 - y * 0.23,
+          v = (y * 0.973 + x * 0.23) * 1.53;
+        const r = Math.hypot(u, v);
+        const a = Math.atan2(v, u) + t * 0.32 + wake[k] * 1.18;
+        const arm = 3 * a - 11.9 * Math.log(0.2 + r) + 0.36 * Math.sin(5 * a + 12 * r);
+        const dust = 0.53 + 0.22 * Math.sin(17 * a - 32 * r) + 0.19 * Math.sin(31 * a + 55 * r);
+        const light = (0.5 + 0.5 * Math.cos(arm)) ** 3;
+        const pin = (0.5 + 0.5 * Math.cos(71 * a + 340 * r + t / (r + 0.21))) ** 12;
+        const fall = clamp((1.08 - r) * 3.15);
+        stars[k] =
+          wake[k] * 0.38 +
+          fall *
+            (0.15 + 0.46 * Math.exp(-r * 3.5) + light * (0.39 + 0.47 * dust) + pin * (0.16 + 0.17 * light)) +
+          (rank[k] > 0.993 ? 0.38 + 0.2 * Math.sin(t * 2 + k) : 0);
+      }
+  }
+  function rain(t, dt) {
+    const streams = fields[4];
+    for (let i = 1; i < cols - 1; i++) {
+      const seed = rank[cols + i];
+      const n = rows * (0.48 + 0.64 * seed);
+      // Release an extra bright trail from every column the pointer crosses.
+      if (drops[i] > 0) drops[i] += dt * (12 + 22 * seed);
+      const head = t * (7 + 16 * seed) + n * rank[2 * cols + i];
+      for (let j = 1; j < rows - 1; j++) {
+        const k = j * cols + i;
+        const d = (((head - j) % n) + n) % n;
+        const tail = clamp(1 - d / (n * 0.52));
+        if (wake[k] > 0.8) drops[i] = j;
+        const behind = drops[i] - j;
+        const extra = behind >= 0 && drops[i] > 0 ? 0.98 * clamp(1 - behind / 16) : 0;
+        streams[k] = Math.max(
+          extra,
+          wake[k] * 0.87,
+          d < 1 ? 0.98 : tail * (0.53 + 0.27 * rank[k]) * (0.65 + 0.35 * seed),
+        );
+      }
+    }
+  }
+
+  // Gray-Scott reaction diffusion, evaluated at the resolution of the
+  // text grid. No framebuffer readback or per-pixel GPU work is needed.
+  function diffuse() {
+    const warm = !chemistry;
+    if (warm) {
+      chemistry = Array.from({ length: 4 }, () => new Float32Array(cols * rows));
+      chemistry[0].fill(1);
+      chemistry[2].fill(1);
+      for (let j = 3; j < rows - 3; j++)
+        for (let i = 3; i < cols - 3; i++) {
+          const k = j * cols + i;
+          if (rank[k] > 0.996)
+            for (let a = -2; a <= 2; a++)
+              for (let b = -2; b <= 2; b++) {
+                chemistry[1][k + a * cols + b] = 0.48 + 0.16 * rank[k];
+                chemistry[0][k + a * cols + b] = 0.5;
+              }
+        }
+    }
+    let [a, b, c, d] = chemistry;
+    // Paint fresh reagent into the actual simulation, with a depleted
+    // ring around it so a stroke can split even a mature pattern.
+    for (let k = 0; k < wake.length; k++)
+      if (wake[k] > 0.37) {
+        const core = wake[k] > 0.66;
+        a[k] = core ? 0.43 : 1;
+        b[k] = core ? 0.57 : 0;
+      }
+    for (let iter = 0; iter < (warm ? 65 : 5); iter++) {
+      for (let j = 1; j < rows - 1; j++)
+        for (let i = 1; i < cols - 1; i++) {
+          const k = j * cols + i;
+          const reaction = a[k] * b[k] * b[k];
+          const lapA = a[k - 1] + a[k + 1] + a[k - cols] + a[k + cols] - 4 * a[k];
+          const lapB = b[k - 1] + b[k + 1] + b[k - cols] + b[k + cols] - 4 * b[k];
+          c[k] = a[k] + 0.21 * lapA - reaction + 0.036 * (1 - a[k]);
+          d[k] = b[k] + 0.105 * lapB + reaction - 0.096 * b[k];
+        }
+      [a, c] = [c, a];
+      [b, d] = [d, b];
+    }
+    chemistry = [a, b, c, d];
+    for (let k = 0; k < a.length; k++) {
+      const stripe = clamp((b[k] - 0.12) * 4.2);
+      fields[5][k] = 0.09 + 0.76 * stripe * stripe * (3 - 2 * stripe);
+    }
+  }
+  const render = [null, earth, swim, galaxy, rain, diffuse];
+  let remaining = [],
+    lastScene = 0,
+    touched = false;
+  function choose() {
+    // Shuffle each full set of non-gas scenes. Gas gets an idle turn
+    // between sets, never as the immediate response to interacting.
+    if (!remaining.length) {
+      remaining = land ? [1, 2, 3, 4, 5] : [2, 3, 4, 5];
+      if (current && !touched) return 0;
+    }
+    const choices = remaining.filter((id) => id !== lastScene);
+    const pick = choices[Math.floor(Math.random() * choices.length)];
+    remaining.splice(remaining.indexOf(pick), 1);
+    lastScene = pick;
+    return pick;
   }
   let current = 0,
     next = 0,
     fade = 1,
     held = 0;
-  function update(dt, active) {
+  function update(dt, active, coding, trail) {
     if (!cols) return;
     elapsed += dt;
-    // Interrupt an idle dissolve immediately on input. Only resume the
-    // rotation after the wake has been left alone for a full interval.
-    if (active) {
+    interact(dt, trail);
+    if (active || coding) {
       held = 0;
-      if (next !== 0) {
-        if (fade > 0.5) current = next;
-        next = 0;
-        fade = 0;
+      touched = true;
+      // If input lands during a dissolve into gas, ease back to the
+      // scene being manipulated rather than finishing the switch.
+      if (current && next === 0 && fade < 1) {
+        fade = Math.max(0, fade - dt / 0.32);
+        if (!fade) {
+          next = current;
+          fade = 1;
+        }
       }
     } else if (fade >= 1) {
       held += dt;
       if (held >= 5.4) {
-        next = (current + 1) % 3;
-        if (next === 1 && !land) next = 2;
+        next = choose();
+        touched = false;
         held = 0;
         fade = 0;
       }
     }
-    fade = Math.min(1, fade + dt / (active ? 0.27 : 1.45));
+    if (!(current && !next && (active || coding))) fade = Math.min(1, fade + dt / 1.45);
     if (fade === 1) current = next;
-    if (current === 1 || next === 1) earth(elapsed);
-    if (current === 2 || next === 2) swim(elapsed, dt);
+    render[current]?.(elapsed, dt);
+    if (current !== next) render[next]?.(elapsed, dt);
+    return !current || !next;
   }
   function value(k, gas) {
-    const first = current === 0 ? gas : current === 1 ? globe[k] : fishField[k];
+    const first = current ? fields[current][k] : gas;
     if (current === next) return first;
-    const second = next === 0 ? gas : next === 1 ? globe[k] : fishField[k];
+    const second = next ? fields[next][k] : gas;
     const f = clamp((fade - rank[k] * 0.74) / 0.26);
     return first + (second - first) * f * f * (3 - 2 * f);
   }

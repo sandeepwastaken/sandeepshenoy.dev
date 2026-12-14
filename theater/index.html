@@ -13,10 +13,20 @@
   <link rel="icon" href="/logo.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/css/style.css" />
   <link rel="stylesheet" href="/css/theater.css" />
-  <script>document.documentElement.classList.add("pt");</script>
+  <link rel="stylesheet" href="/css/transitions.css" />
+  <script src="/js/passage.js"></script>
   <script type="speculationrules">
     { "prerender": [{ "urls": ["/"], "eagerness": "moderate" }] }
   </script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/js/vendor/three/three.module.min.js",
+        "three/addons/": "/js/vendor/three/"
+      }
+    }
+  </script>
+  <script type="module" blocking="render" src="/js/theater.js"></script>
 </head>
 <body class="theater-page">
   <header class="page-top theater-top" id="top">
@@ -104,14 +114,5 @@
     })();
   </script>
   <script async src="https://www.youtube.com/iframe_api"></script>
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "/js/vendor/three/three.module.min.js",
-        "three/addons/": "/js/vendor/three/"
-      }
-    }
-  </script>
-  <script type="module" src="/js/theater.js"></script>
 </body>
 </html>

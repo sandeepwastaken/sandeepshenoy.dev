@@ -12,7 +12,43 @@
   });
   const hero = canvas.parentElement;
   const ctx = canvas.getContext("2d");
-  const symbols = ".,:;·/(){}ioar+tfx0%8#@";
+  const symbols = ".,:;·/(){}ioar+tfx0%8#@1";
+  const chrome = document.querySelector("#chrome");
+  const silhouette = new Image();
+  silhouette.src = "/logo.svg";
+  const stencil = document.createElement("canvas");
+  const ink = stencil.getContext("2d", { willReadFrequently: true });
+  let code = 0,
+    logoMask,
+    clearSpace;
+  function projectLogo() {
+    if (!w) return;
+    const box = chrome.getBoundingClientRect();
+    const cx = w / 2,
+      cy = box.top + box.height / 2 - hero.getBoundingClientRect().top;
+    const size = chrome.clientWidth;
+    stencil.width = cols;
+    stencil.height = rows;
+    if (silhouette.naturalWidth) {
+      ink.drawImage(
+        silhouette,
+        1 + (cx - size * 0.42) / cell,
+        1 + (cy - size * 0.42) / line,
+        (size * 0.84) / cell,
+        (size * 0.84) / line,
+      );
+    }
+    logoMask = ink.getImageData(0, 0, cols, rows).data;
+    clearSpace = field();
+    for (let j = 1; j < rows - 1; j++)
+      for (let i = 1; i < cols - 1; i++) {
+        const x = ((i - 0.5) * cell - cx) / size,
+          y = ((j - 0.5) * line - cy) / size;
+        const f = clamp((Math.hypot(x * 1.12, y) - 0.36) / 0.37, 0, 1);
+        clearSpace[j * cols + i] = f * f * (3 - 2 * f);
+      }
+  }
+  silhouette.onload = projectLogo;
   const levels = 24,
     step = 1000 / 30;
   const atlas = document.createElement("canvas");
@@ -24,9 +60,11 @@
   const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
   const field = () => new Float32Array(cols * rows);
   function glyphs(dpr) {
-    atlasSize = Math.ceil(line * 2.4 * dpr);
+    const size = Math.ceil(line * 2.4 * dpr);
+    if (atlasSize === size) return;
+    atlasSize = size;
     atlas.width = atlasSize * symbols.length;
-    atlas.height = atlasSize * levels;
+    atlas.height = atlasSize * levels * 4;
     const g = atlas.getContext("2d");
     g.textAlign = "center";
     g.textBaseline = "middle";
@@ -35,12 +73,32 @@
       const a = j / (levels - 1),
         light = a * a;
       const silver = Math.round(98 + 148 * light);
-      g.fillStyle = `rgb(${silver},${silver},${silver + 1})`;
-      g.globalAlpha = 0.024 + 0.39 * a;
-      g.shadowColor = "rgb(230 230 231 / 63%)";
-      g.shadowBlur = dpr * (1 + 4 * a);
-      for (let i = 0; i < symbols.length; i++)
-        g.fillText(symbols[i], (i + 0.5) * atlasSize, (j + 0.5) * atlasSize);
+      // Bake the lens split in four radial directions so each cell still
+      // needs one blit. Red bends inward, blue outward, like the chrome.
+      const offset = dpr * (0.45 + 0.6 * a);
+      const opacity = 0.024 + 0.39 * a;
+      for (let q = 0; q < 4; q++) {
+        const dx = q % 2 ? offset : -offset,
+          dy = q < 2 ? -offset * 0.47 : offset * 0.47;
+        for (let i = 0; i < symbols.length; i++) {
+          const x = (i + 0.5) * atlasSize,
+            y = (q * levels + j + 0.5) * atlasSize;
+          g.globalCompositeOperation = "source-over";
+          g.fillStyle = "rgb(" + silver + " " + silver + " " + silver + ")";
+          g.globalAlpha = opacity * 0.82;
+          g.shadowColor = "rgb(230 230 231 / 63%)";
+          g.shadowBlur = dpr * (1 + 4 * a);
+          g.fillText(symbols[i], x, y);
+          g.shadowBlur = 0;
+          g.shadowColor = "transparent";
+          g.globalCompositeOperation = "lighter";
+          g.globalAlpha = opacity * 0.29;
+          g.fillStyle = "rgb(255 135 40)";
+          g.fillText(symbols[i], x - dx, y - dy);
+          g.fillStyle = "rgb(40 160 255)";
+          g.fillText(symbols[i], x + dx, y + dy);
+        }
+      }
     }
   }
   function sample(f, x, y) {
@@ -117,6 +175,19 @@
         v[k] = sample(oldV, x, y) * 0.987 - 0.004 * oldD[k];
         dye[k] = sample(oldD, x, y) * 0.984;
       }
+    // Code is a source in the fluid. The projection continually sheds
+    // dye from its rim, leaving curls that persist after the handoff.
+    if (code > 0.01) {
+      for (let j = 1; j < rows - 1; j++)
+        for (let i = 1; i < cols - 1; i++) {
+          const k = i + j * cols;
+          const amount = (code * logoMask[k * 4 + 3]) / 255;
+          if (!amount) continue;
+          dye[k] += amount * (1.08 - dye[k]) * 0.27;
+          u[k] += amount * 0.066 * Math.sin(j * 0.29 + time * 1.8);
+          v[k] -= amount * 0.023;
+        }
+    }
     // Recover small rolling eddies lost to bilinear advection.
     for (let j = 1; j < rows - 1; j++)
       for (let k = j * cols + 1; k < (j + 1) * cols - 1; k++)
@@ -163,6 +234,7 @@
     rows = 2 + Math.ceil(h / line);
     [u, v, dye, oldU, oldV, oldD, p, q, div, curl] = Array.from({ length: 10 }, field);
     glyphs(dpr);
+    projectLogo();
     scenes?.resize(w, h, cols, rows, cell, line);
     // Start with developed eddies without blocking first paint on a warmup.
     for (let i = 0; i < cols; i++)
@@ -173,9 +245,11 @@
       }
     for (let i = 0; i < 28; i++) advance();
   }
-  let lastMove = 0;
+  let lastMove = 0,
+    pressed = false;
   function stir(e) {
     if (!w || e.target.closest("a,button")) return;
+    if (e.type === "pointerdown") pressed = true;
     const rect = hero.getBoundingClientRect();
     const x = (e.clientX - rect.left) / cell,
       y = (e.clientY - rect.top) / line;
@@ -183,7 +257,7 @@
       continuous = now - lastMove < 135;
     const dx = continuous ? x - pointer.x : 0,
       dy = continuous ? y - pointer.y : 0;
-    if (continuous && Math.hypot(dx, dy) < 0.12) return;
+    if (e.type === "pointermove" && continuous && Math.hypot(dx, dy) < 0.12) return;
     lastMove = now;
     activeUntil = now + 1400;
     pointer.x = x;
@@ -197,33 +271,52 @@
   }
   hero.addEventListener("pointermove", stir);
   hero.addEventListener("pointerdown", stir);
+  for (const type of ["pointerup", "pointercancel", "blur"]) addEventListener(type, () => (pressed = false));
   function frame(now) {
     requestAnimationFrame(frame);
     if (!visible || !w || now - last < step - 1) return;
     const dt = Math.min(0.085, (now - last) / 1000);
     last = now;
-    const active = now < activeUntil;
-    scenes?.update(dt, active);
-    advance();
+    const active = pressed || now < activeUntil;
+    const coding = chrome.classList.contains("in-field");
+    if (coding && code === 0) projectLogo();
+    code = clamp(code + dt * (coding ? 2.4 : -2.9), 0, 1);
+    chrome.style.opacity = code ? 1 - code * code * (3 - 2 * code) : "";
+    const gasVisible = scenes?.update(dt, active, coding, trail) ?? true;
+    if (gasVisible || code > 0) advance();
+    else {
+      trail.length = 0;
+      pointer.dx = pointer.dy = 0;
+    }
     ctx.clearRect(0, 0, w, h);
-    const sz = atlasSize / Math.min(devicePixelRatio, 2);
+    const ratio = Math.min(devicePixelRatio, 2);
+    const sz = atlasSize / ratio;
     for (let j = 1; j < rows - 1; j++)
       for (let i = 1; i < cols - 1; i++) {
         const k = j * cols + i;
         const edge = Math.min(1, Math.min(i - 1, cols - 2 - i) / (cols * 0.11));
         const gas = Math.min(1, 0.86 * dye[k] + 0.12 * Math.abs(curl[k]));
-        const d = Math.min(1, edge * (scenes ? scenes.value(k, gas) : gas));
+        const fieldValue = scenes ? scenes.value(k, gas) : gas;
+        const mask = logoMask[k * 4 + 3] / 255;
+        const local = code * (1 - clearSpace[k]);
+        const density = fieldValue * (clearSpace[k] + local * (0.48 + mask * 0.36));
+        const imprint = mask * (0.77 + 0.11 * Math.sin(time * 3 + j * 0.33) + fieldValue * 0.24);
+        const d = Math.min(1, edge * Math.max(density, local * (imprint + gas * 0.12), local * gas * 0.56));
         const level = Math.floor(d * (levels - 1));
         if (!level) continue;
-        const col = (Math.floor(d * 13) + ((k * 137 + i * j) % 9)) % symbols.length;
+        const quadrant = (i > cols * 0.5 ? 1 : 0) + (j > rows * 0.35 ? 2 : 0);
+        const col =
+          local * mask > 0.4 && k % 3
+            ? symbols.indexOf((k + Math.floor(time * 4 + j * 0.6)) % 2 ? "0" : "1")
+            : (Math.floor(d * 13) + ((k * 137 + i * j) % 9)) % symbols.length;
         ctx.drawImage(
           atlas,
           col * atlasSize,
-          level * atlasSize,
+          (quadrant * levels + level) * atlasSize,
           atlasSize,
           atlasSize,
-          (i - 0.5) * cell - sz / 2,
-          (j - 0.5) * line - sz / 2,
+          Math.round(((i - 0.5) * cell - sz / 2) * ratio) / ratio,
+          Math.round(((j - 0.5) * line - sz / 2) * ratio) / ratio,
           sz,
           sz,
         );

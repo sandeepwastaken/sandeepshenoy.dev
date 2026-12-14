@@ -63,62 +63,6 @@ body::after {
 }
 a { color: inherit; text-decoration: none; }
 
-/* ───────────── PAGE TRANSITIONS ─────────────
-   html.pt is stamped by an inline <head> script before first paint, so the
-   page content starts invisible only when JS is running. site.js adds
-   .pt-in once ready and .pt-out(-left/right) before leaving. Only <main>
-   and the footer animate — the fixed chrome (nav, logo, grain) stays put,
-   and transforms never touch <body>: a transformed body becomes the
-   containing block for position:fixed and breaks the gallery stage. */
-html.pt main, html.pt .footer {
-  opacity: 0;
-  transition: opacity .45s ease, transform .45s cubic-bezier(.22,.61,.36,1);
-}
-html.pt.pt-in main, html.pt.pt-in .footer { opacity: 1; }
-html.pt.pt-out main, html.pt.pt-out .footer { opacity: 0; transition-duration: .2s, .2s; }
-
-/* Directional swipe for the gallery: the content stage slides left as you
-   push in, and back out to the right as you leave. The destination page's
-   matching entrance comes from a one-shot sessionStorage flag set by
-   site.js just before navigating. On the gallery page <main> is the fixed
-   3D shell itself, so the artwork hall swipes while the logo stays pinned. */
-html.pt.pt-out-left main, html.pt.pt-out-left .footer {
-  opacity: 0; transform: translateX(-14vw);
-  transition-duration: .24s, .24s;
-  transition-timing-function: ease, cubic-bezier(.5,0,.85,.55);
-}
-html.pt.pt-out-right main, html.pt.pt-out-right .footer {
-  opacity: 0; transform: translateX(14vw);
-  transition-duration: .24s, .24s;
-  transition-timing-function: ease, cubic-bezier(.5,0,.85,.55);
-}
-html.pt.pt-in.pt-from-right main, html.pt.pt-in.pt-from-right .footer {
-  animation: ptFromRight .55s cubic-bezier(.22,.61,.36,1) both;
-}
-html.pt.pt-in.pt-from-left main, html.pt.pt-in.pt-from-left .footer {
-  animation: ptFromLeft .55s cubic-bezier(.22,.61,.36,1) both;
-}
-@keyframes ptFromRight { from { opacity: 0; transform: translateX(14vw); } to { opacity: 1; transform: none; } }
-@keyframes ptFromLeft  { from { opacity: 0; transform: translateX(-14vw); } to { opacity: 1; transform: none; } }
-
-/* The gallery's <main> is a full-viewport stage with its own backdrop —
-   sliding it drags a hard-edged wall of background across the screen, so
-   on that page the stage only ever fades. The neighbouring page keeps its
-   directional slide, which is what sells the swipe. */
-html.pt body.gallery-page main { transform: none !important; }
-html.pt.pt-in.pt-from-right body.gallery-page main,
-html.pt.pt-in.pt-from-left body.gallery-page main {
-  animation: ptFade .5s ease both;
-}
-@keyframes ptFade { from { opacity: 0; } to { opacity: 1; } }
-
-@media (prefers-reduced-motion: reduce) {
-  html.pt main, html.pt .footer {
-    opacity: 1 !important; transform: none !important;
-    transition: none !important; animation: none !important;
-  }
-}
-
 .eyebrow {
   font-size: .72rem; letter-spacing: .22em; text-transform: uppercase;
   color: var(--text-faint);
