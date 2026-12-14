@@ -11,6 +11,10 @@
     if (w) scenes.resize(w, h, cols, rows, cell, line);
   });
   const hero = canvas.parentElement;
+  // Keep the canvas out of layout even if style.css is stale or missing:
+  // an in-flow canvas grows the hero, ResizeObserver resizes the canvas to
+  // match, and the hero doubles every pass until the page locks up.
+  Object.assign(canvas.style, { position: "absolute", inset: "0", width: "100%", height: "100%" });
   const ctx = canvas.getContext("2d");
   const symbols = ".,:;·/(){}ioar+tfx0%8#@1";
   const chrome = document.querySelector("#chrome");
@@ -218,7 +222,8 @@
   }
   function resize() {
     w = hero.clientWidth;
-    h = hero.clientHeight;
+    // Belt and braces: never simulate more than ~2 screens of grid.
+    h = Math.min(hero.clientHeight, Math.max(innerHeight, 600) * 2);
     const dpr = Math.min(devicePixelRatio, 2);
     canvas.width = w * dpr;
     canvas.height = h * dpr;
