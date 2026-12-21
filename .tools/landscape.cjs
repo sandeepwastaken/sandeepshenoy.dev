@@ -1,4 +1,4 @@
-// Makes the gallery's view: images/rooms/{sky,far,mid,near}.webp.
+// Makes the gallery's view: images/rooms/{sky,land0-6,depth}.webp.
 //   PLAYWRIGHT=/path/to/node_modules/playwright node .tools/landscape.cjs [scale]
 // Land is raised and cut by rivers until it settles into real drainage, then
 // ray marched under a scattering sky. Distances are metres; the viewer stands
@@ -219,7 +219,7 @@ uniform vec2 size;       // whole image, pixels
 uniform vec4 view;       // left, bottom, width, height in tangent units
 uniform vec2 span;       // near and far distance of this layer
 uniform vec2 shift;      // sample offset within a pixel
-uniform bool sky;
+uniform bool sky,gauge;
 out vec4 result;
 const vec2 origin=vec2(${X0}.,${Z0}.), extent=vec2(${WIDE}.,${DEEP}.);
 const float eye=9.;
@@ -436,6 +436,7 @@ void main(){
   }
   if(!hit){result=vec4(0.);return;}
   if(t>span.x+1.){float lo=t-max(px*.8,4.),hi=t;for(int i=0;i<9;i++){float m=.5*(lo+hi);vec3 q=ro+rd*m;if(q.y<surface(q.xz,px,q.y))hi=m;else lo=m;}t=hi;p=ro+rd*t;}
+  if(gauge){result=vec4(vec3(clamp((t/length(vec2(1.,el))-span.x)/(span.y-span.x),0.,1.)),1.);if(ground(p.xz,px)<.6)result=vec4(0.);return;}
   float h=ground(p.xz,px);
   if(h<.6){result=vec4(0.);return;}
   vec4 f=field(p.xz);
@@ -477,12 +478,30 @@ void main(){
   result=vec4(film(lum),1.);
 }`;
 
-const layers = {
-  sky: { view: [-1.3, 0, 3.3, 0.98], width: 4096, sky: true, taps: 2, quality: 84 },
-  far: { view: [-1.3, -0.012, 3.3, 0.52], width: 4096, span: [8600, 23000], taps: 4, quality: 80 },
-  mid: { view: [-1.3, -0.012, 3.3, 0.52], width: 4096, span: [4300, 8600], taps: 4, quality: 80 },
-  near: { view: [-1.3, -0.012, 3.3, 0.52], width: 4096, span: [300, 4300], taps: 4, quality: 80 },
-};
+// The land is cut into slices by distance, so that whatever a near ridge
+// hides is still there when the viewer moves. depth.webp holds how far away
+// every part of every slice is, nearest slice on top.
+const cuts = [300, 2300, 3200, 4300, 6200, 8600, 12500, 23000];
+const layers = { sky: { view: [-1.3, 0, 3.3, 0.98], width: 4096, sky: true, taps: 2, quality: 84 } };
+for (let i = 0; i < cuts.length - 1; i++)
+  layers["land" + i] = { view: [-1.3, -0.012, 3.3, 0.52], width: 4096, span: [cuts[i], cuts[i + 1]], taps: 4, quality: 80 };
+const gauge = { width: 512, height: 80 };
+// Empty pixels borrow from the closest land above or below, so edges never
+// blend toward black and the relief has no holes.
+function spread(px, w, h) {
+  for (let x = 0; x < w; x++) {
+    let last = -1;
+    for (const down of [false, true])
+      for (let n = 0; n < h; n++) {
+        const k = ((down ? n : h - 1 - n) * w + x) * 4;
+        if (px[k + 3] > (down ? 0 : 8)) last = k;
+        else if (last >= 0) {
+          px.copyWithin(k, last, last + 3);
+          if (px === spread.solid) px[k + 3] = 255;
+        }
+      }
+  }
+}
 (async () => {
   const started = Date.now();
   // Carving takes a while, so a finished land is kept until its recipe changes.
@@ -539,7 +558,7 @@ const layers = {
       ])
         gl.texParameteri(gl.TEXTURE_2D, k, v);
       const u = (name) => gl.getUniformLocation(program, name);
-      window.draw = async ({ view, span, sky, taps, w, h }) => {
+      window.draw = async ({ view, span, sky, taps, w, h, far }) => {
         const sum = gl.createTexture(),
           store = gl.createFramebuffer();
         gl.activeTexture(gl.TEXTURE1);
@@ -554,6 +573,7 @@ const layers = {
         gl.uniform4f(u("view"), ...view);
         gl.uniform2f(u("span"), ...(span || [0, 0]));
         gl.uniform1i(u("sky"), sky ? 1 : 0);
+        gl.uniform1i(u("gauge"), far ? 1 : 0);
         const total = new Float32Array(w * h * 4),
           tile = 256,
           px = new Uint8Array(tile * tile * 4);
@@ -588,16 +608,31 @@ const layers = {
     },
     { shader, w: ground.w, n: ground.n },
   );
+  const depths = [];
   for (const [name, layer] of Object.entries(layers)) {
     if (only && !only.includes(name)) continue;
     const t = Date.now(),
       w = Math.round(layer.width * scale),
       h = Math.round((w * layer.view[3]) / layer.view[2]);
     const raw = Buffer.from(await page.evaluate((o) => window.draw(o), { ...layer, w, h }), "base64");
+    let top = 0;
+    if (!layer.sky) {
+      while (top < h - 8 && !raw.subarray(top * w * 4, (top + 1) * w * 4).some((v, i) => i % 4 === 3 && v)) top++;
+      spread(raw, w, h);
+      const far = Buffer.from(await page.evaluate((o) => window.draw(o), { ...layer, w: gauge.width, h: gauge.height, taps: 1, far: true }), "base64");
+      spread.solid = far;
+      spread(far, gauge.width, gauge.height);
+      depths.push(far);
+    }
     const file = path.join(temp, name + ".rgba");
     fs.writeFileSync(file, raw);
-    execFileSync("magick", ["-size", w + "x" + h, "-depth", "8", "rgba:" + file, ...(layer.sky ? ["-alpha", "off"] : []), "-quality", String(layer.quality), "-define", "webp:method=6", path.join(out, name + ".webp")]);
+    execFileSync("magick", ["-size", w + "x" + h, "-depth", "8", "rgba:" + file, ...(layer.sky ? ["-alpha", "off"] : ["-crop", w + "x" + (h - top) + "+0+" + top, "+repage", "-define", "webp:exact=true"]), "-quality", String(layer.quality), "-define", "webp:method=6", path.join(out, name + ".webp")]);
     console.log(name, w + "x" + h, Date.now() - t, "ms", Math.round(fs.statSync(path.join(out, name + ".webp")).size / 1024) + " KB");
+  }
+  if (depths.length === cuts.length - 1) {
+    const file = path.join(temp, "depth.rgba");
+    fs.writeFileSync(file, Buffer.concat(depths));
+    execFileSync("magick", ["-size", gauge.width + "x" + gauge.height * depths.length, "-depth", "8", "rgba:" + file, "-alpha", "off", "-define", "webp:lossless=true", path.join(out, "depth.webp")]);
   }
   await browser.close();
   server.close();

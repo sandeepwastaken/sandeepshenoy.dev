@@ -1,10 +1,10 @@
 import * as T from "three";
 import { moulding } from "./moulding.js?v=68d2ab4f56";
-import { suspend } from "./suspension.js?v=b1ed9bd9db";
+import { suspend } from "./suspension.js?v=7ba77e5de7";
 import { viewer } from "./art-viewer.js?v=f4a4293c4d";
-import { garden } from "./garden.js?v=2d6d5aa83a";
-import { lens } from "./lens.js?v=e183b0ba05";
-import { valley } from "./valley.js?v=e7c6815b79";
+import { garden } from "./garden.js?v=53ff6096f2";
+import { lens } from "./lens.js?v=26639f4715";
+import { valley } from "./valley.js?v=6eadf94daa";
 import { surface, glowTexture, seed } from "./materials.js?v=95d6bec91e";
 
 
@@ -210,7 +210,7 @@ export async function build(ui) {
     const speed = reduce ? 0 : ((x - prior) * bay) / Math.max(dt, 0.001);
     wind(elapsed, speed, dt);
     if (!reduce) suspension.forEach((update, i) => Math.abs(i - x) < 1.5 && update(elapsed, dt, speed));
-    sky.render(renderer, (x - S.start) / (last - S.start), elapsed);
+    sky.render(renderer, cx - ((S.start + last) / 2) * bay, elapsed);
     // The shadow map covers more than the view. Redraw it when the leaves
     // have moved enough to notice or the walk nears its edge.
     const refresh = dirty || Math.abs(cx - shadowX) > [0.8, 2, 3][pace()] || elapsed - lastShadow > [0.095, 0.24, 0.8][pace()];

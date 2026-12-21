@@ -88,13 +88,13 @@ export function lens(renderer, scene, camera, sun) {
         vec3 n=normalize(cross(dx,dy));if(n.z>0.)n=-n;
         float shut=0.;
         for(int i=0;i<10;i++){
-          float a=2.399963*(float(i)+jitter*10.),rad=.30*sqrt((float(i)+.5)/10.);
+          float a=2.399963*(float(i)+jitter*10.),rad=.24*pow((float(i)+.5)/10.,.8);
           vec2 q=st+vec2(cos(a),sin(a))*rad/(z*tan*2.);
           vec3 v=vec3((q*2.-1.)*tan,1.)*away(q)-here;
           float far=dot(v,v);
           shut+=max(0.,dot(v,n)-.012)/(far+.004)*max(0.,1.-far/.16)*.085;
         }
-        ao=max(.3,1.-.95*shut);
+        ao=max(.16,1.-1.3*shut);
       }
       #endif
       gl_FragColor=vec4(sum*ds*len*phase*.33,ao,z,1.);

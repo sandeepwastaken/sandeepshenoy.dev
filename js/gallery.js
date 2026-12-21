@@ -103,6 +103,6 @@ S.track = Math.round((last - S.start) * (S.start === -1 ? 570 : 860));
 $("scrollSpacer").style.setProperty("--gallery-track", S.track + "px");
 window.Room.enter({
   canvas,
-  build: async () => (await import("./gallery-room.js?v=e02ac5f94d")).build(ui),
+  build: async () => (await import("./gallery-room.js?v=c133d81d97")).build(ui),
   flat,
 });

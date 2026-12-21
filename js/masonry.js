@@ -66,7 +66,7 @@ export function masonry(index, bay, detail = 0) {
   const around = (v) => (random() - 0.5) * 2 * v;
 
   // size: half extents in metres. place: local metres to the pier.
-  function block(size, place, { worn = 1, tint = 1, bevel = 0.045, pillow = 0.012, seam = 1, hide = [] } = {}) {
+  function block(size, place, { worn = 1, tint = 1, bevel = 0.045, pillow = 0.012, crumble = false, hide = [] } = {}) {
     const [a, b, c] = size;
     const r = Math.min(bevel * (0.75 + random() * 0.6), a * 0.55, b * 0.55, c * 0.55);
     // Broken corners and arrises are planes, so a chip leaves a flat facet
@@ -87,11 +87,12 @@ export function masonry(index, bay, detail = 0) {
     // has settled a few millimetres back from the other.
     const split = worn && random() < 0.2 ? { x: around(a * 0.6), lean: around(0.9), d: 0.005 + random() * 0.007, bend: around(0.03) } : null;
     // Weather takes a few millimetres off the middle of a bed unevenly.
-    const hollows = Array.from({ length: 5 }, () => ({
+    const hollows = Array.from({ length: crumble ? Math.min(60, Math.ceil(a * b * 70) + 6) : 5 }, () => ({
       x: around(a),
       y: around(b),
-      r: 0.05 + random() * 0.2,
-      d: (random() - 0.35) * 0.019 * worn,
+      r: crumble ? 0.05 + random() * 0.1 : 0.05 + random() * 0.2,
+      // Pointing washes out in some places and stands proud in others.
+      d: crumble ? (random() - 0.4) * 0.034 : (random() - 0.35) * 0.019 * worn,
     }));
     const warm = (random() - 0.5) * 0.085;
     const tone = tint * (0.83 + random() * 0.27);
@@ -182,7 +183,10 @@ export function masonry(index, bay, detail = 0) {
           uv.push(shift[0] + flat[0] * scale * turn, shift[1] + flat[1] * scale);
           // Dirt settles where water dries: the arris, and low on the wall.
           const edge = Math.min(size[i1] - Math.abs(s), size[i2] - Math.abs(t));
-          const joint = 1 - seam * (0.2 * Math.exp(-edge / 0.012) + 0.07 * Math.exp(-edge / 0.05));
+          // The rounded arris is rubbed pale and clean in patches. Past it the
+          // side of the block drops into the joint and out of the light.
+          const rub = 0.24 * Math.exp(-(((edge - r * 0.42) / (r * 0.3)) ** 2)) * Math.max(0, random() * 1.5 - 0.2);
+          const joint = crumble ? 0.9 + random() * 0.2 : 1 + rub - 0.5 * Math.exp(-edge / (r * 0.13));
           const damp = 0.42 * Math.exp(-Math.max(0, v.y) * 2.6);
           const ledge = axis === 1 && sign > 0 ? 0.2 : 0;
           const l = tone * joint * (1 - damp * 0.72);
@@ -199,7 +203,7 @@ export function masonry(index, bay, detail = 0) {
     }
   }
   let mirrored = false;
-  const mortar = { worn: 0, tint: 0.75, bevel: 0.004, pillow: 0, seam: 0 };
+  const mortar = { worn: 0, tint: 0.66, bevel: 0.004, pillow: 0, crumble: true };
   const straight = (cx, cy, cz, tilt = 0) => (x, y, z, out) =>
     out.set(cx + x - y * tilt, cy + y + x * tilt, cz + z);
 
@@ -242,7 +246,7 @@ export function masonry(index, bay, detail = 0) {
       [Math.PI, spring / 18, 0.05],
       (x, y, z, out) => {
         const h = Math.max(0, (spring * (i + 0.5)) / 9 + y);
-        const r = (half(h) - 0.07 + z) * round(x);
+        const r = (half(h) - 0.082 + z) * round(x);
         return out.set(-r * Math.cos(x), h, r * Math.sin(x));
       },
       { ...mortar, hide: [4] },
@@ -283,7 +287,7 @@ export function masonry(index, bay, detail = 0) {
       const lo = (i / 6) * (Math.PI / 2),
         hi = ((i + 1) / 6) * (Math.PI / 2);
       block(
-        [0.5, ring / 2 - 0.04, front.ring - 0.042],
+        [0.5, ring / 2 - 0.05, front.ring - 0.058],
         (x, y, z, out) => {
           const angle = T.MathUtils.lerp(lo, hi, x + 0.5),
             across = ring / 2 + y;
@@ -326,7 +330,7 @@ export function masonry(index, bay, detail = 0) {
     }
     const y0 = lo;
     block(
-      [0.5, (top - lo) / 2, front.wall - 0.036],
+      [0.5, (top - lo) / 2, front.wall - 0.05],
       (x, y, z, out) => out.set(2 * x * back(y0 + (top - y0) / 2 + y), y0 + (top - y0) / 2 + y, z),
       mortar,
     );

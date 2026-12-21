@@ -1,4 +1,4 @@
-import { soffit } from "./masonry.js?v=cb40d31242";
+import { soffit } from "./masonry.js?v=6be3837c9d";
 import * as T from "three";
 
 // Two Verlet chains share a rigid bottom link, the top rail of the frame.

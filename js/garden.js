@@ -1,4 +1,4 @@
-import { masonry, face, onRing, soffit, shard, front, spring } from "./masonry.js?v=cb40d31242";
+import { masonry, face, onRing, soffit, shard, front, spring } from "./masonry.js?v=6be3837c9d";
 import * as T from "three";
 import { surface, seed, glowTexture } from "./materials.js?v=95d6bec91e";
 

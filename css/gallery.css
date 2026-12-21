@@ -239,10 +239,10 @@ html:has(#artView[open]){overflow:hidden}
 .room-ready .gallery-canvas{opacity:1}
 .room-flat .gallery-canvas,.room-flat .gallery-still{display:none}
 .hall{position:absolute;inset:0;overflow:hidden;--m:calc(100vh/4.92)}
-.hall__lake{position:absolute;left:0;top:50%;width:max(112%,calc(var(--m)*13));height:100vh;translate:0 -50%;background:url(/images/rooms/lake.webp?v=c2d584f273) 24% 50%/cover}
+.hall__lake{position:absolute;left:0;top:50%;width:max(112%,calc(var(--m)*13));height:100vh;translate:0 -50%;background:url(/images/rooms/lake.webp?v=e2aa796cfd) 24% 50%/cover}
 /* Metres from the middle of the first bay, floor at 2.38 above the bottom edge. */
 .hall__walk{position:absolute;left:50%;top:50%;width:0;height:0;will-change:transform}
-.hall__stone{position:absolute;left:calc(var(--m)*-18);width:calc(var(--m)*6*var(--bays));top:calc(var(--m)*-2.86);height:calc(var(--m)*6.85);background:url(/images/rooms/bay.webp?v=16e921188c) 0 0/calc(var(--m)*6) 100% repeat-x}
+.hall__stone{position:absolute;left:calc(var(--m)*-18);width:calc(var(--m)*6*var(--bays));top:calc(var(--m)*-2.86);height:calc(var(--m)*6.85);background:url(/images/rooms/bay.webp?v=3b38f1dd1c) 0 0/calc(var(--m)*6) 100% repeat-x}
 .gallery-page .hall__work{position:absolute;opacity:0;padding:0;border-radius:0;transition:opacity .4s;
   left:calc(var(--m)*(var(--at) - (var(--w,2) + .46)/2));width:calc(var(--m)*(var(--w,2) + .46));height:calc(var(--m)*(var(--h,2) + .46));
   top:calc(var(--m)*((var(--h,2) + .46)/-2));
