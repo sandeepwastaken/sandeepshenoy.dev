@@ -1,6 +1,6 @@
 import * as T from "three";
-import { pixelsFor } from "./texture-field.js?v=9e82757f15";
-export { seed } from "./texture-field.js?v=9e82757f15";
+import { pixelsFor } from "./texture-field.js?v=4b01bce770";
+export { seed } from "./texture-field.js?v=4b01bce770";
 
 const patterns = new Map();
 let worker;
@@ -27,7 +27,7 @@ function prepare(kind) {
   patterns.set(kind, entry);
   try {
     if (!worker) {
-      worker = new Worker(new URL("./texture-field.js?v=9e82757f15", import.meta.url), { type: "module" });
+      worker = new Worker(new URL("./texture-field.js?v=4b01bce770", import.meta.url), { type: "module" });
       worker.onmessage = ({ data }) => finish(data.kind, data.pattern);
       worker.onerror = () => {
         for (const [key, item] of patterns) if (!item.pattern) finish(key, pixelsFor(key));
@@ -52,7 +52,7 @@ export function surface(kind, color, repeatX = 1, repeatY = 1) {
     map.generateMipmaps = true;
     map.minFilter = T.LinearMipmapLinearFilter;
     map.magFilter = T.LinearFilter;
-    map.anisotropy = 4;
+    map.anisotropy = window.Pace?.level ? 2 : 8;
     map.needsUpdate = true;
     entry.textures.set(key, map);
     return map;
@@ -66,7 +66,7 @@ export function surface(kind, color, repeatX = 1, repeatY = 1) {
     color,
     map,
     ...relief,
-    roughness: kind === "wood" ? 0.48 : 0.86,
+    roughness: kind === "wood" ? 0.48 : kind === "stone" ? 0.94 : 0.86,
   });
 }
 

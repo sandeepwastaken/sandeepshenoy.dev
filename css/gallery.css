@@ -229,3 +229,28 @@ html:has(#artView[open]){overflow:hidden}
   @keyframes shade-in{from{opacity:0}to{opacity:1}}
   @keyframes label-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
 }
+
+/* The still shows the opening view at the scale the camera uses: 4.92m to
+   the window's height, or 3.8m to its width on a tall screen. */
+.gallery-still img{position:absolute;left:50%;top:50%;translate:-50% -50%;max-width:none;height:100vh;width:auto}
+@media(max-aspect-ratio:19/20){.gallery-still img{height:170.73vh}}
+@media(max-aspect-ratio:772/1000){.gallery-still img{width:126.32vw;height:auto}}
+.gallery-canvas{opacity:0;transition:opacity .45s ease}
+.room-ready .gallery-canvas{opacity:1}
+.room-flat .gallery-canvas,.room-flat .gallery-still{display:none}
+.hall{position:absolute;inset:0;overflow:hidden;--m:calc(100vh/4.92)}
+.hall__lake{position:absolute;left:0;top:50%;width:max(112%,calc(var(--m)*13));height:100vh;translate:0 -50%;background:url(/images/rooms/lake.webp?v=05e7466e2b) 24% 50%/cover}
+/* Metres from the middle of the first bay, floor at 2.38 above the bottom edge. */
+.hall__walk{position:absolute;left:50%;top:50%;width:0;height:0;will-change:transform}
+.hall__stone{position:absolute;left:calc(var(--m)*-18);width:calc(var(--m)*6*var(--bays));top:calc(var(--m)*-2.86);height:calc(var(--m)*6.85);background:url(/images/rooms/bay.webp?v=88017ac3cf) 0 0/calc(var(--m)*6) 100% repeat-x}
+.gallery-page .hall__work{position:absolute;opacity:0;padding:0;border-radius:0;transition:opacity .4s;
+  left:calc(var(--m)*(var(--at) - (var(--w,2) + .46)/2));width:calc(var(--m)*(var(--w,2) + .46));height:calc(var(--m)*(var(--h,2) + .46));
+  top:calc(var(--m)*((var(--h,2) + .46)/-2));
+  border:calc(var(--m)*.23) solid #5a2f1c;border-image:url(/images/rooms/frame.webp?v=c82a6367dc) 46 / calc(var(--m)*.23) stretch;box-shadow:0 calc(var(--m)*.06) calc(var(--m)*.2) #1a0d1077}
+.gallery-page .hall__work.is-hung{opacity:1}
+.gallery-page .hall__work:hover{background:none}
+.gallery-page .hall__work:focus-visible{outline:3px solid #ffe2b0;outline-offset:4px}
+.hall__work img{display:block;width:100%;height:100%}
+.hall__work::before,.hall__work::after{content:"";position:absolute;bottom:calc(100% + var(--m)*.23);width:max(2px,calc(var(--m)*.016));height:calc(var(--m)*1.05);background:linear-gradient(90deg,#7c5426,#e6b261 45%,#8a5c2a)}
+.hall__work::before{left:12%}.hall__work::after{right:12%}
+.gallery-loading:empty{display:none}

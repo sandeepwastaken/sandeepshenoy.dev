@@ -91,75 +91,119 @@ export function pixelsFor(kind) {
     upholstery(size, pixels, random);
     return { size, color: pixels };
   }
-  // Layers of lime sediment include streaks of calcite, eroded pockets
-  // and colonies of lichen. Deposits wrap across each tile boundary.
-  const minerals = new Float32Array(size * size).fill(182);
-  const algae = new Float32Array(size * size);
-  function deposit(cx, cy, rx, ry, tone, depth, growth = 0) {
+  return limestone(random);
+}
+
+// Dressed limestone, 1024 pixels over 1.6 metres. Everything is laid down
+// grain by grain: shell fragments, sand, pores that open along the bedding,
+// the mason's chisel strokes, hairline cracks and crusts of lichen.
+function limestone(random) {
+  const size = 1024,
+    mask = size - 1;
+  const tone = new Float32Array(size * size).fill(176),
+    iron = new Float32Array(size * size),
+    relief = new Float32Array(size * size);
+  function deposit(cx, cy, rx, ry, light, height, rust = 0, power = 1) {
     for (let y = Math.ceil(cy - ry); y <= cy + ry; y++) {
       const row = 1 - ((y - cy) / ry) ** 2;
       for (let x = Math.ceil(cx - rx); x <= cx + rx; x++) {
-        const f = row - ((x - cx) / rx) ** 2;
+        let f = row - ((x - cx) / rx) ** 2;
         if (f <= 0) continue;
-        const k = (y & (size - 1)) * size + (x & (size - 1));
-        minerals[k] += f * tone;
-        relief[k] += f * depth;
-        if (growth) algae[k] = Math.max(algae[k], Math.min(1, f * growth));
+        if (power !== 1) f = f ** power;
+        const k = (y & mask) * size + (x & mask);
+        tone[k] += f * light;
+        relief[k] += f * height;
+        if (rust) iron[k] += f * rust;
       }
     }
   }
-  for (let bed = 0; bed < 31; bed++) {
-    let y = random() * size,
-      x = random() * size,
-      drift = (random() - 0.5) * 0.27;
-    const tone = (random() - 0.5) * 37;
-    for (let i = 0; i < 24; i++) {
-      const thickness = 8 + random() * 29;
-      deposit(x, y, 22 + random() * 28, thickness, tone, 0.17);
-      for (let n = 0; n < 29; n++) {
-        const radius = 0.75 + random() ** 3 * 8;
-        const hard = random() > 0.38;
-        deposit(
-          x + random() * 32 - 16,
-          y + (random() - 0.5) * thickness * 2,
-          radius * 1.5,
-          radius,
-          hard ? 21 : -30,
-          hard ? 0.11 : -0.17,
-        );
+  const spread = () => random() + random() + random() - 1.5;
+  // Beds: long flat lenses of slightly different stone, some iron-stained.
+  for (let n = 0; n < 210; n++) {
+    const y = random() * size,
+      long = 60 + random() ** 2 * 260;
+    deposit(random() * size, y, long, 5 + random() * 34, spread() * 24, spread() * 0.35, random() < 0.4 ? random() * 0.5 : 0);
+  }
+  // Sand. Two sizes, pressed close enough that no pixel is left flat.
+  for (let k = 0; k < tone.length; k++) {
+    const g = random() - 0.5;
+    tone[k] += g * 17;
+    relief[k] += g * 0.2;
+  }
+  for (let n = 0; n < 92000; n++) {
+    const r = 0.8 + random() ** 3 * 1.9;
+    const up = random() < 0.56 ? 1 : -1;
+    deposit(random() * size, random() * size, r * (1 + random() * 0.5), r, up * (5 + random() * 15), up * (0.1 + random() * 0.24));
+  }
+  // Pale shell fragments, thin and mostly lying flat.
+  for (let n = 0; n < 1500; n++) {
+    const x = random() * size,
+      y = random() * size,
+      long = 2 + random() ** 2 * 9,
+      bend = spread() * 0.09;
+    for (let i = -long; i <= long; i++)
+      deposit(x + i, y + bend * i * i * 0.4, 1.3, 1.1, 26, 0.24);
+  }
+  // Pores gather in lines where softer beds have washed out. The lower lip
+  // of each catches light, the roof stays dark.
+  for (let n = 0; n < 330; n++) {
+    let x = random() * size,
+      y = random() * size;
+    const run = 6 + random() ** 2 * 44;
+    for (let i = 0; i < run; i++) {
+      const r = 0.9 + random() ** 4 * 4.6;
+      deposit(x, y, r * 1.4, r, -34 - random() * 44, -0.5 - r * 0.24, 0, 0.7);
+      deposit(x, y + r * 1.15, r * 1.2, r * 0.45, 15, 0.14);
+      x += (random() - 0.3) * 17;
+      y += spread() * 3.4;
+    }
+  }
+  // Droved finish: broken rows of parallel strokes left by a flat chisel.
+  for (let patch = 0; patch < 46; patch++) {
+    const x0 = random() * size,
+      y0 = random() * size,
+      lean = 0.42 + spread() * 0.13,
+      strokes = 7 + random() * 16;
+    for (let n = 0; n < strokes; n++) {
+      const x = x0 + n * (7 + random() * 2.4),
+        long = 20 + random() * 38,
+        deep = 0.13 + random() * 0.2;
+      for (let i = 0; i < long; i++) {
+        if (random() < 0.13) continue;
+        const f = Math.min(1, 4 * (i / long) * (1 - i / long));
+        deposit(x + i * lean, y0 + i + spread() * 0.4, 1.5, 1.3, -9 * f, -deep * f);
       }
-      x += 13;
-      drift = drift * 0.83 + (random() - 0.5) * 0.25;
-      y += drift * 14;
     }
   }
-  // Porous bands shed aggregates in groups. The next flake breaks off
-  // close to an exposed cavity, leaving an undercut edge.
-  for (let n = 0; n < 620; n++) {
-    let x = random() * size,
-      y = random() * size;
-    for (let p = 0; p < 23; p++) {
-      const r = 0.65 + random() ** 5 * 2.6;
-      deposit(x, y, r * 1.18, r, -19 - random() * 42, -0.23 - random() * 0.36);
-      x += (random() - 0.5) * 11;
-      y += (random() - 0.5) * 7;
-    }
+  // Lichen: flat crusts that spread from a point and leave a pale rim.
+  for (let n = 0; n < 34; n++) {
+    const x = random() * size,
+      y = random() * size,
+      r = 5 + random() ** 2 * 21,
+      pale = random() < 0.7;
+    const lobes = Array.from({ length: 11 }, () => 0.68 + random() * 0.42);
+    for (let v = -Math.ceil(r * 1.2); v <= r * 1.2; v++)
+      for (let u = -Math.ceil(r * 1.2); u <= r * 1.2; u++) {
+        const a = ((Math.atan2(v, u) / 6.2831853 + 1) % 1) * 11,
+          i = Math.floor(a),
+          f = a - i;
+        const edge = r * (lobes[i] + (lobes[(i + 1) % 11] - lobes[i]) * f);
+        const d = Math.hypot(u, v) / edge;
+        if (d > 1 || random() < 0.1 + 0.5 * d ** 6) continue;
+        const k = ((Math.floor(y) + v) & mask) * size + ((Math.floor(x) + u) & mask);
+        const crumb = random() - 0.5;
+        tone[k] += (pale ? 20 : -26) * (0.45 + 0.75 * d ** 3) + crumb * 22;
+        relief[k] += 0.2 + crumb * 0.4;
+        iron[k] -= pale ? 0.09 : 0.05;
+      }
   }
-  for (let colony = 0; colony < 23; colony++) {
-    let x = random() * size,
-      y = random() * size;
-    for (let i = 0; i < 81; i++) {
-      deposit(x, y, 1 + random() * 4, 1 + random() * 3, -14, 0.18, 0.65 + random() * 0.68);
-      x += (random() - 0.5) * 8;
-      y += (random() - 0.5) * 7;
-    }
-  }
-  for (let k = 0; k < minerals.length; k++) {
-    const l = Math.min(255, Math.max(24, minerals[k]));
-    const moss = algae[k];
-    pixels[4 * k] = l * (1 - 0.71 * moss);
-    pixels[4 * k + 1] = l * (1 - 0.45 * moss);
-    pixels[4 * k + 2] = l * (1 - 0.79 * moss);
+  const pixels = new Uint8Array(size * size * 4);
+  for (let k = 0; k < tone.length; k++) {
+    const l = Math.min(250, Math.max(20, tone[k])),
+      r = Math.max(-0.2, Math.min(0.7, iron[k]));
+    pixels[4 * k] = Math.min(255, l * (1 + 0.07 * r));
+    pixels[4 * k + 1] = l * (1 - 0.06 * Math.max(0, r));
+    pixels[4 * k + 2] = Math.max(0, l * (1 - 0.24 * r - 0.03));
     pixels[4 * k + 3] = 255;
   }
   fracture(pixels, relief, size, random);
@@ -221,9 +265,9 @@ function fracture(pixels, relief, size, rand) {
   }
   // Short hairline clusters between the deeper branching breaks.
   for (let i = 0; i < 48; i++)
-    line(rand() * size, rand() * size, rand() * 6.28, 9 + Math.floor(rand() * 56), 0.32 + rand() * 0.6, 1);
-  for (let i = 0; i < 12; i++)
-    line(rand() * size, rand() * size, rand() * 6.28, 40 + Math.floor(rand() * 120), 0.88 + rand() * 1.84, 2);
+    line(rand() * size, rand() * size, rand() * 6.28, 9 + Math.floor(rand() * 56), 0.2 + rand() * 0.45, 1);
+  for (let i = 0; i < 9; i++)
+    line(rand() * size, rand() * size, rand() * 6.28, 40 + Math.floor(rand() * 120), 0.5 + rand() * 1.05, 2);
 }
 
 // This module is also the worker entry point. Transfer the pixel store

@@ -21,10 +21,10 @@ export function scenes() {
     points,
     rank,
     dissolve,
+    spread,
     elapsed = 0;
   const clamp = (x) => Math.min(1, Math.max(0, x));
   let wake,
-    drops,
     longitude = 0,
     spin = 0;
   const cursor = { x: 0, y: 0, strength: 0 };
@@ -64,9 +64,9 @@ export function scenes() {
     [, globe, fishField] = fields;
     chemistry = null;
     wake = new Float32Array(c * r);
-    drops = new Float32Array(c).fill(-100);
     rank = new Float32Array(c * r);
     dissolve = new Float32Array(c * r);
+    spread = null;
     points = [];
     // Orthographic sphere. Cache its inverse projection and lighting, then
     // rotate the longitude samples, keeping the terminator and rim fixed.
@@ -82,7 +82,10 @@ export function scenes() {
         const y = (centerY - (j - 0.5) * ch) / radius;
         const z2 = 1 - x * x - y * y;
         if (z2 < 0) {
-          globe[k] = 0.71 * Math.exp(z2 * 8.2);
+          // Leave the sky dark. Only the lit side carries a thin haze, and
+          // it is gone within a few cells of the edge.
+          const side = clamp(0.5 + 0.42 * y - 0.3 * x);
+          globe[k] = 0.2 * side * Math.exp(z2 * 21);
           continue;
         }
         const z = Math.sqrt(z2),
@@ -91,13 +94,15 @@ export function scenes() {
         const lon = Math.atan2(x, z * Math.cos(tilt) - y * Math.sin(tilt));
         const lat = Math.asin(north);
         const row = Math.min(255, Math.floor(256 * (0.5 - lat / Math.PI)));
-        const light = clamp(0.55 * z + 0.59 * y - 0.31 * x + 0.08);
+        const light = clamp(0.62 * z + 0.55 * y - 0.42 * x - 0.04);
+        // The limb is one cell wide wherever it crosses the grid.
+        const depth = ((1 - Math.sqrt(1 - z2)) * radius) / Math.hypot(cw * x, ch * y);
         points.push({
           k,
           row: row * 64,
           lon: 512 * (0.5 + lon / (2 * Math.PI)),
           light,
-          limb: Math.exp(-z2 * 10),
+          limb: clamp(1.25 - depth) * (0.5 + 0.5 * light),
           grid: Math.abs(Math.sin(12 * lat)) < 0.086,
         });
       }
@@ -114,10 +119,12 @@ export function scenes() {
       const solid =
         (1 - f) * ((land[row + (x >> 3)] >> (x & 7)) & 1) + f * ((land[row + (x2 >> 3)] >> (x2 & 7)) & 1);
       const line = grid || x % 32 === 0;
-      const ocean = 0.19 + 0.25 * light + (line ? 0.065 : 0);
-      const continent = 0.46 + 0.35 * light + 0.064 * Math.sin(x * 0.13 + row * 0.00087);
+      // Seas stay near the bottom of the ramp and land near the top, so the
+      // coastlines hold even where the sun has set.
+      const ocean = 0.07 + 0.1 * light + (line ? 0.055 + 0.05 * light : 0);
+      const continent = 0.42 + 0.56 * light;
       const shade = ocean + (continent - ocean) * solid;
-      globe[k] = shade * (1 - limb) + limb * (0.71 + 0.12 * light) + wake[k] * 0.37;
+      globe[k] = Math.max(shade, limb * 0.92);
     }
   }
 
@@ -142,7 +149,7 @@ export function scenes() {
         const wave = wake[k] * 1.8 + ray * 17 + Math.sin(7 * ray + t * 0.57) * 0.83 + Math.sin(t * 0.54);
         const beam = (0.5 + 0.5 * Math.sin(wave)) ** 4 * (0.56 + 0.44 * Math.cos(wave * 2.24 + t));
         const glint = (0.5 + 0.5 * Math.cos(wave * 3.41 + t * 0.58)) ** 9;
-        fishField[k] = 0.28 * wake[k] + 0.075 + Math.max(0, 0.9 - y) * (0.095 + 0.68 * beam + 0.17 * glint);
+        fishField[k] = 0.075 + Math.max(0, 0.9 - y) * (0.095 + 0.68 * beam + 0.17 * glint);
       }
     }
     for (let b = 0; b < 31; b++) {
@@ -250,32 +257,54 @@ export function scenes() {
         const pin = (0.5 + 0.5 * Math.cos(71 * a + 340 * r + t / (r + 0.21))) ** 12;
         const fall = clamp((1.08 - r) * 3.15);
         stars[k] =
-          wake[k] * 0.38 +
           fall *
             (0.15 + 0.46 * Math.exp(-r * 3.5) + light * (0.39 + 0.47 * dust) + pin * (0.16 + 0.17 * light)) +
           (rank[k] > 0.993 ? 0.38 + 0.2 * Math.sin(t * 2 + k) : 0);
       }
   }
+  // The pointer is a stone in the downpour. Streams follow the flow around
+  // a cylinder: they part above it, slide down its sides and close again
+  // below, and beads gather where they land on top.
+  const stone = { x: 0, y: 0, size: 0 };
   function rain(t, dt) {
     const streams = fields[4];
-    for (let i = 1; i < cols - 1; i++) {
-      const seed = rank[cols + i];
-      const n = rows * (0.48 + 0.64 * seed);
-      // Release an extra bright trail from every column the pointer crosses.
-      if (drops[i] > 0) drops[i] += dt * (12 + 22 * seed);
-      const head = t * (7 + 16 * seed) + n * rank[2 * cols + i];
-      for (let j = 1; j < rows - 1; j++) {
+    const ease = 1 - Math.exp(-9 * dt);
+    if (stone.size < 0.02) {
+      stone.x = cursor.x;
+      stone.y = cursor.y;
+    }
+    stone.x += (cursor.x - stone.x) * ease;
+    stone.y += (cursor.y - stone.y) * ease;
+    stone.size += ((cursor.strength > 0.09 ? 1 : 0) - stone.size) * (1 - Math.exp(-5 * dt));
+    const radius = stone.size * Math.min(74, Math.min(w, h) * 0.13);
+    const r2 = radius * radius;
+    for (let j = 1; j < rows - 1; j++) {
+      const y = (j - 0.5) * line - stone.y * h;
+      for (let i = 1; i < cols - 1; i++) {
         const k = j * cols + i;
+        const x = (i - 0.5) * cell - stone.x * w;
+        const d2 = x * x + y * y;
+        // Keep a dry pocket, darkest in the middle.
+        if (d2 < r2) {
+          streams[k] = 0.04 * (d2 / r2);
+          continue;
+        }
+        // The column this cell's water fell from, before it was pushed aside.
+        const from = r2 > 1 && d2 < r2 * 30 ? x * (1 - r2 / d2) : x;
+        const column = Math.min(cols - 2, Math.max(1, Math.round((from + stone.x * w) / cell + 0.5)));
+        const seed = rank[cols + column];
+        const n = rows * (0.48 + 0.64 * seed);
+        const head = t * (7 + 16 * seed) + n * rank[2 * cols + column];
         const d = (((head - j) % n) + n) % n;
         const tail = clamp(1 - d / (n * 0.52));
-        if (wake[k] > 0.8) drops[i] = j;
-        const behind = drops[i] - j;
-        const extra = behind >= 0 && drops[i] > 0 ? 0.98 * clamp(1 - behind / 16) : 0;
-        streams[k] = Math.max(
-          extra,
-          wake[k] * 0.87,
-          d < 1 ? 0.98 : tail * (0.53 + 0.27 * rank[k]) * (0.65 + 0.35 * seed),
-        );
+        let light = d < 1 ? 0.98 : tail * (0.53 + 0.27 * rank[k]) * (0.65 + 0.35 * seed);
+        // Water crowds against the upper edge and breaks up into drops.
+        const skin = (Math.sqrt(d2) - radius) / cell;
+        if (r2 > 1 && skin < 1.5 && y < radius * 0.35) {
+          const drop = rank[(k * 31 + Math.floor(t * 9 + 11 * rank[k]) * 53) % rank.length];
+          light = Math.max(light, stone.size * (0.34 + 0.58 * drop) * clamp(1.5 - skin));
+        }
+        streams[k] = light;
       }
     }
   }
@@ -369,7 +398,7 @@ export function scenes() {
         const n = z * 1.84 - t * 0.23;
         const nearest = Math.round(n);
         const lineLight = clamp(1 - Math.abs(n - nearest) * 4.9);
-        out[k] = 0.145 + 0.064 * z + wake[k] * 0.48 + (nearest % 3 ? 0.52 : 0.79) * lineLight;
+        out[k] = 0.145 + 0.064 * z + (nearest % 3 ? 0.52 : 0.79) * lineLight;
       }
     }
   }
@@ -441,7 +470,7 @@ export function scenes() {
       burst(x, y, (clock % 3.48) - 0.8, 1);
     }
     for (const b of bursts) burst(b.x, b.y, t - b.born, 0.66);
-    for (let k = 0; k < out.length; k++) out[k] = 0.99 * (1 - 1 / (1 + out[k] * 2.42)) + 0.4 * wake[k];
+    for (let k = 0; k < out.length; k++) out[k] = 0.99 * (1 - 1 / (1 + out[k] * 2.42));
   }
   const render = [null, earth, swim, galaxy, rain, diffuse, contours, fireworks];
   let remaining = [],
@@ -463,12 +492,40 @@ export function scenes() {
   let current = 0,
     next = 0,
     fade = 1,
+    held = 0,
+    clicked = false,
+    queued = null;
+  // A click moves on to another scene, gas included. The dither opens from
+  // the click. One made during a switch waits for that switch to land.
+  function skip(x, y) {
+    if (!cols) return;
+    if (fade < 1) {
+      queued = { x, y };
+      return;
+    }
+    if (!remaining.length && current) next = 0;
+    else {
+      touched = true;
+      next = choose();
+    }
+    const far = Math.hypot(Math.max(x, w - x), Math.max(y, h - y));
+    spread ||= new Float32Array(cols * rows);
+    for (let j = 1; j < rows - 1; j++)
+      for (let i = 1; i < cols - 1; i++) {
+        const k = j * cols + i;
+        const d = Math.hypot((i - 0.5) * cell - x, (j - 0.5) * line - y) / far;
+        spread[k] = 0.68 * d + 0.32 * rank[k];
+      }
+    clicked = true;
     held = 0;
+    fade = 0;
+  }
   function update(dt, active, coding, trail) {
     if (!cols) return;
     elapsed += dt;
     interact(dt, trail);
-    if (active || coding) {
+    if (clicked) held = 0;
+    else if (active || coding) {
       held = 0;
       touched = true;
       // If input lands during a dissolve into gas, ease back to the
@@ -489,8 +546,17 @@ export function scenes() {
         fade = 0;
       }
     }
-    if (!(current && !next && (active || coding))) fade = Math.min(1, fade + dt / 1.65);
-    if (fade === 1) current = next;
+    if (clicked || !(current && !next && (active || coding)))
+      fade = Math.min(1, fade + dt / (clicked ? (queued ? 0.45 : 0.95) : 1.65));
+    if (fade === 1) {
+      current = next;
+      clicked = false;
+      if (queued) {
+        const { x, y } = queued;
+        queued = null;
+        skip(x, y);
+      }
+    }
     render[current]?.(elapsed, dt);
     if (current !== next) render[next]?.(elapsed, dt);
     return !current || !next;
@@ -499,9 +565,14 @@ export function scenes() {
     const first = current ? fields[current][k] : gas;
     if (current === next) return first;
     const second = next ? fields[next][k] : gas;
+    if (clicked) {
+      // Each glyph flips on its own, close to all at once.
+      const f = clamp((fade - spread[k] * 0.8) / 0.2);
+      return first + (second - first) * f;
+    }
     const delay = next % 2 ? dissolve[k] : 1 - dissolve[k];
     const f = clamp((fade - delay * 0.44) / 0.56);
     return first + (second - first) * f * f * (3 - 2 * f);
   }
-  return { resize, update, value };
+  return { resize, update, value, skip, scene: () => next };
 }

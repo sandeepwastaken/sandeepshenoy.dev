@@ -1,7 +1,7 @@
-import { seating, drapery } from "./auditorium.js?v=c692e15898";
+import { seating, drapery } from "./auditorium.js?v=29f5d67f4f";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/RoundedBoxGeometry.js";
-import { seed, surface, glowTexture } from "./materials.js?v=742c692553";
+import { seed, surface, glowTexture } from "./materials.js?v=ecddcd9a7d";
 
 // Screen centre is the origin, dimensions in metres. Repeated furniture
 // shares geometry and draw calls, including the curved backs and piping.
@@ -116,6 +116,8 @@ export function cinema(scene, rig, fixtures) {
       box(gold, side * 4.18, -0.84, 1 + j * 2, 0.08, 0.022, 2);
     }
   }
+  // The attic above it hides the curtain track.
+  box(trim, 0, 2.05, 0.24, 9, 0.3, 0.36, 0.03);
   // Perforated cornice and a strip of warm marquee bulbs.
   box(trim, 0, 1.72, 0.22, 9, 0.42, 0.38, 0.08);
   for (const y of [1.51, 1.58, 1.87]) box(gold, 0, y, 0.424, 9, 0.018, 0.04);

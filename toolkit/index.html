@@ -10,9 +10,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600&display=swap" rel="stylesheet" />
   <link rel="icon" href="../logo.svg?v=56308f7f33" type="image/svg+xml" />
   <link rel="stylesheet" href="../css/style.css?v=3472023e50" />
-  <link rel="stylesheet" href="toolkit.css?v=31dc6b014d" />
-  <link rel="stylesheet" href="/css/transitions.css?v=2d010fa6a3" />
-  <script src="/js/passage.js?v=a1fd88cf26"></script>
+  <link rel="stylesheet" href="toolkit.css?v=64c02b9ed4" />
+  <link rel="stylesheet" href="/css/transitions.css?v=69da448ce8" />
+  <script src="/js/passage.js?v=b0f6fc5f67"></script>
 </head>
 <body>
   <!-- outside <main> so it stays put while the page content transitions -->
@@ -27,60 +27,78 @@
   <main class="page">
     <input id="files" type="file" multiple hidden>
     <section id="library">
-      <header class="page-head">
+      <div class="intro">
         <h1>Toolkit</h1>
-        <p>Free tools for PDFs, images and text. Your files stay in this browser.</p>
-      </header>
-      <button id="drop">
-        <span class="stack" aria-hidden="true">
-          <i>JPG</i><i>
-            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"><path d="M7 3h12l6 6v20H7z M18 3v7h7 M11 16h10m-10 4h7"/></svg>
-            PDF
-          </i><i>GIF</i>
-        </span>
-        <span><strong>Drop files here</strong><small>PDFs, images or text files</small></span>
-        <span class="primary"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 14v5q0 2 2 2h12q2 0 2-2v-5"/></svg> Choose files</span>
-      </button>
-      <div id="tools"></div>
+        <p>Free tools for everyday files. Nothing is uploaded: the work happens in this browser.</p>
+        <button id="drop">
+          <span class="stack" aria-hidden="true">
+            <i>JPG</i><i>GIF</i><i>
+              <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M7 3h12l6 6v20H7z M18 3v7h7 M11 16h10m-10 4h7"/></svg>
+              PDF
+            </i>
+          </span>
+          <strong>Drop files anywhere</strong>
+          <small>The right tool opens by itself</small>
+          <span class="primary">Choose files</span>
+        </button>
+      </div>
+      <div class="index">
+        <input id="find" type="search" placeholder="Find a tool or a file type" aria-label="Find a tool" autocomplete="off" spellcheck="false">
+        <div id="tools"></div>
+        <p id="nothing" hidden>Nothing here does that yet.</p>
+      </div>
     </section>
     <section id="workspace" hidden>
-      <button id="back">← All tools</button>
-      <header><h1 id="title"></h1><span id="summary"></span></header>
+      <button id="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>All tools</button>
+      <header><h1 id="title"></h1><p id="blurb"></p></header>
       <fieldset id="controls">
-        <section id="documents">
-          <div class="row">
-            <button id="add">＋ Add files</button>
-            <button id="all">Select all</button>
-            <button id="none">Clear selection</button>
-            <input id="range" aria-label="Page range" placeholder="e.g. 1-3, 5">
-            <button id="apply">Select range</button>
-            <button id="remove">Remove selected</button>
-            <button id="undo" disabled>Undo</button>
-          </div>
-          <p class="muted" id="hint"></p>
-          <div id="pages"></div>
-          <div class="export">
-            <div class="row">
-              <label>Save as<select id="format"></select></label>
-              <label id="group">Pages per file<input id="chunk" type="number" min="1" step="1" value="1"></label>
-              <label id="resize">Max width (px)<input id="width" type="number" min="1" max="16384" placeholder="Original"></label>
-              <label id="qualityLabel">Quality <span id="percent">85%</span><input type="range" min="5" max="100" value="85" id="quality"></label>
-              <button id="save" class="primary">Download</button>
+        <section id="documents" class="split">
+          <div class="desk">
+            <div class="bar">
+              <button id="add" class="solid">Add files</button>
+              <span class="group"><button id="all">All</button><button id="none">None</button></span>
+              <span class="group" id="ranger"><input id="range" aria-label="Page range" placeholder="Pages 1-3, 5" spellcheck="false" autocomplete="off"><button id="apply">Select</button></span>
+              <span class="group end"><button id="undo" disabled>Undo</button><button id="remove">Remove</button></span>
             </div>
-            <p id="exportHint"></p>
+            <div id="pages"></div>
+            <p class="muted" id="hint"></p>
+            <div id="peek" data-lenis-prevent hidden></div>
           </div>
+          <aside class="panel export">
+            <p id="summary"></p>
+            <label id="saveAs">Save as<span class="pick"><select id="format"></select></span></label>
+            <label id="group">Pages per file<input id="chunk" type="number" min="1" step="1" value="1"></label>
+            <label id="resize">Max width in pixels<input id="width" type="number" min="1" max="16384" placeholder="Original"></label>
+            <label data-for="number">Style<span class="pick"><select id="style"><option value="n">1</option><option value="n / N">1 / 9</option><option value="Page n">Page 1</option><option value="Page n of N">Page 1 of 9</option></select></span></label>
+            <label data-for="number">Position<span class="pick"><select id="place"><option>Bottom center</option><option>Bottom right</option><option>Bottom left</option><option>Top center</option><option>Top right</option><option>Top left</option></select></span></label>
+            <label data-for="mark">Words<input id="words" type="text" maxlength="60" value="Draft"></label>
+            <label data-for="anim">Seconds per picture<input id="delay" type="number" min="0.02" max="60" step="any" value="0.5"></label>
+            <label data-for="subs">Shift by seconds<input id="shift" type="number" step="any" value="0"></label>
+            <label data-for="sound">Channels<span class="pick"><select id="channels"><option value="">Keep stereo</option><option value="1">Mix to mono</option></select></span></label>
+            <label id="qualityLabel"><span class="pair">Quality <output id="percent">85%</output></span><input type="range" min="5" max="100" value="85" id="quality"></label>
+            <p id="exportHint"></p>
+            <button id="save" class="primary">Download</button>
+          </aside>
         </section>
-        <section id="picker" hidden>
-          <div class="row"><button id="change">Choose another image</button><span class="swatch"></span>
-            <button id="hex"></button><button id="rgb"></button></div>
-          <p class="muted">Select a pixel, then click its value to copy.</p>
-          <canvas id="sample"></canvas>
+        <section id="picker" class="split" hidden>
+          <div class="desk easel"><canvas id="sample" tabindex="0" aria-label="Image to sample. Arrow keys move the sample point."></canvas><canvas id="loupe" width="132" height="132" aria-hidden="true"></canvas></div>
+          <aside class="panel">
+            <span class="swatch"></span>
+            <button class="value" id="hex"></button><button class="value" id="rgb"></button><button class="value" id="hsl"></button>
+            <div id="kept" aria-label="Sampled colors"></div>
+            <p class="muted">Click the image to keep a color. Click a value to copy it.</p>
+            <button id="change" class="solid">Choose another image</button>
+          </aside>
         </section>
         <section id="writing" hidden>
-          <textarea data-lenis-prevent id="text" aria-label="Text to process" spellcheck="false" placeholder="Type, paste or drop a text file…"></textarea>
-          <p id="count"></p>
-          <div class="row"><button id="pretty">Format</button><button id="min">Minify</button>
-            <button id="copy">Copy</button><button id="saveText">Download</button></div>
+          <dl id="count"></dl>
+          <div class="sheets">
+            <textarea data-lenis-prevent id="text" aria-label="Text to process" spellcheck="false"></textarea>
+            <textarea data-lenis-prevent id="other" aria-label="Text to compare with" spellcheck="false" placeholder="Paste the newer version" hidden></textarea>
+          </div>
+          <div class="bar"><span id="actions"></span>
+            <span class="group end"><button id="revert" disabled>Undo</button><button id="copy">Copy</button><button id="saveText">Download</button></span></div>
+          <div id="diff" hidden></div>
         </section>
       </fieldset>
     </section>
@@ -93,11 +111,11 @@
     <a href="../">Home ↑</a>
   </footer>
 
-  <script src="/data.js?v=432228951d"></script>
+  <script src="/data.js?v=35a83b8747"></script>
   <script src="/js/lenis.min.js?v=44dcd10f2a"></script>
   <script src="/js/smooth.js?v=4c620e57e4"></script>
   <script src="/js/site.js?v=9eca6608ea"></script>
   <script defer src="vendor/pdf-lib.min.js?v=0fe9d55504"></script>
-  <script type="module" src="toolkit.js?v=4df9175723"></script>
+  <script type="module" src="toolkit.js?v=9457fdf8d3"></script>
 </body>
 </html>

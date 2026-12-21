@@ -481,8 +481,6 @@ body.theater-page {
 .cassette__win:has(.is-ready)::before{display:none}
 .cassette.is-loaded .cassette__win img:not(.is-ready){opacity:0}
 
-#openVideo{font:500 .75rem var(--sans);cursor:pointer;padding:7px 10px;border:1px solid #ffd99a70;border-radius:30px;background:#281b17cf;color:#ffe9c7}
-#openVideo:hover{background:#694026}
 .cassette-rack__head{align-items:center;gap:4px}
 .cassette-rack__count{display:none}
 @media(max-height:540px) and (orientation:landscape){
@@ -505,4 +503,40 @@ body.theater-page {
   .cassette-rack__list{scroll-behavior:smooth}
   .screen-el__idle canvas{animation:filmFlicker 3.2s steps(8,end) infinite}
   @keyframes filmFlicker{0%,52%,100%{opacity:.99}36%,75%{opacity:.91}46%,86%{opacity:.95}}
+}
+
+.theater-intro .theater-open { pointer-events: auto; }
+.theater-open {
+  display: inline-flex; align-items: center; gap: 10px;
+  margin-top: 22px; padding: 12px 22px 12px 18px;
+  border: 1px solid rgba(255,214,164,.34); border-radius: 999px;
+  background: rgba(38,16,12,.62);
+  color: #ffe9cc; font: 500 .95rem/1 var(--sans);
+  cursor: pointer;
+  transition: background .2s ease, border-color .2s ease;
+}
+.theater-open svg { width: 15px; height: 15px; }
+.theater-open:hover { background: rgba(96,36,22,.8); border-color: rgba(255,214,164,.6); }
+.theater-open:focus-visible { outline: 2px solid #ffd9a6; outline-offset: 3px; }
+.theater-intro.is-dimmed .theater-open { pointer-events: none; }
+.cassette-rack[hidden], .booth__btn[hidden] { display: none; }
+.theater-intro { bottom: clamp(30px, 6vh, 64px); }
+
+/* The still is drawn at the camera's own scale: 4.82m to the height, or
+   7.96m to the width once the screen has to shrink to fit. */
+.theater-still img { position: absolute; z-index: 0; left: 50%; top: 50%; translate: -50% -50%; max-width: none; height: 165.97vh; width: auto; }
+@media (max-aspect-ratio: 1651/1000) { .theater-still img { height: auto; width: 145.73vw; } }
+@media (max-width: 900px) and (min-aspect-ratio: 98/100) { .theater-still img { height: 165.97vh; width: auto; } }
+@media (max-width: 900px) and (max-aspect-ratio: 98/100) { .theater-still img { width: 100vw; height: auto; } }
+.theater-canvas { opacity: 0; transition: opacity .4s ease; }
+.room-ready .theater-canvas { opacity: 1; }
+.room-ready .theater-still { visibility: hidden; transition: visibility 0s .45s; }
+.room-flat .theater-canvas { display: none; }
+.room-flat .theater-still img { transition: filter 1.4s ease; }
+.room-flat.lights-down .theater-still img { filter: brightness(.34) saturate(.8); }
+.theater-loading:empty { display: none; }
+@media (max-width: 900px) {
+  .theater-intro { bottom: auto; }
+  .theater-hint { display: none; }
+  .theater-open { margin-top: 14px; padding: 10px 18px 10px 14px; }
 }

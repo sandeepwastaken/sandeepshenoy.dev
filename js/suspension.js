@@ -1,11 +1,12 @@
+import { soffit } from "./masonry.js?v=c5146c4f1d";
 import * as T from "three";
 
 // Two Verlet chains share a rigid bottom link, the top rail of the frame.
 // Units are metres and seconds. The anchor points never move.
 export function suspend(scene, frame, width, height, center, brass, phase) {
-  const steps = 24,
+  const steps = window.Pace?.level ? 12 : 24,
     span = width * 0.38,
-    top = 4.47 - 0.14 * span;
+    top = soffit(span) + 0.05;
   const offset = height / 2 + 0.23;
   const segment = (top - center - offset) / steps;
   const links = new T.InstancedMesh(new T.CylinderGeometry(0.008, 0.008, 1, 7), brass, steps * 2);

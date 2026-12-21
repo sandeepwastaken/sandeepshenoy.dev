@@ -10,13 +10,13 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600&display=swap" rel="stylesheet" />
 
-  <link rel="preload" as="image" crossorigin="anonymous" href="/art/parrot-preview.webp?v=f770744055" fetchpriority="high" />
-  <link rel="modulepreload" href="/js/vendor/three/three.module.min.js?v=995c8de236" />
   <link rel="icon" href="/logo.svg?v=56308f7f33" type="image/svg+xml" />
   <link rel="stylesheet" href="/css/style.css?v=3472023e50" />
-  <link rel="stylesheet" href="/css/gallery.css?v=c2e64cc841" />
-  <link rel="stylesheet" href="/css/transitions.css?v=2d010fa6a3" />
-  <script src="/js/passage.js?v=a1fd88cf26"></script>
+  <link rel="stylesheet" href="/css/gallery.css?v=08ed498735" />
+  <link rel="stylesheet" href="/css/transitions.css?v=69da448ce8" />
+  <script src="/js/pace.js?v=aa32714bb3"></script>
+  <script src="/js/room.js?v=a8a9d4c9ce"></script>
+  <script src="/js/passage.js?v=b0f6fc5f67"></script>
   <script type="importmap">
     {
       "imports": {
@@ -25,10 +25,9 @@
       }
     }
   </script>
-  <script type="module" blocking="render" src="/js/gallery.js?v=9a4cbcd4a3"></script>
+  <script type="module" src="/js/gallery.js?v=c87c6c0a33"></script>
 </head>
 <body class="gallery-page">
-  <img id="openingWork" hidden alt="" crossorigin="anonymous" fetchpriority="high" src="/art/parrot-preview.webp?v=f770744055" />
   <header class="page-top gallery-top" id="top">
     <a class="g-brand" href="/" aria-label="Home">
       <img src="/logo.svg?v=56308f7f33" alt="Sandeep Shenoy" width="30" height="30" />
@@ -42,13 +41,17 @@
   </header>
 
   <main class="gallery-shell" aria-label="The Gallery">
+    <picture class="gallery-still">
+      <source media="(max-aspect-ratio: 19/20)" srcset="/images/rooms/gallery-tall.webp?v=c64a33dfcb" />
+      <img src="/images/rooms/gallery.webp?v=a6d1268cae" alt="" fetchpriority="high" />
+    </picture>
     <canvas id="galleryCanvas" class="gallery-canvas" aria-hidden="true"></canvas>
     <section class="gallery-intro" id="galleryIntro">
       <p class="gallery-kicker">Sandeep Shenoy</p>
       <h1>The Gallery</h1>
       <p>Scroll to explore ↓</p>
     </section>
-    <div class="gallery-loading" id="galleryLoading" role="status" aria-live="polite">Loading gallery</div>
+    <div class="gallery-loading is-hidden" id="galleryLoading" role="status" aria-live="polite"></div>
     <div class="walk">
       <button id="viewArt" hidden></button>
       <div class="steps">
@@ -70,7 +73,7 @@
   </dialog>
   <div class="scroll-spacer" id="scrollSpacer" aria-hidden="true"></div>
 
-  <script src="/data.js?v=432228951d"></script>
+  <script src="/data.js?v=35a83b8747"></script>
   <script src="/js/site.js?v=9eca6608ea"></script>
 </body>
 </html>

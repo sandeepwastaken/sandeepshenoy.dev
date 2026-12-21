@@ -103,8 +103,10 @@ export class UI {
     // Delegated, so it survives every rebuild of the grid.
     elements.matrixView.addEventListener("mouseover", (event) => {
       const cell = event.target;
+      // The gaps between squares keep the last one, so the line never blinks.
       if (cell && cell.classList.contains("matrix-cell")) this.describeMatrixCell(cell);
     });
+    elements.matrixView.addEventListener("mouseleave", () => this.describeMatrixCell(null));
 
     this.bindGraphNavigation();
 
@@ -161,6 +163,7 @@ export class UI {
 
     const selectTab = (name) => {
       this.activeTab = name;
+      this.describeMatrixCell(null);
       for (const tab of tabs) {
         const active = tab.dataset.tab === name;
         tab.classList.toggle("is-active", active);
@@ -688,9 +691,11 @@ export class UI {
     }
 
     // The visible set is kept for the hover handler, which is what builds the
-    // tooltip text. Doing it here instead would mean thousands of template
+    // text of the reading. Doing it here instead would mean thousands of template
     // strings and toFixed calls every repaint, for text nobody is reading.
     this.matrixSpecies = species;
+    // Values drift on their own, so an open reading stays current.
+    if (this.hoveredCell) this.describeMatrixCell(this.hoveredCell);
 
     const cells = this.matrixCells;
     const painted = this.paintedMatrix;
@@ -717,15 +722,40 @@ export class UI {
     }
   }
 
-  /** Tooltip text is built for the one cell under the cursor, on demand. */
+  /**
+   * Reading a square: the two names it joins light up, the line under the grid
+   * says what it means, and the world shows only those two species.
+   */
   describeMatrixCell(cell) {
-    const species = this.matrixSpecies;
-    if (!species || cell.cellRow === undefined) return;
-    const row = species[cell.cellRow];
-    const column = species[cell.cellColumn];
-    if (!row || !column) return;
+    const mark = (on) => {
+      if (!this.hoveredCell) return;
+      const { cellRow, cellColumn } = this.hoveredCell;
+      this.matrixRowHeads[cellRow]?.classList.toggle("is-read", on);
+      this.matrixColumnHeads[cellColumn]?.classList.toggle("is-read", on);
+    };
+    if (cell !== this.hoveredCell) {
+      mark(false);
+      this.hoveredCell = cell;
+      mark(true);
+    }
+    const line = this.elements.matrixReadout;
+    const row = cell && this.matrixSpecies?.[cell.cellRow];
+    const column = cell && this.matrixSpecies?.[cell.cellColumn];
+    this.renderer.highlightPair = row && column ? [row, column] : null;
+    if (!row || !column) {
+      line.textContent = "Point at a square to read it.";
+      return;
+    }
     const value = this.simulation.speciesManager.getChannel(this.activeChannel.key, row.id, column.id);
-    cell.title = `${row.name} → ${column.name} · ${this.activeChannel.label}: ${value.toFixed(2)}`;
+    const name = (species) => {
+      const span = document.createElement("b");
+      span.textContent = species.name;
+      span.style.color = species.color;
+      return span;
+    };
+    const number = document.createElement("span");
+    number.textContent = `${this.activeChannel.label} ${value > 0 ? "+" : value < 0 ? "\u2212" : ""}${Math.abs(value).toFixed(2)}`;
+    line.replaceChildren(name(row), " to ", row === column ? "itself" : name(column), number);
   }
 
   /** One header row, then one header cell plus `size` value cells per row. */
@@ -761,6 +791,7 @@ export class UI {
       }
     }
 
+    this.describeMatrixCell(null);
     view.innerHTML = "";
     view.appendChild(fragment);
   }
@@ -872,7 +903,7 @@ function collectElements() {
     "brushPowerControl", "brushPowerValue",
     "newSpeciesButton",
     "panelToggle", "matrixPanel", "graphPanel",
-    "matrixView", "matrixNote", "populationGraph", "speciesList",
+    "matrixView", "matrixNote", "matrixReadout", "populationGraph", "speciesList",
     "graphRange", "graphAllButton", "graphLiveButton",
     "saveButton", "loadButton", "exportJsonButton", "exportCsvButton", "actionStatus",
     "chronicleList", "chronicleCount",

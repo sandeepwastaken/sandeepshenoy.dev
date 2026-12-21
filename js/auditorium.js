@@ -1,5 +1,5 @@
 import * as T from "three";
-import { seed, surface } from "./materials.js?v=742c692553";
+import { seed, surface } from "./materials.js?v=ecddcd9a7d";
 
 // Upholstery wraps around the sides and folds into a welt near the perimeter.
 // All copies share the cushion mesh, with slight variations in fit and dye.
@@ -190,53 +190,175 @@ export function seating(scene) {
   for (const s of [-1, 1]) batch(new T.SphereGeometry(0.0048, 6, 5).translate(0.052 * s, 0.231, 0.188), dark);
 }
 
-// Folded swags and braided gold cords along the top of the proscenium.
+// Everything gold and twisted in the house is laid into one mesh.
+function ropework(detail) {
+  const positions = [],
+    normals = [],
+    colors = [],
+    index = [];
+  const n = new T.Vector3(),
+    u = new T.Vector3(),
+    v = new T.Vector3(),
+    centre = new T.Vector3();
+  // One round yarn along a list of points. Both ends close to a point.
+  function yarn(points, frames, radius, sides, shade, offset) {
+    const base = positions.length / 3;
+    points.forEach((p, i) => {
+      u.copy(frames.normals[i]);
+      v.copy(frames.binormals[i]);
+      centre.copy(p);
+      if (offset) offset(i, centre, u, v);
+      const end = Math.min(i, points.length - 1 - i);
+      const r = radius * (end === 0 ? 0.05 : end === 1 ? 0.8 : 1);
+      for (let k = 0; k < sides; k++) {
+        const a = (k / sides) * 2 * Math.PI;
+        n.copy(u).multiplyScalar(Math.cos(a)).addScaledVector(v, Math.sin(a));
+        positions.push(centre.x + n.x * r, centre.y + n.y * r, centre.z + n.z * r);
+        normals.push(n.x, n.y, n.z);
+        colors.push(shade, shade, shade);
+      }
+      if (i)
+        for (let k = 0; k < sides; k++) {
+          const q = base + i * sides + k,
+            w = base + i * sides + ((k + 1) % sides);
+          index.push(q - sides, w - sides, w, q - sides, w, q);
+        }
+    });
+  }
+  // A cord: three yarns laid round each other along a curve.
+  function cord(path, radius, lay = 0.052) {
+    const curve = new T.CatmullRomCurve3(path);
+    const length = curve.getLength();
+    const turns = length / lay;
+    const count = Math.max(6, Math.round(turns * (detail ? 5 : 9)));
+    const points = curve.getSpacedPoints(count),
+      frames = curve.computeFrenetFrames(count);
+    for (let s = 0; s < 3; s++)
+      yarn(points, frames, radius * 0.56, detail ? 4 : 6, 0.9 + 0.1 * s, (i, p, a, b) => {
+        const t = ((i / count) * turns + s / 3) * 2 * Math.PI;
+        p.addScaledVector(a, Math.cos(t) * radius * 0.5).addScaledVector(b, Math.sin(t) * radius * 0.5);
+      });
+  }
+  function mesh(material) {
+    const geometry = new T.BufferGeometry();
+    geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("normal", new T.Float32BufferAttribute(normals, 3));
+    geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+    geometry.setIndex(index);
+    return new T.Mesh(geometry, material);
+  }
+  return { yarn, cord, mesh };
+}
+
+// Folded swags and corded tiebacks along the proscenium.
 export function drapery(scene, velvet, gold) {
   const tailor = seed(4981);
-  const rope = surface("fabric", 0xe4ac51, 3, 1);
-  function braid(points, radius) {
-    const geo = new T.TubeGeometry(new T.CatmullRomCurve3(points), 64, radius, 7);
-    scene.add(new T.Mesh(geo, rope));
-  }
+  const pace = window.Pace?.level || 0;
+  const silk = new T.MeshStandardMaterial({ color: 0xd99a3c, roughness: 0.52, metalness: 0.18, vertexColors: true });
+  const work = ropework(pace);
+  const P = (x, y, z) => new T.Vector3(x, y, z);
   for (const sign of [-1, 1]) {
-    for (let strand = 0; strand < 3; strand++) {
+    // Each tieback leaves a hook on the wall, crosses the gathered cloth
+    // and goes round its inner edge to come back behind.
+    for (let row = 0; row < 2; row++) {
+      const y = -0.44 - row * 0.05,
+        z = 0.012 * row;
+      work.cord(
+        [
+          P(sign * 3.69, y + 0.1, 0.27),
+          P(sign * 3.6, y + 0.07, 0.31 + z),
+          P(sign * 3.35, y - 0.02, 0.345 + z),
+          P(sign * 3.02, y - 0.09, 0.35 + z),
+          P(sign * 2.72, y - 0.095, 0.335 + z),
+          P(sign * 2.5, y - 0.06, 0.27 + z),
+          P(sign * 2.405, y - 0.035, 0.16),
+          P(sign * 2.45, y - 0.02, 0.03),
+          P(sign * 2.62, y - 0.01, -0.02),
+        ],
+        0.021,
+      );
+    }
+    const hook = new T.Mesh(new T.SphereGeometry(0.036, 14, 10).scale(1, 1, 0.75), gold);
+    hook.position.set(sign * 3.69, -0.365, 0.285);
+    scene.add(hook);
+    // The tassel cord is hitched over both ropes: up the front, over the
+    // top, and down again through its own loop.
+    const x = sign * 2.8,
+      top = -0.5;
+    const head = P(x + sign * 0.012, top - 0.36, 0.415);
+    for (const leg of [-1, 1])
+      work.cord(
+        [
+          P(x + leg * 0.021, top + 0.012, 0.32),
+          P(x + leg * 0.024, top + 0.01, 0.385),
+          P(x + leg * 0.021, top - 0.07, 0.402),
+          P(x + leg * 0.006, top - 0.135, 0.408),
+          P(x + sign * 0.006 + leg * 0.011, top - 0.23, 0.412),
+          P(head.x + leg * 0.007, head.y + 0.03, head.z),
+        ],
+        0.0125,
+        0.036,
+      );
+    // A bound collar where the two legs meet.
+    const ringAt = (cy, r, radius, wraps, spread) => {
       const points = [];
-      for (let i = 0; i <= 28; i++) {
-        const t = i / 28;
-        points.push(
-          new T.Vector3(
-            sign * (2.425 + 1.17 * t),
-            -0.42 - (0.41 + 0.049 * strand) * t * (1 - t) - 0.039 * strand + sign * t * 0.026,
-            0.35 + 0.048 * t * (1 - t) + strand * 0.004,
-          ),
-        );
+      for (let i = 0; i <= wraps * 14; i++) {
+        const a = (i / 14) * 2 * Math.PI;
+        points.push(P(head.x + Math.cos(a) * r, cy - (i / (wraps * 14)) * spread, head.z + Math.sin(a) * r));
       }
-      braid(points, 0.018);
-    }
-    braid(
-      [
-        new T.Vector3(sign * 2.5, -0.49, 0.38),
-        new T.Vector3(sign * 2.67, -0.64, 0.43),
-        new T.Vector3(sign * 2.7, -0.86, 0.36),
-      ],
-      0.019,
+      const curve = new T.CatmullRomCurve3(points);
+      const count = wraps * 16;
+      work.yarn(curve.getSpacedPoints(count), curve.computeFrenetFrames(count), radius, 5, 1);
+    };
+    ringAt(top - 0.13, 0.021, 0.0062, 3, 0.034);
+    // Head: a turned mould covered in cord, then the neck, then the skirt.
+    const profile = [
+      [0.004, 0.034],
+      [0.024, 0.028],
+      [0.041, 0.008],
+      [0.046, -0.018],
+      [0.037, -0.043],
+      [0.025, -0.055],
+      [0.027, -0.066],
+      [0.045, -0.085],
+      [0.052, -0.108],
+    ];
+    const mould = new T.Mesh(
+      new T.LatheGeometry(
+        new T.SplineCurve(profile.map(([r, y]) => new T.Vector2(r, y))).getPoints(26).reverse(),
+        26,
+      ),
+      silk.clone(),
     );
-    // Small bundles hang from the binding, with unequal frayed ends.
-    const tassel = new T.InstancedMesh(new T.CylinderGeometry(0.004, 0.008, 0.24, 5), rope, 84);
-    const tuft = new T.Object3D();
-    for (let n = 0; n < tassel.count; n++) {
-      const u = tailor() - 0.5,
-        v = tailor() - 0.5;
-      tuft.scale.y = 0.87 + tailor() * 0.27;
-      tuft.rotation.set(-v * 0.38, 0, u * 0.39);
-      tuft.position.set(sign * 2.7 + u * 0.098, -0.866 - 0.12 * tuft.scale.y, 0.36 + v * 0.095);
-      tuft.updateMatrix();
-      tassel.setMatrixAt(n, tuft.matrix);
-      tassel.setColorAt(n, new T.Color().setScalar(0.56 + tailor() * 0.63));
+    mould.material.vertexColors = false;
+    mould.material.side = T.DoubleSide;
+    mould.position.copy(head);
+    scene.add(mould);
+    ringAt(head.y - 0.048, 0.029, 0.0052, 3, 0.017);
+    ringAt(head.y - 0.091, 0.052, 0.0045, 2, 0.011);
+    // Skirt of loose threads. They fan out, sag inward and end unevenly.
+    const threads = [190, 110, 60][pace];
+    const flat = {
+      normals: Array(7).fill(P(1, 0, 0)),
+      binormals: Array(7).fill(P(0, 0, 1)),
+    };
+    for (let i = 0; i < threads; i++) {
+      const a = i * 2.39996,
+        r = Math.sqrt((i + 0.5) / threads) * 0.052;
+      const long = 0.17 + tailor() * 0.026,
+        flare = 1.22 + tailor() * 0.3,
+        curl = (tailor() - 0.5) * 0.016;
+      const points = Array.from({ length: 7 }, (_, k) => {
+        const t = k / 6;
+        const q = r * (1 + (flare - 1) * Math.sin(t * 1.7));
+        return P(
+          head.x + Math.cos(a) * q + curl * t * t,
+          head.y - 0.082 - long * t,
+          head.z + Math.sin(a) * q + curl * t * (1 - t),
+        );
+      });
+      work.yarn(points, flat, 0.0031, 4, 0.6 + 0.5 * tailor());
     }
-    const knot = new T.Mesh(new T.SphereGeometry(0.052, 12, 10), gold);
-    knot.position.set(sign * 2.7, -0.86, 0.36);
-    scene.add(tassel, knot);
   }
   for (let bay = -2; bay <= 2; bay++) {
     const geo = new T.PlaneGeometry(1, 1, 65, 30),
@@ -264,14 +386,18 @@ export function drapery(scene, velvet, gold) {
     geo.computeVertexNormals();
     scene.add(new T.Mesh(geo, velvet));
     for (let k = 0; k <= 37; k++) cord.push(fold(k / 37, 0));
-    braid(cord, 0.014);
+    work.cord(cord, 0.0155, 0.042);
   }
+  scene.add(work.mesh(silk));
 }
 
 // The projector is above and behind the eye. Integrate a few lightly
 // scattering samples through its rectangular frustum. The aperture stays
 // clear during playback so haze never covers a dark shot.
 export function projector(scene) {
+  // Seven noise samples on every pixel of the page is the most expensive
+  // thing in the room, and the first to go on a slow machine.
+  if (window.Pace?.level > 1) return () => {};
   const uniforms = { time: { value: 0 }, level: { value: 1 } };
   const beams = new T.Mesh(
     new T.PlaneGeometry(2, 2),

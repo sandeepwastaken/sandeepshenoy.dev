@@ -4,9 +4,10 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Particle Life</title>
-    <link rel="stylesheet" href="./styles.css?v=7e150fb3fd">
-  <link rel="stylesheet" href="/css/transitions.css?v=2d010fa6a3" />
-  <script src="/js/passage.js?v=a1fd88cf26"></script>
+  <link rel="icon" href="../../logo.svg?v=56308f7f33" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css?v=0183ae07eb">
+  <link rel="stylesheet" href="/css/transitions.css?v=69da448ce8" />
+  <script src="/js/passage.js?v=b0f6fc5f67"></script>
 </head>
   <body>
     <main class="app-shell">
@@ -159,6 +160,7 @@
             <div id="channelRow" class="segmented" role="radiogroup" aria-label="Matrix channel"></div>
             <p id="matrixNote" class="section-note">Each row is how that species feels about the one in each column.</p>
             <div id="matrixView" class="matrix-view"></div>
+            <p id="matrixReadout" class="matrix-readout" aria-live="off">Point at a square to read it.</p>
             <div class="button-row">
               <button id="increaseAttractionButton" type="button" class="shift-button is-attract" title="Shift every value on this channel up by 0.1">
                 <span class="shift-icon" aria-hidden="true">+</span> Shift up
@@ -239,6 +241,6 @@
       </aside>
     </main>
 
-    <script type="module" src="./main.js?v=2d9d8f93d1"></script>
+    <script type="module" src="./main.js?v=bf3774627a"></script>
   </body>
 </html>

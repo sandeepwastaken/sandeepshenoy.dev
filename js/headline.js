@@ -9,6 +9,8 @@
   var stage = document.getElementById("chromeCanvas");
   var words = [].slice.call(document.querySelectorAll(".headline .word[data-fx]"));
   if (!chrome || !stage || !words.length) return;
+  // chrome.js swaps its canvas when WebGL is missing or lost.
+  function refresh() { stage = document.getElementById("chromeCanvas") || stage; }
 
   var DPR = Math.min(window.devicePixelRatio || 1, 2);
 
@@ -101,6 +103,7 @@
   var ownerSeq = 0, owner = 0;
 
   function start(make) {
+    refresh();
     var sw = stage.clientWidth, sh = stage.clientHeight;
     if (!sw || !sh || !stage.width) return null;
 

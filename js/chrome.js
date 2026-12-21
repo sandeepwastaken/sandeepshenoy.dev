@@ -11,18 +11,76 @@
   var canvas = document.getElementById("chromeCanvas");
   if (!canvas) return;
 
+  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var pace = window.Pace;
+
+  /* ---------- no GPU ----------
+     Blocked drivers, exhausted contexts and CPU rasterizers all end up
+     here: the same mark, lit in a 2D canvas (chrome-flat.js). */
+  var flat = false;
+  function goFlat() {
+    if (flat) return;
+    flat = true;
+    // A canvas that has held a WebGL context can never return a 2D one.
+    var next = canvas.cloneNode(false);
+    canvas.replaceWith(next);
+    canvas = next;
+    ready = false;
+    drawCubes = null;
+    canvas.style.scale = "";
+    loadMark(360, function (alpha) {
+      import("/js/chrome-flat.js?v=a569256f50").then(function (m) {
+        var field = buildNormalField(alpha, m.size);
+        var scratch = new Image();
+        function finish(ok) {
+          var pixels = null;
+          if (ok) {
+            var c = document.createElement("canvas");
+            c.width = c.height = m.size;
+            var g = c.getContext("2d");
+            g.drawImage(scratch, 0, 0, m.size, m.size);
+            pixels = g.getImageData(0, 0, m.size, m.size).data;
+          }
+          paintFlat = m.painter(canvas, field, pixels);
+          ready = true;
+          if (reduce) requestAnimationFrame(frame);
+        }
+        scratch.onload = function () { finish(true); };
+        scratch.onerror = function () { finish(false); };
+        scratch.src = "/scratch.png?v=f7299d0654";
+      });
+    });
+  }
+  var paintFlat = null, drawCubes = null, ready = false;
+
+  // Rasterize the silhouette once at the size the renderer wants.
+  function loadMark(size, done) {
+    var svgImg = new Image();
+    svgImg.crossOrigin = "anonymous";
+    svgImg.onload = function () {
+      var off = document.createElement("canvas");
+      off.width = off.height = size;
+      var ctx = off.getContext("2d");
+      var box = size * 0.84;
+      var sc = Math.min(box / svgImg.width, box / svgImg.height);
+      var w = svgImg.width * sc, h = svgImg.height * sc;
+      ctx.drawImage(svgImg, (size - w) / 2, (size - h) / 2, w, h);
+      var px = ctx.getImageData(0, 0, size, size).data;
+      var alpha = new Uint8Array(size * size);
+      for (var i = 0; i < size * size; i++) alpha[i] = px[i * 4 + 3];
+      done(alpha);
+    };
+    svgImg.src = "/logo.svg?v=56308f7f33";
+  }
+
   // preserveDrawingBuffer: headline.js samples this canvas each frame
   // for the hover effects (the loop clears explicitly, so no ghosting)
-  var gl = canvas.getContext("webgl", { premultipliedAlpha: true, antialias: true, alpha: true, preserveDrawingBuffer: true });
-  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-  if (!gl) {
-    var img = new Image();
-    img.src = "logo.svg"; img.alt = "";
-    img.style.cssText = "width:78%;height:78%;object-fit:contain;margin:11% auto;display:block;filter:brightness(.85)";
-    canvas.replaceWith(img);
-    return;
-  }
+  var gl = canvas.getContext("webgl", {
+    premultipliedAlpha: true, antialias: !(pace && pace.level), alpha: true,
+    preserveDrawingBuffer: true, failIfMajorPerformanceCaveat: true
+  });
+  if (gl && pace && pace.slowContext(gl)) gl = null;
+  if (gl) canvas.addEventListener("webglcontextlost", function () { goFlat(); });
 
   /* ---------- shaders ---------- */
   var VERT =
@@ -190,7 +248,7 @@
   function compile(type, src) {
     var sh = gl.createShader(type);
     gl.shaderSource(sh, src); gl.compileShader(sh);
-    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) console.warn(gl.getShaderInfoLog(sh));
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh) || "shader");
     return sh;
   }
   function makeProgram(fragSrc, vertSrc) {
@@ -198,12 +256,15 @@
     gl.attachShader(p, compile(gl.VERTEX_SHADER, vertSrc || VERT));
     gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fragSrc));
     gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || "link");
     return p;
   }
-  var prog = makeProgram(FRAG);        // scene pass
-  var progPost = makeProgram(FRAG_POST); // bloom + CA pass
+  var prog, progPost, buf, uTime, uTilt, uTexelPost, sceneTex, sceneFbo, depthBuffer, texture, scratchTexture;
+  function setup() {
+  prog = makeProgram(FRAG);        // scene pass
+  progPost = makeProgram(FRAG_POST); // bloom + CA pass
 
-  var buf = gl.createBuffer();
+  buf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
   [prog, progPost].forEach(function (p) {
@@ -213,23 +274,26 @@
   });
 
   gl.useProgram(prog);
-  var uTime = gl.getUniformLocation(prog, "uTime");
-  var uTilt = gl.getUniformLocation(prog, "uTilt");
+  uTime = gl.getUniformLocation(prog, "uTime");
+  uTilt = gl.getUniformLocation(prog, "uTilt");
   gl.uniform1i(gl.getUniformLocation(prog, "uNormal"), 0);
   gl.uniform1i(gl.getUniformLocation(prog, "uScratch"), 1);
   gl.uniform2f(uTilt, 0, 0);
 
   gl.useProgram(progPost);
-  var uTexelPost = gl.getUniformLocation(progPost, "uTexel");
+  uTexelPost = gl.getUniformLocation(progPost, "uTexel");
   gl.uniform1i(gl.getUniformLocation(progPost, "uScene"), 0);
 
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);   // image row 0 = top of screen
   gl.clearColor(0, 0, 0, 0);
 
   /* offscreen scene target the post pass reads from */
-  var sceneTex = gl.createTexture();
-  var sceneFbo = gl.createFramebuffer();
-  var depthBuffer = gl.createRenderbuffer();
+  sceneTex = gl.createTexture();
+  sceneFbo = gl.createFramebuffer();
+  depthBuffer = gl.createRenderbuffer();
+  texture = gl.createTexture();
+  scratchTexture = gl.createTexture();
+  }
   var fboW = 0, fboH = 0;
   function allocScene(w, h) {
     if (w === fboW && h === fboH) return;
@@ -265,11 +329,8 @@
 
   /* ---------- build a smooth normal map from the silhouette ---------- */
   var TEX = 512;
-  var texture = gl.createTexture();
-  var scratchTexture = gl.createTexture();
   var normalReady = false;
   var scratchReady = false;
-  var ready = false;
 
   function markReady() {
     ready = normalReady && scratchReady;
@@ -323,20 +384,9 @@
     return data;
   }
 
-  var svgImg = new Image();
-  svgImg.crossOrigin = "anonymous";
-  svgImg.onload = function () {
-    var off = document.createElement("canvas");
-    off.width = off.height = TEX;
-    var ctx = off.getContext("2d");
-    var pad = TEX * 0.08, box = TEX - pad * 2;
-    var sc = Math.min(box / svgImg.width, box / svgImg.height);
-    var w = svgImg.width * sc, h = svgImg.height * sc;
-    ctx.drawImage(svgImg, (TEX - w) / 2, (TEX - h) / 2, w, h);
-    var px = ctx.getImageData(0, 0, TEX, TEX).data;
-    var alpha = new Uint8Array(TEX * TEX);
-    for (var i = 0; i < TEX * TEX; i++) alpha[i] = px[i * 4 + 3];
-
+  function loadGpu() {
+  loadMark(TEX, function (alpha) {
+    if (flat) return;
     var field = buildNormalField(alpha, TEX);
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, TEX, TEX, 0, gl.RGBA, gl.UNSIGNED_BYTE, field);
@@ -348,8 +398,11 @@
     if (!reduce && typeof chromeCubes === "function") drawCubes = chromeCubes(gl, alpha, TEX, makeProgram, FRAG);
     normalReady = true;
     markReady();
-  };
-  svgImg.src = "logo.svg";
+  });
+  scratchImg.onload = uploadScratch;
+  scratchImg.onerror = uploadFallbackScratch;
+  scratchImg.src = "/scratch.png?v=f7299d0654";
+  }
 
   var scratchImg = new Image();
   function uploadFallbackScratch() {
@@ -363,7 +416,8 @@
     scratchReady = true;
     markReady();
   }
-  scratchImg.onload = function () {
+  function uploadScratch() {
+    if (flat) return;
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, scratchTexture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, scratchImg);
@@ -373,13 +427,17 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     scratchReady = true;
     markReady();
-  };
-  scratchImg.onerror = uploadFallbackScratch;
-  scratchImg.src = "scratch.png";
+  }
+  if (!gl) goFlat();
+  else {
+    try { setup(); loadGpu(); }
+    catch (error) { console.warn(error); goFlat(); }
+  }
 
   /* ---------- size + render loop ---------- */
   function resize() {
-    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (flat) return;
+    var dpr = Math.min(window.devicePixelRatio || 1, pace && pace.level ? 1.25 : 2);
     // layout size, not getBoundingClientRect — the rect is post-transform,
     // so the cursor tilt would re-allocate the buffer every frame
     var w = Math.max(2, Math.round(canvas.clientWidth * dpr));
@@ -407,7 +465,7 @@
     arena.addEventListener("mouseleave", function () { targX = 0; targY = 0; });
   }
 
-  var drawCubes, phase=0, lastCraftTime=0;
+  var phase=0, lastCraftTime=0, lastFlat=0;
   host.addEventListener("resetMark", function () { phase=0; });
   var start = performance.now();
   // Leave the GPU free for navigation once the mark is offscreen.
@@ -429,7 +487,7 @@
     phase = Math.max(0,Math.min(1,phase+dt*(held?1/850:-1/720)));
     // Expand the drawing area in lockstep with the projection so the
     // outer cubes can drift past the original square without clipping.
-    canvas.style.scale = drawCubes && phase>0 ? String(1+.62*phase) : "";
+    canvas.style.scale = (drawCubes || paintFlat) && phase>0 ? String(1+.62*phase) : "";
     // ease the tilt toward the cursor for a weighty, physical feel
     // while a headline effect runs (headline.js sets .face-forward) the
     // mark eases flat — a forward-facing mark has no tilt to warp
@@ -441,7 +499,13 @@
     host.style.setProperty("--tilt",
       "perspective(900px) rotateY(" + (tiltX * 13).toFixed(3) + "deg)" +
       " rotateX(" + (-tiltY * 13).toFixed(3) + "deg)");
-    if (ready) {
+    if (flat) {
+      // The CPU has other work to do; the light moves slowly enough for 24fps.
+      if (ready && (reduce || now - lastFlat > (phase > 0 ? 30 : 40))) {
+        lastFlat = now;
+        paintFlat(reduce ? 6 : (now - start) * 0.001, tiltX * 0.85, -tiltY * 0.85, reduce ? 0 : phase);
+      }
+    } else if (ready) {
       allocScene(canvas.width, canvas.height);
 
       // pass 1: shade the mark into the offscreen scene texture
@@ -483,5 +547,5 @@
     if (!reduce) requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  if (reduce) { var w8 = setInterval(function () { if (ready) { requestAnimationFrame(frame); clearInterval(w8); } }, 100); }
+  if (reduce && !flat) { var w8 = setInterval(function () { if (ready) { requestAnimationFrame(frame); clearInterval(w8); } }, 100); }
 })();

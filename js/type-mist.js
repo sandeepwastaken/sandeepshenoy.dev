@@ -6,7 +6,7 @@
   let scenes,
     activeUntil = 0,
     trail = [];
-  import("/js/type-scenes.js?v=ed337915a4").then((m) => {
+  import("/js/type-scenes.js?v=6a940167dd").then((m) => {
     scenes = m.scenes();
     if (w) scenes.resize(w, h, cols, rows, cell, line);
   });
@@ -19,7 +19,6 @@
   const symbols = ".,:;·/(){}ioar+tfx0%8#@1";
   const chrome = document.querySelector("#chrome");
   const silhouette = new Image();
-  const mark = chrome.querySelector("canvas, img");
   let code = 0, logoMask, clearSpace, intensity, coverage;
   // Rasterize the artwork once. The fluid grid stays fixed while the plane
   // carrying the silhouette floats, rotates and tilts in perspective.
@@ -43,9 +42,11 @@
     const transform = getComputedStyle(chrome).transform;
     const pose = new DOMMatrix(transform === "none" ? undefined : transform);
     pose.m41 = pose.m42 = 0;
+    // The renderer may swap its canvas, so look the mark up each time.
+    const mark = chrome.querySelector(".chrome__canvas");
     const tilt = getComputedStyle(mark).transform;
     if (tilt !== "none") pose.multiplySelf(new DOMMatrix(tilt));
-    const scale = resolution / (size * (mark.tagName === "IMG" ? 0.78 : 0.84));
+    const scale = resolution / (size * 0.84);
     const inv = pose.inverse();
     // Intersect each screen ray with local z=0. Remove its unknown depth
     // algebraically, so the inner loop needs no DOMPoint allocations.
@@ -79,22 +80,31 @@
       }
     }
   }
-  const levels = 24,
-    step = 1000 / 30;
+  const levels = 24;
+  let pace = window.Pace?.level || 0,
+    step = pace > 1 ? 1000 / 20 : 1000 / 30;
+  const density = () => Math.min(devicePixelRatio, [2, 1.25, 1][pace]);
   const atlas = document.createElement("canvas");
   const pointer = { x: 0, y: 0, dx: 0, dy: 0 };
-  let w, h, cols, rows, cell, line, u, v, dye, oldU, oldV, oldD, p, q, div, curl, atlasSize;
+  let w, h, cols, rows, cell, line, u, v, dye, oldU, oldV, oldD, p, q, div, curl, atlasSize, trim;
   let time = 0,
     visible = true,
     last = 0;
   const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
   const field = () => new Float32Array(cols * rows);
   function glyphs(dpr) {
-    const size = Math.ceil(line * 2.4 * dpr);
+    // Cells only overlap to make room for the glow. Without it each blit
+    // covers a fifth of the area.
+    const size = Math.ceil(line * (pace ? 1.15 : 2.4) * dpr);
     if (atlasSize === size) return;
     atlasSize = size;
     atlas.width = atlasSize * symbols.length;
     atlas.height = atlasSize * levels * 4;
+    // Dim letters glow less, and most of the field is dim. Cutting each blit
+    // to the glow it has spares about half of the pixels.
+    trim = Array.from({ length: levels }, (_, j) =>
+      Math.max(0, Math.floor((size - (line * 1.15 + (pace ? 0 : 3 * (1 + (4 * j) / (levels - 1)))) * dpr) / 2)),
+    );
     const g = atlas.getContext("2d");
     g.textAlign = "center";
     g.textBaseline = "middle";
@@ -106,7 +116,7 @@
       // Bake the lens split in four radial directions so each cell still
       // needs one blit. Red bends inward, blue outward, like the chrome.
       const offset = dpr * (0.45 + 0.6 * a);
-      const opacity = 0.024 + 0.39 * a;
+      const opacity = 0.024 + 0.47 * a;
       for (let q = 0; q < 4; q++) {
         const dx = q % 2 ? offset : -offset,
           dy = q < 2 ? -offset * 0.47 : offset * 0.47;
@@ -117,7 +127,7 @@
           g.fillStyle = "rgb(" + silver + " " + silver + " " + silver + ")";
           g.globalAlpha = opacity * 0.82;
           g.shadowColor = "rgb(230 230 231 / 63%)";
-          g.shadowBlur = dpr * (1 + 4 * a);
+          g.shadowBlur = pace ? 0 : dpr * (1 + 4 * a);
           g.fillText(symbols[i], x, y);
           g.shadowBlur = 0;
           g.shadowColor = "transparent";
@@ -250,13 +260,13 @@
     w = hero.clientWidth;
     // Belt and braces: never simulate more than ~2 screens of grid.
     h = Math.min(hero.clientHeight, Math.max(innerHeight, 600) * 2);
-    const dpr = Math.min(devicePixelRatio, 2);
+    const dpr = density();
     canvas.width = w * dpr;
     canvas.height = h * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const headline = hero.querySelector(".headline").getBoundingClientRect();
     canvas.style.setProperty("--mist-title", headline.top - hero.getBoundingClientRect().top + "px");
-    line = clamp(Math.round(w / 122), 10, 16);
+    line = clamp(Math.round((w / 122) * [1, 1.12, 1.35][pace]), 10, 20);
     cell = Math.round(line * 0.74);
     cols = 2 + Math.ceil(w / cell);
     rows = 2 + Math.ceil(h / line);
@@ -274,13 +284,11 @@
         u[k] = 0.53 * Math.sin(j * 0.21) + 0.38 * Math.cos(j * 0.45);
         v[k] = 0.48 * Math.cos(i * 0.19) + 0.28 * Math.sin(i * 0.42);
       }
-    for (let i = 0; i < 28; i++) advance();
+    for (let i = 0; i < [28, 12, 5][pace]; i++) advance();
   }
-  let lastMove = 0,
-    pressed = false;
+  let lastMove = 0;
   function stir(e) {
     if (!w || e.target.closest("a,button")) return;
-    if (e.type === "pointerdown") pressed = true;
     const rect = hero.getBoundingClientRect();
     const x = (e.clientX - rect.left) / cell,
       y = (e.clientY - rect.top) / line;
@@ -288,7 +296,7 @@
       continuous = now - lastMove < 135;
     const dx = continuous ? x - pointer.x : 0,
       dy = continuous ? y - pointer.y : 0;
-    if (e.type === "pointermove" && continuous && Math.hypot(dx, dy) < 0.12) return;
+    if (continuous && Math.hypot(dx, dy) < 0.12) return;
     lastMove = now;
     activeUntil = now + 1400;
     pointer.x = x;
@@ -301,14 +309,18 @@
     if (trail.length > 40) trail = trail.slice(-40);
   }
   hero.addEventListener("pointermove", stir);
-  hero.addEventListener("pointerdown", stir);
-  for (const type of ["pointerup", "pointercancel", "blur"]) addEventListener(type, () => (pressed = false));
+  // A click, not a press, so a finger that starts a scroll never switches.
+  hero.addEventListener("click", (e) => {
+    if (e.target.closest("a,button") || String(getSelection())) return;
+    const rect = hero.getBoundingClientRect();
+    scenes?.skip(e.clientX - rect.left, e.clientY - rect.top);
+  });
   function frame(now) {
     requestAnimationFrame(frame);
     if (!visible || !w || now - last < step - 1) return;
     const dt = Math.min(0.085, (now - last) / 1000);
     last = now;
-    const active = pressed || now < activeUntil;
+    const active = now < activeUntil;
     const coding = !!coverage && chrome.classList.contains("in-field");
     if (coding || code > 0) projectLogo(true);
     code = clamp(code + dt * (coding ? 2.4 : -2.9), 0, 1);
@@ -320,7 +332,7 @@
       pointer.dx = pointer.dy = 0;
     }
     ctx.clearRect(0, 0, w, h);
-    const ratio = Math.min(devicePixelRatio, 2);
+    const ratio = density();
     const sz = atlasSize / ratio;
     const response = 1 - Math.exp(-dt * (active ? 28 : 17));
     for (let j = 1; j < rows - 1; j++)
@@ -343,20 +355,32 @@
           local * mask > 0.4 && k % 3
             ? symbols.indexOf((k + Math.floor(time * 4 + j * 0.6)) % 2 ? "0" : "1")
             : (Math.floor(d * 13) + ((k * 137 + i * j) % 9)) % symbols.length;
+        const cut = trim[level],
+          side = atlasSize - cut * 2;
         ctx.drawImage(
           atlas,
-          col * atlasSize,
-          (quadrant * levels + level) * atlasSize,
-          atlasSize,
-          atlasSize,
-          Math.round(((i - 0.5) * cell - sz / 2) * ratio) / ratio,
-          Math.round(((j - 0.5) * line - sz / 2) * ratio) / ratio,
-          sz,
-          sz,
+          col * atlasSize + cut,
+          (quadrant * levels + level) * atlasSize + cut,
+          side,
+          side,
+          (Math.round(((i - 0.5) * cell - sz / 2) * ratio) + cut) / ratio,
+          (Math.round(((j - 0.5) * line - sz / 2) * ratio) + cut) / ratio,
+          side / ratio,
+          side / ratio,
         );
       }
   }
-  new ResizeObserver(resize).observe(hero);
+  window.Pace?.changed((level) => {
+    pace = level;
+    if (level > 1) step = 1000 / 20;
+    resize();
+  });
+  new ResizeObserver(() => {
+    // A phone's address bar changes the height by a few rows as it hides.
+    // Rebuilding the field for that would restart the scene mid-scroll.
+    if (w === hero.clientWidth && Math.abs(h - hero.clientHeight) < 2) return;
+    resize();
+  }).observe(hero);
   new IntersectionObserver(([entry]) => (visible = entry.isIntersecting)).observe(hero);
   requestAnimationFrame(frame);
 })();

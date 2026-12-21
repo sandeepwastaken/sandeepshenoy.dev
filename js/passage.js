@@ -44,43 +44,53 @@
         }
       }
     } catch {}
-    // Pre-transition pages and storage-restricted browsers send no point.
-    // In that case expand from the center only on internal navigation.
     if (!viewTransition && !clicked) {
-      const nav = performance.getEntriesByType("navigation")[0];
-      if (nav?.type !== "navigate" || !document.referrer.startsWith(location.origin + "/")) return;
+      root.classList.remove("closed", "arriving");
+      return;
     }
     // Expand just far enough to cover the most distant corner.
     const reach = Math.hypot(innerWidth * Math.max(x, 1 - x), innerHeight * Math.max(y, 1 - y));
     root.style.setProperty("--entry", 100 * x + "% " + 100 * y + "%");
     root.style.setProperty("--reach", Math.ceil(reach + 2) + "px");
-    // If the browser skips the cross-document capture, still expand the
-    // incoming page from the same click. Never replay it on a reload.
-    function fallback() {
-      if (!Element.prototype.animate) return;
-      if (!document.body) {
-        document.addEventListener("DOMContentLoaded", fallback, { once: true });
-        return;
-      }
-      const origin = innerWidth * x + "px " + (scrollY + innerHeight * y) + "px";
-      document.body.animate(
-        [
-          { clipPath: "circle(0px at " + origin + ")" },
-          { clipPath: "circle(" + Math.ceil(reach + 2) + "px at " + origin + ")" },
-        ],
-        { duration: 720, easing: "cubic-bezier(.32,.03,.16,1)" },
-      );
+    if (viewTransition) {
+      // A browser that gives up on the capture has already shown the page.
+      // Leave it there: hiding it again to play the circle is a flash.
+      viewTransition.ready.catch(() => {});
+      root.classList.add("arriving");
+      viewTransition.finished.finally(arrive);
+      return;
     }
-    if (!viewTransition) return fallback();
-    viewTransition.ready.catch(fallback);
-    root.classList.add("arriving");
-    viewTransition.finished.finally(() => root.classList.remove("arriving"));
+    const open = () => {
+      const origin = innerWidth * x + "px " + (scrollY + innerHeight * y) + "px";
+      root.classList.add("arriving");
+      root.classList.remove("closed");
+      const circle = (r) => ({ clipPath: "circle(" + r + "px at " + origin + ")" });
+      const run = document.body.animate([circle(0), circle(Math.ceil(reach + 2))], {
+        duration: 720,
+        easing: "cubic-bezier(.4,0,.16,1)",
+      });
+      run.finished.catch(() => {}).then(arrive);
+    };
+    if (document.readyState === "loading") addEventListener("DOMContentLoaded", open, { once: true });
+    else open();
   }
-  if ("onpagereveal" in window) addEventListener("pagereveal", reveal);
+  // Rooms wait for this before they start heavy work.
+  function arrive() {
+    root.classList.remove("arriving");
+    dispatchEvent(new Event("arrived"));
+  }
+  const native = "onpagereveal" in window && window.CSSViewTransitionRule;
+  if (native) addEventListener("pagereveal", (e) => e.viewTransition && reveal(e));
   else {
-    document.addEventListener("DOMContentLoaded", reveal, { once: true });
-    addEventListener("pageshow", (event) => {
-      if (event.persisted) reveal(event);
-    });
+    let point;
+    try {
+      point = JSON.parse(sessionStorage.getItem(key));
+    } catch {}
+    if (Element.prototype.animate && point && Date.now() - point.time < 5000) {
+      root.classList.add("closed", "arriving");
+      reveal({});
+      // Whatever goes wrong, never leave the page behind a closed circle.
+      setTimeout(() => root.classList.remove("closed"), 2500);
+    }
   }
 })();

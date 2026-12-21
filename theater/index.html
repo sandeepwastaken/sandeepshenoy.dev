@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>The Theater - Sandeep Shenoy</title>
-  <meta name="description" content="A Three.js cinema for Sandeep Shenoy's films — slot in a cassette and watch, from the best seat in the house." />
+  <meta name="description" content="A small cinema in the browser. Open a video and watch it from the best seat in the house." />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -12,9 +12,11 @@
 
   <link rel="icon" href="/logo.svg?v=56308f7f33" type="image/svg+xml" />
   <link rel="stylesheet" href="/css/style.css?v=3472023e50" />
-  <link rel="stylesheet" href="/css/theater.css?v=64f2c79940" />
-  <link rel="stylesheet" href="/css/transitions.css?v=2d010fa6a3" />
-  <script src="/js/passage.js?v=a1fd88cf26"></script>
+  <link rel="stylesheet" href="/css/theater.css?v=5f568c67ad" />
+  <link rel="stylesheet" href="/css/transitions.css?v=69da448ce8" />
+  <script src="/js/pace.js?v=aa32714bb3"></script>
+  <script src="/js/room.js?v=a8a9d4c9ce"></script>
+  <script src="/js/passage.js?v=b0f6fc5f67"></script>
   <script type="importmap">
     {
       "imports": {
@@ -23,7 +25,20 @@
       }
     }
   </script>
-  <script type="module" blocking="render" src="/js/theater.js?v=a492406d19"></script>
+  <script type="module">
+    let loaded = false;
+    const load = () => import("/js/theater.js?v=dd774b3f1b").then(() => (loaded = true));
+    window.Room.enter({
+      canvas: document.getElementById("theaterCanvas"),
+      build: load,
+      // Losing the GPU midway only costs the seats: the film is not drawn by it.
+      flat: () => {
+        if (loaded) return;
+        window.ROOM_FLAT = true;
+        return load().catch(() => location.search || location.replace("?flat"));
+      },
+    });
+  </script>
 </head>
 <body class="theater-page">
   <header class="page-top theater-top" id="top">
@@ -40,6 +55,10 @@
 
   <main class="theater-shell" aria-label="The Theater">
     <!-- The WebGL room has a transparent opening for the CSS3D player. -->
+    <picture class="theater-still">
+      <source media="(max-width: 900px) and (max-aspect-ratio: 98/100)" srcset="/images/rooms/theater-tall.webp?v=3320e55850" />
+      <img src="/images/rooms/theater.webp?v=bdb1cfd40d" alt="" fetchpriority="high" />
+    </picture>
     <canvas id="theaterCanvas" class="theater-canvas" aria-hidden="true"></canvas>
     <div id="screenLayer" class="theater-screen-layer" aria-hidden="false"></div>
     <div class="theater-vignette" aria-hidden="true"></div>
@@ -47,16 +66,19 @@
     <section class="theater-intro" id="theaterIntro">
       <p class="theater-kicker">Sandeep Shenoy</p>
       <h1>The Theater</h1>
-      <p class="theater-hint">Slot in a cassette&nbsp;<span aria-hidden="true">→</span></p>
+      <p class="theater-hint" id="theaterHint">Your film, best seat in the house.</p>
+      <button class="theater-open" id="openVideo" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7V5z" fill="currentColor"/></svg>
+        <span>Open a video</span>
+      </button>
+      <input type="file" accept="video/*" hidden id="videoFile">
     </section>
 
     <!-- Cassette rack: pickable, scrollable menu on the right -->
-    <aside class="cassette-rack" id="cassetteRack" aria-label="Cassette library">
+    <aside class="cassette-rack" id="cassetteRack" aria-label="Cassette library" hidden>
       <div class="cassette-rack__head">
         <span class="cassette-rack__title">Cassettes</span>
         <span class="cassette-rack__count" id="cassetteCount"></span>
-        <button id="openVideo" type="button">Open video</button>
-        <input type="file" accept="video/*" hidden id="videoFile">
       </div>
       <div class="cassette-rack__list" id="cassetteList" role="listbox" aria-label="Films" tabindex="0"></div>
     </aside>
@@ -96,13 +118,12 @@
       </button>
     </div>
 
-    <div class="theater-loading" id="theaterLoading" role="status" aria-live="polite">Entering the theater</div>
+    <div class="theater-loading is-hidden" id="theaterLoading" role="status" aria-live="polite"></div>
     <div class="theater-sound-note" id="soundNote" hidden>Tap to enable sound</div>
   </main>
 
-  <script src="/data.js?v=432228951d"></script>
+  <script src="/data.js?v=35a83b8747"></script>
   <script src="/js/site.js?v=9eca6608ea"></script>
 
-  <script async src="https://www.youtube.com/iframe_api"></script>
 </body>
 </html>

@@ -31,8 +31,8 @@
    around you sounds like a big empty house.
    ============================================================ */
 import * as THREE from "three";
-import { leaderCard,projector } from "./auditorium.js?v=c692e15898";
-import { cinema } from "./cinema.js?v=d55193c677";
+import { leaderCard,projector } from "./auditorium.js?v=29f5d67f4f";
+import { cinema } from "./cinema.js?v=e5ba474ecf";
 import { CSS3DRenderer, CSS3DObject } from "three/addons/CSS3DRenderer.js";
 import { RectAreaLightUniformsLib } from "three/addons/RectAreaLightUniformsLib.js";
 
@@ -48,7 +48,7 @@ const CONFIG = {
   seatOffsetX:  num("x", 0),       // on the centre line — off-axis keystones
   eyeRise:      num("y", 0.08),   // eye height relative to screen centre
   aimRise:      num("aim", -0.36), // look down a little, to bring seats in
-  shake:        reduceMotion ? 0 : 1
+  shake:        reduceMotion || window.ROOM_FLAT ? 0 : 1
 };
 
 /* ---------- films from data.js ---------- */
@@ -99,13 +99,17 @@ const els = {
   icMute: document.querySelector("#btnMute .ic-mute")
 };
 
-if (!films.length) loading.textContent = "No films in data.js";
+const pace = () => window.Pace?.level || 0;
 
 /* ============================================================
    RENDERERS
    ============================================================ */
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
+// Set by the page when there is no GPU to draw with. The still stands in
+// for the room and the film is still placed on its screen in 3D by CSS.
+const flat = !!window.ROOM_FLAT;
+const renderer = flat ? { setPixelRatio() {}, setSize() {}, setClearColor() {}, render() {} } : new THREE.WebGLRenderer({ canvas, antialias: pace() < 2, alpha: true, powerPreference: "high-performance" });
+const density = () => Math.min(window.devicePixelRatio || 1, [1.7, 1.1, 0.8][pace()]);
+renderer.setPixelRatio(density());
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setClearColor(0x000000, 0);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -121,7 +125,7 @@ screenLayer.appendChild(cssRenderer.domElement);
 
 const scene = new THREE.Scene();
 scene.fog=new THREE.FogExp2(0x321815,.047);
-const projectLight=projector(scene);
+const projectLight=flat?()=>{}:projector(scene);
 const cssScene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(CONFIG.fov, window.innerWidth / window.innerHeight, 0.05, 200);
 
@@ -176,7 +180,10 @@ function fitScreen() {
 }
 
 function layoutTheater() {
-  cinema(scene, rig, fixtureMats);
+  if (flat) {
+    rig.filmW = 4.22;
+    rig.filmH = (rig.filmW * 9) / 16;
+  } else cinema(scene, rig, fixtureMats);
   fitScreen();
   screenLight.width = rig.filmW;
   screenLight.height = rig.filmH;
@@ -227,7 +234,7 @@ function mountScreen() {
   filmIdle.className = "screen-el__idle";
   filmIdle.innerHTML =
     '<img class="screen-idle__mark" src="/logo.svg?v=56308f7f33" alt="" />' +
-    '<p class="screen-idle__msg">Sandeep Shenoy</p><p class="screen-title">The Screening Room</p><p class="screen-idle__msg">Select a cassette to begin</p>';
+    '<p class="screen-idle__msg">Sandeep Shenoy</p><p class="screen-title">The Screening Room</p><p class="screen-idle__msg">' + (films.length ? "Select a cassette to begin" : "Open a video to begin") + '</p>';
 
   filmIdle.prepend(leaderCard());
   filmWrap.append(scaler, filmCover, filmIdle);
@@ -346,6 +353,10 @@ let soundUnlocked = false;
 let muted = true;          // the player is created muted so autoplay is allowed
 
 async function buildPlayer() {
+  if (!films.length) return;
+  const api = document.createElement("script");
+  api.src = "https://www.youtube.com/iframe_api";
+  document.head.append(api);
   const YT = await ytReady;
   youtube = new YT.Player("ytplayer", {
     videoId: films[0].id,
@@ -454,10 +465,18 @@ function closeLocalVideo(){
 // clip when an embed is unavailable. A blob URL stays in this browser.
 const videoFile = document.getElementById("videoFile");
 document.getElementById("openVideo").onclick = () => videoFile.click();
+addEventListener("dragover", (e) => e.preventDefault());
+addEventListener("drop", (e) => {
+  e.preventDefault();
+  const file = [...e.dataTransfer.files].find((f) => f.type.startsWith("video/"));
+  if (file) screenFile(file);
+});
 videoFile.onchange = () => {
-  const file = videoFile.files[0];
-  if (!file || !filmWrap) return;
+  screenFile(videoFile.files[0]);
   videoFile.value = "";
+};
+function screenFile(file) {
+  if (!file || !filmWrap) return;
   closeLocalVideo();
   if (youtubeReady) youtube.pauseVideo();
   const v = document.createElement("video");
@@ -501,7 +520,7 @@ videoFile.onchange = () => {
   booth.classList.add("is-ready");
   updateVolUI();
   player.playVideo();
-};
+}
 
 function loadFilm(index, { fromUser = true } = {}) {
   closeLocalVideo();
@@ -546,6 +565,10 @@ function setLoaded(index) {
    CASSETTE RACK
    ============================================================ */
 function buildRack() {
+  const many = films.length > 1;
+  els.prev.hidden = els.next.hidden = !many;
+  document.getElementById("cassetteRack").hidden = !films.length;
+  if (films.length) document.getElementById("theaterHint").textContent = "Slot in a cassette, or bring your own film.";
   rackCount.textContent = films.length + (films.length === 1 ? " film" : " films");
   films.forEach((f, i) => {
     const c = document.createElement("button");
@@ -585,6 +608,7 @@ async function enrichTitle(f, node) {
 
 let introDimmed = false;
 function dimIntro() {
+  document.documentElement.classList.add("lights-down");
   if (introDimmed || !intro) return;
   introDimmed = true;
   intro.classList.add("is-dimmed");
@@ -604,6 +628,7 @@ els.play.addEventListener("click", () => {
   // from the idle slide, play means "start the show" — roll the cassette
   // that's sitting in the deck
   if (!showStarted) { loadFilm(currentIndex); paintPlayIcon(true); return; }
+  if (localVideo?.ended) localVideo.currentTime = 0;
   if (isPlaying) player.pauseVideo(); else player.playVideo();
   paintPlayIcon(!isPlaying);   // answer the click now; the state event confirms
 });
@@ -869,7 +894,8 @@ function updateDust(dt) {
 let lastRender = 0;
 function animate(now = performance.now()) {
   requestAnimationFrame(animate);
-  if (document.hidden || (lastRender && document.documentElement.classList.contains("arriving") && now-lastRender < 100)) return;
+  // Breathing and dust do not need 60 frames on a machine that is struggling.
+  if (document.hidden || (pace() && now - lastRender < 31)) return;
   lastRender = now;
   const dt = Math.min(clock.getDelta(), 0.05);
   updateLight(dt);
@@ -880,6 +906,10 @@ function animate(now = performance.now()) {
   renderer.render(scene, camera);
   updateBooth();
 }
+window.Pace?.changed(() => {
+  renderer.setPixelRatio(density());
+  renderer.setSize(innerWidth, innerHeight);
+});
 
 /* ============================================================
    ROOM FOLEY
@@ -945,7 +975,7 @@ function playTick() {
    ============================================================ */
 window.addEventListener("resize", () => {
   fitScreen();
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
+  renderer.setPixelRatio(density());
   renderer.setSize(window.innerWidth, window.innerHeight);
   cssRenderer.setSize(window.innerWidth, window.innerHeight);
 });
@@ -954,10 +984,14 @@ window.addEventListener("resize", () => {
    GO — last, so every binding above is live before init() runs
    ============================================================ */
 async function init() {
-  if (!films.length) return;
   buildRack();
   buildDust();
-  loadFilmColors(films[0]);
+  if (films.length) loadFilmColors(films[0]);
+  // The screen is lettered in this face, and must not change under the eye.
+  await Promise.race([
+    Promise.all([document.fonts?.load('italic 40px "Instrument Serif"'), document.fonts?.load('16px Inter')]).catch(() => {}),
+    new Promise((r) => setTimeout(r, 1500)),
+  ]);
   try {
     layoutTheater();
     mountScreen();
@@ -966,9 +1000,10 @@ async function init() {
     rig.ready = true;
     animate();
   } catch (err) {
+    if (!flat) throw err;
     console.error(err);
     loading.textContent = "Theater failed to load";
     loading.classList.remove("is-hidden");
   }
 }
-init();
+await init();

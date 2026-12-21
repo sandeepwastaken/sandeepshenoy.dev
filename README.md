@@ -11,14 +11,14 @@ This is my personal portfolio website. It shows my work in web design, coding, a
 - `js/` has the scripts that control animations and page behavior.
 - `projects/` has separate project pages and demos.
 - `gallery/`, `art/`, `resume/`, and `theater/` hold other parts of the site.
-- `toolkit/` contains the PDF organizer, image converters, text utilities and ZIP creator. File processing runs in the browser.
+- `toolkit/` holds the file tools. Categories and their tools are listed in `data.js`; `toolkit.js` says what each one accepts and saves, `convert.js` handles PDFs and images, and `formats.js` reads and writes documents, spreadsheets, subtitles and audio. Everything runs in the browser.
 - `api/` and some project folders include PHP files for server features.
 
 ## How To Run It
 
 For a static preview at http://127.0.0.1:8791/ with fresh HTML, scripts and styles on each visit, run `python3 .tools/preview.py` with Python 3.9 or newer.
 
-Use a local HTTP server for ES modules and workers. The gallery and theater generate their rooms with Three.js. Theater cassettes use YouTube. Open video plays a local file in the same room.
+Use a local HTTP server for ES modules and workers. The gallery and theater generate their rooms with Three.js. The theater plays a local file with Open video; YouTube cassettes appear when `data.js` lists any. When WebGL is missing or slow, the logo, gallery and theater switch to lighter versions (`js/pace.js`). Add `?pace=0`, `1` or `2` to a page to force a level.
 
 For PHP features, run the site with a local PHP server:
 

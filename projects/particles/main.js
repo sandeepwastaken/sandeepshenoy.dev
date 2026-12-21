@@ -1,6 +1,6 @@
 import { CONFIG } from "./config.js?v=8bf2555fbb";
 import { Simulation } from "./simulation.js?v=083c5d8e9b";
-import { UI } from "./ui.js?v=19a920b0a3";
+import { UI } from "./ui.js?v=9ab8d92200";
 import { wrap } from "./utils.js?v=ef06dd50d1";
 
 /** Ring colour per brush, matching the tool buttons in the panel. */
@@ -38,6 +38,8 @@ class Renderer {
     // followed through a crowded world. Held as the species object rather than
     // its id, because ids are reassigned when extinct lineages are retired.
     this.highlightSpecies = null;
+    // Two species picked out while their square in the matrix is hovered.
+    this.highlightPair = null;
     // Cursor position in world space, kept current whenever the pointer is over
     // the canvas so the brush ring can be drawn even before a drag starts.
     this.pointerWorld = { x: 0, y: 0, inside: false };
@@ -262,13 +264,15 @@ class Renderer {
     const py = pool.y;
 
     const highlight = this.highlightSpecies;
+    const pair = this.highlightPair;
 
     for (let s = 0; s < speciesCount; s++) {
       const bucketStart = offsets[s];
       const bucketEnd = offsets[s + 1];
       if (bucketStart === bucketEnd) continue;
 
-      ctx.globalAlpha = !highlight || species[s] === highlight ? 1 : 0.12;
+      const shown = pair ? species[s] === pair[0] || species[s] === pair[1] : !highlight || species[s] === highlight;
+      ctx.globalAlpha = shown ? 1 : 0.12;
       ctx.fillStyle = species[s].color;
       ctx.beginPath();
 

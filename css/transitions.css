@@ -1,40 +1,49 @@
-/* One capture per document. The expanding clip and transforms need no
-   full-screen blur or additional snapshots of the logo. */
+/* One capture per document and one moving part: the circle. Neither page is
+   scaled, filtered or faded, so whatever both share (the mark, the page
+   colour) keeps exactly the same pixels from the first frame to the last. */
+html {
+  background-color: #050505;
+}
 @media (prefers-reduced-motion: no-preference) {
   @view-transition {
     navigation: auto;
   }
   ::view-transition-group(root) {
-    animation-duration: 0.72s;
+    animation: none;
+  }
+  ::view-transition-image-pair(root) {
+    isolation: auto;
   }
   ::view-transition-old(root),
   ::view-transition-new(root) {
     mix-blend-mode: normal;
-    transform-origin: var(--entry, 50% 50%);
-    animation: recede 0.72s cubic-bezier(0.32, 0.03, 0.16, 1) both;
+    animation: none;
+  }
+  ::view-transition-old(root) {
+    z-index: 0;
+    /* Holds the outgoing page until the circle has covered it. */
+    animation: hold 0.72s both;
   }
   ::view-transition-new(root) {
-    animation-name: aperture;
+    z-index: 1;
+    animation: aperture 0.72s cubic-bezier(0.4, 0, 0.16, 1) both;
   }
-  @keyframes recede {
+  @keyframes hold {
     to {
-      transform: scale(1.085);
-      filter: brightness(0.62);
+      opacity: 1;
     }
   }
   @keyframes aperture {
     from {
       clip-path: circle(0px at var(--entry, 50% 50%));
-      transform: scale(0.95);
     }
     to {
       clip-path: circle(var(--reach, 145vmax) at var(--entry, 50% 50%));
-      transform: scale(1);
     }
   }
-  /* Show the site's background outside the circle when a browser has
-     no outgoing capture to place below the new page. */
-  html {
-    background-color: #050505;
+  /* Browsers without cross-document transitions: passage.js closes the
+     circle before the first paint, then opens it on the finished page. */
+  html.closed body {
+    clip-path: circle(0px at 50% 50%);
   }
 }

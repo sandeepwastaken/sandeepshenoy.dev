@@ -1,5 +1,5 @@
 import * as T from "three";
-import { seed } from "./materials.js?v=742c692553";
+import { seed } from "./materials.js?v=ecddcd9a7d";
 
 // Render the sky, ridges and birds into a shared view. The lake samples that
 // view each frame so the moving birds and the parallax stay in the reflection.
@@ -180,19 +180,29 @@ export function valley() {
   );
   screen.frustumCulled = false;
   screen.renderOrder = -100;
+  let drawn = -9,
+    at = 0;
   return {
     screen,
     resize(ar) {
       const u = Math.min(1, ar / (w / h)),
         v = Math.min(1, w / h / ar);
-      uniforms.crop.value.set(u, v, (1 - u) * 0.22, (1 - v) * 0.5);
-      const k = Math.min(1, Math.max(0.5, (innerHeight * devicePixelRatio) / h / v));
+      uniforms.crop.value.set(u, v, (1 - u) * (ar < 0.95 ? 0.22 : 0.5), (1 - v) * 0.5);
+      const pace = window.Pace?.level || 0;
+      const k = Math.min([1, 0.6, 0.4][pace], Math.max(0.4, (innerHeight * devicePixelRatio) / h / v));
+      drawn = -9;
       target.setSize(Math.round(w * k), Math.round(h * k));
     },
     render(renderer, travel, time) {
+      uniforms.time.value = time;
+      // Distant ridges and birds barely change between frames. The water
+      // still moves on every one.
+      const pace = window.Pace?.level || 0;
+      if (pace && time - drawn < 0.09 && Math.abs(travel - at) < 0.004) return;
+      drawn = time;
+      at = travel;
       eye.position.x = travel * 1080;
       birds(time, eye.position.x);
-      uniforms.time.value = time;
       renderer.setRenderTarget(target);
       renderer.render(landscape, eye);
       renderer.setRenderTarget(null);
