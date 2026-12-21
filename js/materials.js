@@ -1,6 +1,6 @@
 import * as T from "three";
-import { pixelsFor } from "./texture-field.js?v=4b01bce770";
-export { seed } from "./texture-field.js?v=4b01bce770";
+import { pixelsFor } from "./texture-field.js?v=48afd177b4";
+export { seed } from "./texture-field.js?v=48afd177b4";
 
 const patterns = new Map();
 let worker;
@@ -27,7 +27,7 @@ function prepare(kind) {
   patterns.set(kind, entry);
   try {
     if (!worker) {
-      worker = new Worker(new URL("./texture-field.js?v=4b01bce770", import.meta.url), { type: "module" });
+      worker = new Worker(new URL("./texture-field.js?v=48afd177b4", import.meta.url), { type: "module" });
       worker.onmessage = ({ data }) => finish(data.kind, data.pattern);
       worker.onerror = () => {
         for (const [key, item] of patterns) if (!item.pattern) finish(key, pixelsFor(key));
@@ -39,9 +39,9 @@ function prepare(kind) {
   }
   return entry;
 }
-export function surface(kind, color, repeatX = 1, repeatY = 1) {
+const textures = (kind, repeatX, repeatY) => {
   const entry = prepare(kind);
-  function texture(channel, placeholder) {
+  return function texture(channel, placeholder) {
     const key = [channel, repeatX, repeatY].join(":");
     if (entry.textures.has(key)) return entry.textures.get(key);
     const size = entry.pattern?.size || 1;
@@ -56,7 +56,11 @@ export function surface(kind, color, repeatX = 1, repeatY = 1) {
     map.needsUpdate = true;
     entry.textures.set(key, map);
     return map;
-  }
+  };
+};
+export const waves = () => textures("water", 1, 1)("color", [128, 128, 128, 128]);
+export function surface(kind, color, repeatX = 1, repeatY = 1) {
+  const texture = textures(kind, repeatX, repeatY);
   const map = texture("color", [184, 184, 184, 255]);
   const relief =
     kind === "fabric"

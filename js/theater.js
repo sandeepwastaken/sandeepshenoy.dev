@@ -31,8 +31,8 @@
    around you sounds like a big empty house.
    ============================================================ */
 import * as THREE from "three";
-import { leaderCard,projector } from "./auditorium.js?v=29f5d67f4f";
-import { cinema } from "./cinema.js?v=e5ba474ecf";
+import { leaderCard,projector } from "./auditorium.js?v=084ac11809";
+import { cinema } from "./cinema.js?v=9b19f04cd8";
 import { CSS3DRenderer, CSS3DObject } from "three/addons/CSS3DRenderer.js";
 import { RectAreaLightUniformsLib } from "three/addons/RectAreaLightUniformsLib.js";
 

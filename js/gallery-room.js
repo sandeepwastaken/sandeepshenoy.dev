@@ -1,31 +1,32 @@
 import * as T from "three";
 import { moulding } from "./moulding.js?v=68d2ab4f56";
-import { suspend } from "./suspension.js?v=dad5372da6";
+import { suspend } from "./suspension.js?v=b1ed9bd9db";
 import { viewer } from "./art-viewer.js?v=f4a4293c4d";
-import { garden } from "./garden.js?v=3e6105a7dd";
-import { valley } from "./valley.js?v=0aacccb7eb";
-import { surface, glowTexture, seed } from "./materials.js?v=ecddcd9a7d";
+import { garden } from "./garden.js?v=2d6d5aa83a";
+import { lens } from "./lens.js?v=e183b0ba05";
+import { valley } from "./valley.js?v=e7c6815b79";
+import { surface, glowTexture, seed } from "./materials.js?v=95d6bec91e";
 
 
-export function build(ui) {
+export async function build(ui) {
   const { S, pieces, $, canvas, modal, pane, reduce, bay, last, num, mounts, show, setZoom } = ui;
   const pace = () => window.Pace?.level || 0;
-  let x, target;
-  const renderer = new T.WebGLRenderer({ canvas, antialias: pace() < 2, powerPreference: "high-performance" });
+  let x, target, film;
+  const renderer = new T.WebGLRenderer({ canvas, antialias: pace() > 1, powerPreference: "high-performance" });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = pace() ? T.PCFShadowMap : T.PCFSoftShadowMap;
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(45, 1, 0.1, 100);
   const sky = valley();
   scene.add(sky.screen);
-  const sun = new T.DirectionalLight(0xffde9e, 2.45);
+  const sun = new T.DirectionalLight(0xffc888, 6.2);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(pace() ? 1024 : 2048);
   Object.assign(sun.shadow.camera, { left: -11, right: 11, bottom: -7, top: 7, near: 0.1, far: 35 });
   sun.shadow.normalBias = 0.018;
   sun.shadow.bias = -0.00018;
-  scene.add(sun, sun.target, new T.HemisphereLight(0xffebd6, 0xd89e88, 1.42));
-  const fill = new T.DirectionalLight(0xffebd3, 0.94);
+  scene.add(sun, sun.target, new T.HemisphereLight(0xd3dff4, 0xd3a077, 2.15));
+  const fill = new T.DirectionalLight(0xffe9d2, 0.72);
   fill.position.set(5, 4, 7);
   scene.add(fill);
   const { wind, grow } = garden(scene, bay, pieces.length, window.Pace?.level || 0);
@@ -44,10 +45,10 @@ export function build(ui) {
   // one in the still would seem to vanish and come back.
   const opening = Math.min(last, Math.max(0, Math.round(S.start + ((last - S.start) * scrollY) / S.track)));
   let hung;
-  const ready = new Promise((r) => {
-    hung = r;
-    setTimeout(r, 6000);
-  });
+  const ready = Promise.race([
+    Promise.all([new Promise((r) => (hung = r)), sky.ready.then(() => (dirty = true))]),
+    new Promise((r) => setTimeout(r, 6000)),
+  ]);
   function loadPiece(i) {
     const piece = pieces[i];
     if (!piece || requested.has(i)) return;
@@ -156,7 +157,14 @@ export function build(ui) {
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(Math.min(devicePixelRatio, [ar < 0.95 ? 1.4 : 1.65, 1.1, 0.8][pace()]));
     renderer.setSize(innerWidth, innerHeight);
-    sky.resize(ar);
+    sky.resize(ar, camera);
+    // The least detailed level draws straight to the page.
+    if (pace() > 1) film = null;
+    else {
+      film ||= lens(renderer, scene, camera, sun);
+      const size = renderer.getDrawingBufferSize(new T.Vector2());
+      film.resize(size.x, size.y, pace());
+    }
     target = S.start + (last - S.start) * Math.min(1, scrollY / S.track);
     x = target;
     dirty = true;
@@ -210,7 +218,7 @@ export function build(ui) {
     if (refresh) {
       lastShadow = elapsed;
       shadowX = cx;
-      sun.position.set(cx - 6, 6, -8);
+      sun.position.set(cx - 6, 3.5, -9);
       sun.target.position.set(cx, 0, 0);
     }
     renderer.shadowMap.autoUpdate = false;
@@ -228,17 +236,34 @@ export function build(ui) {
     const label = pieces[index].title + "  ↗";
     if ($("viewArt").textContent !== label) $("viewArt").textContent = label;
     $("galleryProgress").style.width = pct * 100 + "%";
-    renderer.render(scene, camera);
+    if (film) film.render(elapsed);
+    else renderer.render(scene, camera);
     dirty = false;
   }
-  frame(performance.now());
-  // The two piers in view are up. Raise the rest one at a time so the page
-  // keeps answering while they are cut.
-  (function next() {
+  // Raise the two piers in view, let the driver compile in the background,
+  // and only then draw. The rest follow one at a time, so the page keeps
+  // answering while they are cut.
+  const breath = () => new Promise((r) => setTimeout(r, 12));
+  const standing = (async () => {
+    for (let i = 0; i < 2; i++) {
+      await breath();
+      grow();
+    }
+    await breath();
+    // Shaders depend on where they draw to, so compile for the real target.
+    if (film) renderer.setRenderTarget(film.picture);
+    const compiled = renderer.compileAsync(scene, camera);
+    renderer.setRenderTarget(null);
+    await compiled;
+    frame(performance.now());
+    setTimeout(next, 30);
+  })();
+  function next() {
     const more = grow();
     dirty = true;
     if (more) setTimeout(next, 30);
-  })();
+  }
   loadPiece(opening);
+  await standing;
   return ready;
 }

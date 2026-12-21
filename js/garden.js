@@ -1,46 +1,9 @@
-import { masonry, face, onRing, shard, front, spring } from "./masonry.js?v=c5146c4f1d";
+import { masonry, face, onRing, soffit, shard, front, spring } from "./masonry.js?v=cb40d31242";
 import * as T from "three";
-import { surface, seed, glowTexture } from "./materials.js?v=ecddcd9a7d";
+import { surface, seed, glowTexture } from "./materials.js?v=95d6bec91e";
 
+import { leaves as foliage, kinds } from "./foliage.js?v=4f92f7af2b";
 import { RoundedBoxGeometry } from "three/addons/RoundedBoxGeometry.js";
-
-// One leaf, veins and all. Multiplied over each leaf's own colour.
-function leafTexture() {
-  const c = document.createElement("canvas");
-  c.width = 64;
-  c.height = 128;
-  const g = c.getContext("2d");
-  g.fillStyle = "#d2d2c4";
-  g.fillRect(0, 0, 64, 128);
-  const rand = seed(90);
-  for (let i = 0; i < 1500; i++) {
-    g.fillStyle = rand() < 0.5 ? "#ffffff12" : "#1c220e14";
-    g.fillRect(rand() * 64, rand() * 128, 1 + rand() * 3, 1 + rand() * 3);
-  }
-  for (const [colour, off] of [
-    ["#20260f4d", 1.4],
-    ["#fffff0c8", 0],
-  ]) {
-    g.strokeStyle = colour;
-    g.lineWidth = 2.4;
-    g.beginPath();
-    g.moveTo(32 + off, 0);
-    g.lineTo(32 + off, 128);
-    g.stroke();
-    g.lineWidth = 1.1;
-    for (let y = 9; y < 118; y += 13)
-      for (const s of [-1, 1]) {
-        g.beginPath();
-        g.moveTo(32, y + off + (s > 0 ? 4 : 0));
-        g.quadraticCurveTo(32 + s * 17, y + 5 + off, 32 + s * 31, y + 19 + off);
-        g.stroke();
-      }
-  }
-  const map = new T.CanvasTexture(c);
-  map.colorSpace = T.SRGBColorSpace;
-  map.anisotropy = 4;
-  return map;
-}
 
 export function garden(scene, bay, count, pace = 0) {
   const plenty = [1, 0.62, 0.36][pace];
@@ -59,20 +22,16 @@ export function garden(scene, bay, count, pace = 0) {
     depthWrite: false,
   });
   const leafWear = seed(812);
-  const leafMat = new T.MeshStandardMaterial({
-    side: T.DoubleSide,
-    vertexColors: true,
-    roughness: 0.62,
-    map: leafTexture(),
-  });
+  const { material: leafMat, depth: leafDepth, glow } = foliage(pace);
   const mossMat = new T.MeshStandardMaterial({ side: T.DoubleSide, vertexColors: true, roughness: 1 });
   const breeze = { value: new T.Vector2() };
   const trailing = bark.clone();
   const depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, side: T.DoubleSide });
   // Attached leaves share their stem's swing. The separate flutter term
   // bends only the tip. Apply both displacements in the shadow pass as well.
-  for (const material of [leafMat, trailing, depth]) {
+  for (const material of [leafMat, trailing, depth, leafDepth]) {
     material.onBeforeCompile = (shader) => {
+      if (material === leafMat) glow(shader);
       shader.uniforms.wind = breeze;
       shader.vertexShader =
         "uniform vec2 wind; attribute vec4 flex;\n" +
@@ -160,165 +119,225 @@ export function garden(scene, bay, count, pace = 0) {
     shadow.position.y = 0.006;
     shadow.castShadow = shadow.receiveShadow = false;
     // Stems swell where they are oldest and run out to nothing at the tip.
+    // All of one pier's stems end up in two meshes: those that hold on to
+    // the stone and those that hang free of it.
+    const stems = [0, 1].map(() => ({ position: [], normal: [], uv: [], flex: [], index: [] }));
     function vine(points, radius, sway) {
       const curve = new T.CatmullRomCurve3(points);
-      const long = Math.max(10, Math.round(points.length * (sway ? 1 : 1.5)));
-      const tube = new T.TubeGeometry(curve, long, radius, pace > 1 ? 4 : 6, false);
+      const tube = new T.TubeGeometry(curve, Math.max(6, Math.round(points.length * [1.3, 1, 0.7][pace])), radius, pace ? 4 : 6, false);
       const at = tube.attributes.position,
         turn = tube.attributes.uv,
         centre = new T.Vector3(),
-        flex = [];
+        into = stems[sway ? 1 : 0],
+        first = into.position.length / 3;
       for (let k = 0; k < at.count; k++) {
         const t = turn.getX(k);
         curve.getPointAt(t, centre);
-        const knot = 1 + 0.22 * Math.max(0, 1 - Math.abs(((t * points.length * 0.5) % 1) - 0.5) * 5);
+        const knot = 1 + 0.28 * Math.max(0, 1 - Math.abs(((t * points.length * 0.5) % 1) - 0.5) * 5);
         const f = (1.15 - t) * Math.min(1, (1 - t) * 9) * (sway ? 1 : knot);
-        at.setXYZ(
-          k,
+        into.position.push(
           centre.x + (at.getX(k) - centre.x) * f,
           centre.y + (at.getY(k) - centre.y) * f,
           centre.z + (at.getZ(k) - centre.z) * f,
         );
-        if (sway) flex.push(0, 0, t * sway.length, sway.phase);
+        into.flex.push(0, 0, sway ? t * sway.length : 0, sway ? sway.phase : 0);
       }
-      if (!sway) return add(tube, bark);
-      tube.setAttribute("flex", new T.Float32BufferAttribute(flex, 4));
-      add(tube, trailing).customDepthMaterial = depth;
+      for (const v of tube.attributes.normal.array) into.normal.push(v);
+      for (const v of turn.array) into.uv.push(v);
+      for (const v of tube.index.array) into.index.push(first + v);
     }
-    function leaf(p, a, size, drop, weight = 0, anchor = phase + p.x + p.y * 0.45) {
-      const dir = new T.Vector3(Math.cos(a), -drop, Math.sin(a)).normalize().multiplyScalar(size);
-      const side = new T.Vector3(-Math.sin(a), 0.18 * Math.sin(a * 3), Math.cos(a)).multiplyScalar(
-        size * 0.34,
-      );
-      const color = new T.Color().setHSL(0.17 + 0.115 * rand(), 0.33 + 0.28 * rand(), 0.15 + 0.24 * rand());
-      // A nick cuts through one margin only. Older leaves lose pigment
-      // at the cut and curl toward the dried tip.
-      const nick = leafWear() < 0.21 ? 2 + Math.floor(leafWear() * 3) : -1;
-      const margin = leafWear() < 0.5 ? 1 : -1;
-      const dry = leafWear() < 0.19 ? 0.46 + leafWear() * 0.53 : 0;
-      const curl = leafWear() * 0.32;
-      // A bent midrib and curled margins keep even the silhouettes rounded.
-      const first = leafPos.length / 3;
-      for (let j = 0; j <= 5; j++) {
-        const t = j / 5;
-        const spread = (4 * t * (1 - t)) ** 0.84 * (1.2 - 0.5 * t);
-        for (let k = -1; k <= 1; k++) {
-          const damaged = j === nick && k === margin;
-          const width = spread * (damaged ? 0.38 : 1 - 0.11 * k * margin);
-          const v = p
-            .clone()
-            .addScaledVector(dir, t)
-            .addScaledVector(side, k * width);
-          v.y +=
-            size * (0.56 * t * (1 - t) - (0.21 + curl) * t * t - (0.1 + dry * 0.15) * width * Math.abs(k));
-          const gain = (k === 0 ? 1.26 : 0.88) * (0.58 + 0.57 * t);
-          leafPos.push(v.x, v.y, v.z);
-          leafUv.push(0.5 + k * 0.5 * Math.min(1, spread + 0.12), t);
-          leafFlex.push(size * t * t, a * 4.1 + p.y * 5 + phase, weight, anchor);
-          const brown = damaged ? 0.88 : dry * t ** 2;
-          leafColors.push(
-            (color.r + brown * 0.19) * gain,
-            color.g * (1 - 0.45 * brown) * gain,
-            color.b * (1 - 0.69 * brown) * gain,
+    // away: compass angle the leaf faces. hang: which way the tip points, 0
+    // straight down. lift: how far it stands off whatever it grows on.
+    const out = new T.Vector3(),
+      along = new T.Vector3(),
+      dir = new T.Vector3(),
+      side = new T.Vector3(),
+      up = new T.Vector3(),
+      shade3 = new T.Color();
+    const [cols, rows] = pace > 1 ? [1, 3] : [2, 4];
+    function leaf(p, away, size, hang, lift, kind = kinds.ivy, weight = 0, anchor = phase + p.x + p.y * 0.45) {
+      out.set(Math.cos(away), 0, Math.sin(away));
+      along.set(-out.z, 0, out.x);
+      dir.set(0, -Math.cos(hang), 0).addScaledVector(along, Math.sin(hang)).addScaledVector(out, lift).normalize();
+      side.crossVectors(dir, out).normalize();
+      up.crossVectors(side, dir);
+      const twist = (rand() - 0.5) * 0.9;
+      side.addScaledVector(up, twist).normalize();
+      up.crossVectors(side, dir);
+      // Old leaves are darker, new ones yellower, and a few are on their way out.
+      const age = leafWear();
+      if (kind === kinds.fern) shade3.setRGB(0.75 + age * 0.4, 0.85 + age * 0.35, 0.7);
+      else if (age > 0.965) shade3.setRGB(2.5, 1.15, 0.5);
+      else if (age > 0.9) shade3.setRGB(1.9, 1.35, 0.65);
+      else shade3.setRGB(0.62 + age * 0.55, 0.68 + age * 0.5, 0.6 + age * 0.25);
+      const cup = (leafWear() - 0.35) * 0.3,
+        droop = 0.1 + leafWear() * 0.28 + (kind === kinds.fern ? 0.3 : 0);
+      const first = leafPos.length / 3,
+        cu = (kind % 2) * 0.5,
+        cv = (kind >> 1) * 0.5;
+      for (let j = 0; j <= rows; j++) {
+        const t = j / rows;
+        for (let k = 0; k <= cols; k++) {
+          const s = (k / cols) * 2 - 1;
+          const high = size * (0.16 * Math.sin(t * 2.6) - droop * t * t - cup * s * s * (1 - 0.4 * t));
+          leafPos.push(
+            p.x + dir.x * t * size + side.x * s * size * 0.5 + up.x * high,
+            p.y + dir.y * t * size + side.y * s * size * 0.5 + up.y * high,
+            p.z + dir.z * t * size + side.z * s * size * 0.5 + up.z * high,
           );
-          if (j && k > -1) {
-            const idx = first + 3 * j + k + 1;
-            leafIndices.push(idx - 4, idx - 3, idx, idx - 4, idx, idx - 1);
+          leafUv.push(cu + 0.004 + (s * 0.5 + 0.5) * 0.492, cv + 0.004 + t * 0.492);
+          leafFlex.push(size * t * t, away * 4.1 + p.y * 5 + phase, weight, anchor);
+          const deep = 0.72 + 0.34 * t;
+          leafColors.push(shade3.r * deep, shade3.g * deep, shade3.b * deep);
+          if (j && k) {
+            const i = first + j * (cols + 1) + k,
+              w = cols + 1;
+            leafIndices.push(i - w - 1, i - w, i, i - w - 1, i, i - 1);
           }
         }
       }
     }
+    const sprig = (p, away, near, k, weight, anchor) =>
+      leaf(
+        p,
+        away + (rand() - 0.5) * 0.7,
+        (0.075 + 0.1 * rand()) * (0.55 + 0.45 * near),
+        (k % 2 ? 1 : -1) * (0.25 + rand() * 0.85),
+        0.12 + rand() ** 2 * 0.9,
+        near < 0.45 || rand() < 0.3 ? kinds.young : kinds.ivy,
+        weight,
+        anchor,
+      );
     // Trailers root on top of the arch ring, fold over its front edge and
     // hang from there, so every one can be followed back to the stone.
     for (const sign of [-1, 1]) {
-      for (let j = 0; j < Math.round(15 * plenty) + 1; j++) {
-        const u = 0.16 + rand() * 1.32;
+      for (let j = 0; j < Math.round(23 * plenty) + 1; j++) {
+        const u = 0.12 + rand() * 1.4;
         const root = onRing(sign, u, 0.05 + rand() * 0.2);
         const lip = onRing(sign, u, 0);
         const near = Math.abs(root.x) < 1.15;
-        const len = (0.24 + rand() ** 2 * 1.05) * (near ? 1 : 0.5) + root.y - lip.y;
+        const len = (0.2 + rand() ** 1.7 * 1.25) * (near ? 1 : 0.42) + root.y - lip.y;
         const sway = { length: Math.sqrt(len) * 0.8, phase: phase + root.x * 0.67 + 0.21 * j };
         const points = [];
-        const drift = (rand() - 0.5) * 0.12;
-        for (let k = 0; k <= 13; k++) {
-          const y = k / 13;
+        const steps = Math.max(5, Math.round(len / 0.052));
+        let dx = 0,
+          dz = 0;
+        for (let k = 0; k <= steps; k++) {
+          const y = k / steps;
+          dx += (rand() - 0.5) * 0.014;
+          dz += (rand() - 0.5) * 0.008;
           const p = new T.Vector3(
-            root.x + drift * y + 0.022 * Math.sin(4 * y + j) * y,
+            root.x + dx,
             root.y - len * y,
-            front.ring - 0.03 + 0.052 * Math.min(1, y * 7) + 0.03 * Math.sin(3 * y + j) * y,
+            front.ring - 0.02 + 0.05 * Math.min(1, y * 7) + Math.max(-0.02, dz),
           );
           points.push(p);
-          if (k)
-            leaf(
-              p,
-              Math.PI / 2 + (k % 2 ? 1 : -1) * (0.5 + 0.9 * rand()),
-              (0.085 + 0.12 * rand()) * (1 - y * 0.6),
-              0.3 + rand(),
-              y * sway.length,
-              sway.phase,
-            );
+          if (k) sprig(p, Math.PI / 2 + (rand() - 0.5) * 1.3, 1 - y * 0.75, k, y * sway.length, sway.phase);
         }
-        vine(points, 0.0085, sway);
+        vine(points, 0.0058, sway);
       }
     }
-    // Climbers wind up the pier, step out round the capital and carry on
-    // along the face of an arch until they thin out.
-    for (let j = 0; j < 4; j++) {
+    // Ivy feels its way: each shoot keeps its heading, wavers, forks now and
+    // then, and gives out when it has gone far enough. On the pier it lives
+    // in angle and height, on the wall in x and y.
+    const hold = 0.013;
+    function climb(a, y, heading, length, radius, fork) {
       const points = [];
-      const side = j % 2 ? 1 : -1;
-      const from = Math.PI * (0.5 + side * (0.75 + 0.55 * rand())),
-        to = Math.PI * (0.5 - side * (0.1 + 0.16 * rand()));
-      const wave = rand() * tau,
-        lift = 0.02 + 0.008 * rand();
-      const steps = 62;
-      for (let k = 0; k <= steps; k++) {
-        const t = k / steps;
-        const a = T.MathUtils.lerp(from, to, t) + 0.17 * Math.sin(t * 9 + wave);
-        const y = 0.01 + t * (spring - 0.02);
-        // Round off the ledges, a stem does not turn a square corner.
-        const p = face(y - 0.07, a).add(face(y, a)).add(face(y + 0.07, a)).multiplyScalar(1 / 3);
-        const out = Math.max(face(y, a).setY(0).length(), p.setY(0).length()) + lift;
-        p.setLength(out);
-        p.y = y;
+      let turn = 0;
+      for (let k = 0; k < length; k++) {
+        const p = face(y - 0.05, a).add(face(y, a)).add(face(y + 0.05, a)).multiplyScalar(1 / 3);
+        const r = Math.max(face(y, a).setY(0).length(), p.setY(0).length()) + hold;
+        p.setLength(r).y = y;
         points.push(p);
-        if (k && rand() < 0.8 * (0.4 + plenty * 0.6))
-          leaf(p, a + (k % 2 ? 1 : -1) * (0.3 + rand()), 0.065 + rand() * 0.15, rand() - 0.2);
+        if (k && rand() < 0.45 + plenty * 0.5) sprig(p, a, 1 - (k / length) * 0.6, k);
+        if (fork && k > 4 && rand() < 0.085)
+          climb(a, y, heading + (rand() < 0.5 ? -1 : 1) * (0.6 + rand() * 0.5), 7 + rand() * 20, radius * 0.6, fork - 1);
+        turn = turn * 0.72 + (rand() - 0.5) * 0.42 - (heading - 1.57) * 0.055;
+        heading += turn;
+        y += Math.sin(heading) * 0.047;
+        a += (Math.cos(heading) * 0.047) / r;
+        if (y < 0.01) y = 0.01;
+        if (y > spring - 0.06) {
+          // Over the capital and out onto the wall, if it faces us.
+          if (p.z > 0.12) scramble(p.x, spring + 0.05, Math.PI / 2 - Math.sign(p.x) * 0.5, 16 + rand() * 34, radius * 0.75, 1, p);
+          break;
+        }
       }
-      const last = points.at(-1);
-      const run = 0.55 + rand() * 0.75,
-        across = 0.1 + 0.16 * rand();
-      const arm = last.x > 0 ? 1 : -1;
-      for (let k = 1; k <= 26; k++) {
-        const t = k / 26;
-        const p = onRing(arm, 0.05 + t * run, across + 0.05 * Math.sin(t * 8 + wave), front.ring + lift);
-        if (k < 7) p.lerp(new T.Vector3(last.x, spring + 0.02 * k, last.z), (1 - k / 7) ** 1.3);
+      if (points.length > 2) vine(points, radius);
+    }
+    function scramble(x, y, heading, length, radius, fork, from) {
+      const points = from ? [from] : [];
+      let turn = 0,
+        z = from ? from.z : front.wall;
+      for (let k = 0; k < length; k++) {
+        const under = soffit(Math.min(2.6, 3 - Math.abs(x)));
+        if (y < under + 0.05 || y > 4.62 || Math.abs(x) > 2.95) break;
+        const ring = y - under < 0.34 + Math.abs(x) * 0.12;
+        z += ((ring ? front.ring : front.wall) + hold - z) * 0.5;
+        const p = new T.Vector3(x, y, z);
         points.push(p);
-        if (rand() < 0.75) leaf(p, Math.PI / 2 + (k % 2 ? 1 : -1) * (0.4 + rand()), 0.06 + rand() * 0.12, rand());
+        if (k && rand() < 0.45 + plenty * 0.5) sprig(p, Math.PI / 2, 1 - (k / length) * 0.6, k);
+        if (fork && k > 3 && rand() < 0.14)
+          scramble(x, y, heading + (rand() < 0.5 ? -1 : 1) * (0.6 + rand() * 0.6), 6 + rand() * 16, radius * 0.6, fork - 1, p);
+        // Follow the rise of the arch.
+        const want = Math.PI / 2 - Math.sign(x) * (0.35 + 0.35 * Math.abs(x));
+        turn = turn * 0.7 + (rand() - 0.5) * 0.4 + (want - heading) * 0.06;
+        heading += turn;
+        x += Math.cos(heading) * 0.05;
+        y += Math.sin(heading) * 0.05;
       }
-      vine(points, 0.015 + 0.007 * rand());
+      if (points.length > 2) vine(points, radius);
+    }
+    for (let j = 0; j < Math.round(3 + 3 * plenty); j++) {
+      // Thickest on the left of the pier, where the light comes from.
+      const a = Math.PI * (j < 3 ? 0.68 + rand() * 0.38 : -0.05 + rand() * 0.95);
+      climb(a, 0.02, 1.57 + (rand() - 0.5) * 0.9, 16 + rand() * 60 * (j < 3 ? 1 : 0.45), 0.008 + 0.009 * rand(), j < 3 ? 2 : 1);
+    }
+    for (let j = 0; j < Math.round(3 * plenty); j++) {
+      const x = (rand() - 0.5) * 1.6;
+      scramble(x, spring + 0.45 + rand() * 0.7, rand() * 3.1, 14 + rand() * 22, 0.007, 2);
     }
     // Ferns take hold where water collects: the plinth and the capital.
-    for (let j = 0; j < Math.round(13 * plenty); j++) {
-      const low = j % 3 !== 0;
-      const angle = Math.PI * (0.06 + 0.88 * rand());
-      const p = face(low ? 0.17 : spring, angle).multiplyScalar(low ? 0.95 : 0.93);
-      p.y = low ? 0.335 * (rand() < 0.5 ? 1 : 0.51) : spring + 0.005;
-      for (let k = 0; k < 9; k++) {
-        const q = p.clone();
-        q.x += 0.05 * (rand() - 0.5);
-        q.z += 0.04 * rand();
-        leaf(q, angle + (k / 8 - 0.5) * 2.5, 0.09 + 0.13 * rand(), rand() * 1.3 - 0.9);
-      }
+    for (let j = 0; j < Math.round(11 * plenty); j++) {
+      const low = j % 4 !== 0;
+      const angle = Math.PI * (-0.08 + 1.16 * rand());
+      const p = face(low ? 0.17 : spring - 0.01, angle).multiplyScalar(low ? 0.97 : 0.95);
+      p.y = low ? (rand() < 0.5 ? 0.31 : 0.02) : spring - 0.03;
+      if (p.y < 0.1) p.multiplyScalar(1.12).setY(0.01);
+      const fronds = 5 + Math.floor(rand() * 5),
+        big = (low ? 0.24 : 0.15) + rand() * 0.16;
+      for (let k = 0; k < fronds; k++)
+        leaf(
+          p,
+          angle + (k / (fronds - 1) - 0.5) * 2.6 + (rand() - 0.5) * 0.3,
+          big * (0.7 + rand() * 0.5),
+          Math.PI + (rand() - 0.5) * 0.5,
+          0.75 + rand() * 1.3,
+          kinds.fern,
+        );
     }
-    for (let j = 0; j < Math.round(190 * plenty); j++) {
-      const a = rand() * tau,
-        r = 0.62 + 0.5 * rand();
+    // Ivy that never found the wall runs along the ground, among leaves that
+    // have dropped.
+    for (let j = 0; j < Math.round(230 * plenty); j++) {
+      const a = Math.PI * (-0.25 + 1.5 * rand()),
+        r = 0.55 + 0.62 * rand() ** 1.5;
       leaf(
-        new T.Vector3(Math.cos(a) * r, 0.012, Math.sin(a) * r),
-        a + rand() - 0.5,
-        0.13 + 0.29 * rand(),
-        -0.3 - rand() * 2.2,
+        new T.Vector3(Math.cos(a) * r * 1.15, 0.015 + rand() * 0.05 * (1.2 - r), Math.sin(a) * r),
+        a + (rand() - 0.5) * 1.6,
+        0.07 + 0.11 * rand(),
+        (rand() < 0.5 ? 1 : -1) * (1.6 + rand() * 1.2),
+        1.6 + rand() * 3,
+        rand() < 0.62 ? kinds.ivy : kinds.oval,
       );
+    }
+    for (const [n, stem] of stems.entries()) {
+      if (!stem.index.length) continue;
+      const g = new T.BufferGeometry();
+      for (const [name, wide] of [["position", 3], ["normal", 3], ["uv", 2], ["flex", 4]])
+        g.setAttribute(name, new T.Float32BufferAttribute(stem[name], wide));
+      g.setIndex(stem.index);
+      const mesh = add(g, n ? trailing : bark);
+      if (n) mesh.customDepthMaterial = depth;
     }
     // Moss: short blades packed into the bed joints and along the ledges.
     const tufts = [],
@@ -355,12 +374,10 @@ export function garden(scene, bay, count, pace = 0) {
     leaves.setAttribute("flex", new T.Float32BufferAttribute(leafFlex, 4));
     leaves.setIndex(leafIndices);
     leaves.computeVertexNormals();
-    add(leaves, leafMat).customDepthMaterial = depth;
+    add(leaves, leafMat).customDepthMaterial = leafDepth;
   }
-  // The first two are what the opening view shows.
+  // Piers go up one per call. The first two are what the opening view shows.
   let next = -1;
-  plant(next++);
-  plant(next++);
   const grow = () => {
     if (next <= count) plant(next++);
     return next <= count;

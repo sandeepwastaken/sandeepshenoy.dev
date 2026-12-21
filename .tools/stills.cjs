@@ -51,7 +51,7 @@ const jobs = {
   "theater-tall": (b) => jobs.theater(b, "theater-tall", 895, 2000, 74.26),
   async parts(b) {
     const page = await room(b, "/gallery/?pace=0", 1600, 900, (t) =>
-      t.replace("  frame(performance.now());\n", "  window.__room = { T, renderer, scene, camera, sky, mounts, sun, pollen };\n  frame(performance.now());\n"),
+      t.replace("    frame(performance.now());\n", "  window.__room = { T, renderer, scene, camera, sky, mounts, sun, pollen };\n    frame(performance.now());\n"),
     );
     await page.evaluate(() => scrollTo(0, (3 / 5.47) * 860 * 5.47));
     await page.waitForTimeout(1500);
@@ -70,7 +70,7 @@ const jobs = {
       };
       const flat = new T.PerspectiveCamera();
       only([sky.screen]);
-      sky.resize(13 / 4.92);
+      sky.resize(13 / 4.92, { fov: (2 * Math.atan(4.92 / 12) * 180) / Math.PI });
       sky.render(renderer, 0, 0);
       const lake = shot(2378, 900, flat);
       const hung = mounts[2];

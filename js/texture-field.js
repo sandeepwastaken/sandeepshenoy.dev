@@ -78,15 +78,86 @@ function upholstery(size, color, rand) {
   }
 }
 
+// Slopes of a wind-blown surface, drawn from a wave spectrum rather than a
+// picture of ripples: thousands of small waves of every length and heading,
+// strongest downwind, added up with an inverse Fourier transform. Red and
+// green hold long waves, blue and alpha short ones.
+function water(random) {
+  const size = 256,
+    color = new Uint8Array(size * size * 4);
+  const normal = () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(6.2831853 * random());
+  function line(re, im, at, step) {
+    for (let i = 1, j = 0; i < size; i++) {
+      let bit = size >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) {
+        const a = at + i * step,
+          b = at + j * step;
+        [re[a], re[b]] = [re[b], re[a]];
+        [im[a], im[b]] = [im[b], im[a]];
+      }
+    }
+    for (let n = 2; n <= size; n *= 2) {
+      for (let k = 0; k < n / 2; k++) {
+        const c = Math.cos((6.2831853 * k) / n),
+          s = Math.sin((6.2831853 * k) / n);
+        for (let i = k; i < size; i += n) {
+          const a = at + i * step,
+            b = a + (n / 2) * step;
+          const x = re[b] * c - im[b] * s,
+            y = re[b] * s + im[b] * c;
+          re[b] = re[a] - x;
+          im[b] = im[a] - y;
+          re[a] += x;
+          im[a] += y;
+        }
+      }
+    }
+  }
+  for (const [band, lo, hi] of [
+    [0, 2, 22],
+    [2, 5, 88],
+  ]) {
+    const sets = [0, 1].map(() => [new Float32Array(size * size), new Float32Array(size * size)]);
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size; x++) {
+        const u = x < size / 2 ? x : x - size,
+          v = y < size / 2 ? y : y - size,
+          k = Math.hypot(u, v);
+        if (k < lo || k > hi) continue;
+        const along = (u * 0.42 + v * 0.91) / k;
+        const a = (k ** -2 * (0.2 + 0.8 * along * along) * (1 - k / hi)) ** 1;
+        const p = normal() * a,
+          q = normal() * a,
+          i = y * size + x;
+        for (const [n, w] of [u, v].entries()) {
+          sets[n][0][i] = -q * w;
+          sets[n][1][i] = p * w;
+        }
+      }
+    for (const [n, [re, im]] of sets.entries()) {
+      for (let y = 0; y < size; y++) line(re, im, y * size, 1);
+      for (let x = 0; x < size; x++) line(re, im, x, size);
+      let power = 0;
+      for (const v of re) power += v * v;
+      const gain = 38 / Math.sqrt(power / re.length);
+      for (let i = 0; i < re.length; i++) color[i * 4 + band + n] = Math.max(0, Math.min(255, 128 + re[i] * gain));
+    }
+  }
+  return { size, color };
+}
+
 export function pixelsFor(kind) {
   const random = seed(771);
   const size = 512,
     pixels = new Uint8Array(size * size * 4),
-    relief = kind === "fabric" ? null : new Float32Array(size * size);
+    relief = kind === "fabric" || kind === "water" ? null : new Float32Array(size * size);
   if (kind === "wood") {
     board(size, pixels, relief, random);
     return { size, color: pixels, normal: normalMap(relief, size) };
   }
+  if (kind === "water") return water(random);
   if (kind === "fabric") {
     upholstery(size, pixels, random);
     return { size, color: pixels };
@@ -247,9 +318,9 @@ function fracture(pixels, relief, size, rand) {
           const d = Math.hypot(u - x, v - y);
           const r = width * taper;
           const shade =
-            1 - 0.52 * Math.max(0, 1 - d / (r + 0.5)) + 0.055 * Math.max(0, 1 - Math.abs(d - r - 0.64));
+            1 - (0.46 + 0.12 * Math.min(2, width)) * Math.max(0, 1 - d / (r + 0.5)) + 0.055 * Math.max(0, 1 - Math.abs(d - r - 0.64));
           const k = 4 * (((u + size) % size) + size * ((v + size) % size));
-          relief[k / 4] += (shade - 1) * 1.45;
+          relief[k / 4] += (shade - 1) * (1.4 + width * 0.8);
           for (let c = 0; c < 3; c++) pixels[k + c] = Math.min(255, pixels[k + c] * shade);
         }
       if (depth && j > 8 && rand() < 0.038)
@@ -266,8 +337,11 @@ function fracture(pixels, relief, size, rand) {
   // Short hairline clusters between the deeper branching breaks.
   for (let i = 0; i < 48; i++)
     line(rand() * size, rand() * size, rand() * 6.28, 9 + Math.floor(rand() * 56), 0.2 + rand() * 0.45, 1);
-  for (let i = 0; i < 9; i++)
-    line(rand() * size, rand() * size, rand() * 6.28, 40 + Math.floor(rand() * 120), 0.5 + rand() * 1.05, 2);
+  for (let i = 0; i < 15; i++)
+    line(rand() * size, rand() * size, rand() * 6.28, 60 + Math.floor(rand() * 220), 0.7 + rand() * 1.3, 2);
+  // A few have opened far enough to hold shadow.
+  for (let i = 0; i < 6; i++)
+    line(rand() * size, rand() * size, 1.57 + (rand() - 0.5) * 1.6, 180 + Math.floor(rand() * 260), 1.9 + rand() * 0.9, 3);
 }
 
 // This module is also the worker entry point. Transfer the pixel store

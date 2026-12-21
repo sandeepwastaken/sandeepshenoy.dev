@@ -1,7 +1,7 @@
-import { seating, drapery } from "./auditorium.js?v=29f5d67f4f";
+import { seating, drapery } from "./auditorium.js?v=084ac11809";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/RoundedBoxGeometry.js";
-import { seed, surface, glowTexture } from "./materials.js?v=ecddcd9a7d";
+import { seed, surface, glowTexture } from "./materials.js?v=95d6bec91e";
 
 // Screen centre is the origin, dimensions in metres. Repeated furniture
 // shares geometry and draw calls, including the curved backs and piping.

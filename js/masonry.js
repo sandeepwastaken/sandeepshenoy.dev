@@ -1,10 +1,11 @@
 import * as T from "three";
-import { seed } from "./materials.js?v=ecddcd9a7d";
+import { seed } from "./materials.js?v=95d6bec91e";
 
-// A square pier carrying half an arch on each side, built the way a mason
-// would: plinth, coursed blocks, capital, wedge-shaped voussoirs, and
-// coursed stone filling the spandrel between neighbouring arches. Every
-// block is its own solid with worn arrises, set around a mortar core.
+// A round pier carrying half an arch on each side, built the way a mason
+// would: a spreading foot, courses of curved blocks, a capital, wedge-shaped
+// voussoirs, and rubble filling the spandrel between neighbouring arches.
+// Every block is its own pillowed solid, chipped and weathered on its own,
+// set around a mortar core.
 export const spring = 2.84;
 const reach = 2.6,
   rise = 1.44,
@@ -13,23 +14,37 @@ const reach = 2.6,
 export const soffit = (x) => spring + rise * Math.sqrt(Math.max(0, 1 - (x / reach) ** 2));
 export const front = { ring: 0.3, wall: 0.25, pier: 0.37 };
 const plan = [
-  [-0.03, 0.17, 0.52],
-  [0.17, 0.33, 0.455],
+  [-0.03, 0.17],
+  [0.17, 0.33],
 ];
 const cap = [
-  [2.46, 2.53, 0.4],
-  [2.53, 2.67, 0.445],
-  [2.67, spring, 0.515],
+  [2.4, 2.62],
+  [2.62, spring],
 ];
-const half = (y) => (y < 0.17 ? 0.52 : y < 0.33 ? 0.455 : y > 2.67 ? 0.515 : y > 2.53 ? 0.445 : 0.375);
+// Radius of the pier: a foot that spreads, a shaft with a slight belly,
+// and a throat that opens out under the arches.
+const half = (y) =>
+  y < 0.17
+    ? 0.545
+    : y < 0.33
+      ? 0.485
+      : 0.372 + 0.045 * Math.exp(-(y - 0.33) * 2.2) + 0.018 * Math.sin((Math.min(2.4, y) - 0.33) * 1.5) + 0.15 * Math.max(0, (y - 2.36) / 0.48) ** 1.5;
+// Between a circle and a square, so it sits under the arches either side.
+// Looked up, since every point on the pier asks.
+const plump = Float32Array.from({ length: 2049 }, (_, i) => {
+  const a = (i / 2048) * Math.PI * 2;
+  return (Math.abs(Math.cos(a)) ** 2.5 + Math.abs(Math.sin(a)) ** 2.5) ** -0.4;
+});
+const round = (a) => {
+  const t = (((a / (Math.PI * 2)) % 1) + 1) % 1 * 2048,
+    i = Math.floor(t);
+  return plump[i] + (plump[Math.min(2048, i + 1)] - plump[i]) * (t - i);
+};
 
 // The outside of the pier at a height and a compass angle.
 export function face(y, a) {
-  const q = half(y);
-  const c = Math.cos(a),
-    s = Math.sin(a);
-  const r = Math.min(q * 1.33, q / Math.max(Math.abs(c), Math.abs(s)));
-  return new T.Vector3(r * c, y, r * s);
+  const r = half(y) * round(a);
+  return new T.Vector3(r * Math.cos(a), y, r * Math.sin(a));
 }
 // A point on the front of the arch ring, measured up from the springing.
 export function onRing(side, angle, across, z = front.ring) {
@@ -47,17 +62,17 @@ export function masonry(index, bay, detail = 0) {
     colors = [],
     uv = [],
     triangles = [];
-  const spacing = [0.075, 0.12, 0.2][detail];
+  const spacing = [0.042, 0.08, 0.15][detail];
   const around = (v) => (random() - 0.5) * 2 * v;
 
   // size: half extents in metres. place: local metres to the pier.
-  function block(size, place, { worn = 1, tint = 1, bevel = 0.019, hide = [] } = {}) {
+  function block(size, place, { worn = 1, tint = 1, bevel = 0.045, pillow = 0.012, seam = 1, hide = [] } = {}) {
     const [a, b, c] = size;
-    const r = Math.min(bevel * (0.75 + random() * 0.6), a * 0.4, b * 0.4, c * 0.4);
+    const r = Math.min(bevel * (0.75 + random() * 0.6), a * 0.55, b * 0.55, c * 0.55);
     // Broken corners and arrises are planes, so a chip leaves a flat facet
     // with its own sharp edge instead of a soft dimple.
     const cuts = [];
-    const chips = Math.round((1.4 + random() * 3.2) * worn);
+    const chips = Math.round((2.4 + random() * 4.6) * worn);
     for (let n = 0; n < chips; n++) {
       const s = [random() < 0.5 ? -1 : 1, random() < 0.5 ? -1 : 1, random() < 0.86 ? 1 : -1];
       const lean = [0.35 + random(), 0.35 + random(), 0.35 + random()];
@@ -66,14 +81,17 @@ export function masonry(index, bay, detail = 0) {
       const l = Math.hypot(...lean);
       const nrm = lean.map((v, i) => (v / l) * s[i]);
       const corner = a * Math.abs(nrm[0]) + b * Math.abs(nrm[1]) + c * Math.abs(nrm[2]);
-      cuts.push({ nrm, d: corner - (0.012 + random() ** 2.2 * 0.062) });
+      cuts.push({ nrm, d: corner - r * 0.42 - (0.004 + random() ** 2.6 * 0.058) });
     }
+    // Some blocks have split. The break runs across the face, and one side
+    // has settled a few millimetres back from the other.
+    const split = worn && random() < 0.2 ? { x: around(a * 0.6), lean: around(0.9), d: 0.005 + random() * 0.007, bend: around(0.03) } : null;
     // Weather takes a few millimetres off the middle of a bed unevenly.
-    const hollows = Array.from({ length: 3 }, () => ({
+    const hollows = Array.from({ length: 5 }, () => ({
       x: around(a),
       y: around(b),
-      r: 0.1 + random() * 0.22,
-      d: (random() - 0.35) * 0.011 * worn,
+      r: 0.05 + random() * 0.2,
+      d: (random() - 0.35) * 0.019 * worn,
     }));
     const warm = (random() - 0.5) * 0.085;
     const tone = tint * (0.83 + random() * 0.27);
@@ -95,6 +113,11 @@ export function masonry(index, bay, detail = 0) {
       }
       l = Math.sqrt(l) || 1;
       for (let i = 0; i < 3; i++) p[i] += (q[i] / l) * r;
+      p[2] -= Math.sign(z) * pillow * ((x / a) ** 4 + (y / b) ** 4) * Math.min(1, Math.abs(z / c));
+      if (split) {
+        const off = x - split.x - y * split.lean - split.bend * Math.sin(y * 31);
+        if (off > 0) p[2] -= Math.sign(z) * split.d * Math.min(1, off / 0.012);
+      }
       for (const h of hollows) {
         const f = 1 - ((x - h.x) ** 2 + (y - h.y) ** 2) / (h.r * h.r);
         if (f > 0) p[2] -= Math.sign(z) * h.d * f * f;
@@ -108,9 +131,10 @@ export function masonry(index, bay, detail = 0) {
     const lines = (h, fine) => {
       const inner = h - r;
       const n = Math.max(1, Math.round((2 * inner) / (fine ? spacing : 0.4)));
-      const out = [-h, -h + r * 0.45];
+      const near = fine && !detail ? [0.16, 0.36, 0.64] : [0.45];
+      const out = [-h, ...near.map((f) => -h + r * f)];
       for (let i = 0; i <= n; i++) out.push(-inner + (2 * inner * i) / n);
-      out.push(h - r * 0.45, h);
+      out.push(...near.reverse().map((f) => h - r * f), h);
       return out;
     };
     const v = new T.Vector3(),
@@ -158,7 +182,7 @@ export function masonry(index, bay, detail = 0) {
           uv.push(shift[0] + flat[0] * scale * turn, shift[1] + flat[1] * scale);
           // Dirt settles where water dries: the arris, and low on the wall.
           const edge = Math.min(size[i1] - Math.abs(s), size[i2] - Math.abs(t));
-          const joint = 1 - 0.34 * Math.exp(-edge / 0.016) - 0.1 * Math.exp(-edge / 0.07);
+          const joint = 1 - seam * (0.2 * Math.exp(-edge / 0.012) + 0.07 * Math.exp(-edge / 0.05));
           const damp = 0.42 * Math.exp(-Math.max(0, v.y) * 2.6);
           const ledge = axis === 1 && sign > 0 ? 0.2 : 0;
           const l = tone * joint * (1 - damp * 0.72);
@@ -175,34 +199,55 @@ export function masonry(index, bay, detail = 0) {
     }
   }
   let mirrored = false;
-  const mortar = { worn: 0, tint: 0.43, bevel: 0.004 };
+  const mortar = { worn: 0, tint: 0.75, bevel: 0.004, pillow: 0, seam: 0 };
   const straight = (cx, cy, cz, tilt = 0) => (x, y, z, out) =>
     out.set(cx + x - y * tilt, cy + y + x * tilt, cz + z);
 
-  // Pier. Courses alternate between one long stone and a pair, so the
-  // vertical joints never line up.
-  function course(lo, hi, q, split, options) {
-    const gap = 0.007,
-      h = (hi - lo) / 2 - gap,
-      cy = (lo + hi) / 2;
-    const joints = split ? [-q, around(0.12) + (split > 1 ? 0.08 : -0.06), q] : [-q, q];
+  // Pier. Each course is a ring of two or three curved stones, turned from
+  // the one below so the vertical joints never line up.
+  const tau = Math.PI * 2;
+  function course(lo, hi, count, options) {
+    const h = (hi - lo) / 2 - 0.004,
+      cy = (lo + hi) / 2,
+      deep = 0.11;
+    const start = random() * tau,
+      tip = around(0.006),
+      off = [around(0.007), around(0.007)];
+    const joints = Array.from({ length: count + 1 }, (_, i) => start + (tau * (i + (i % count ? around(0.13) : 0))) / count);
     for (let i = 1; i < joints.length; i++) {
-      const w = (joints[i] - joints[i - 1]) / 2 - gap * (split ? 0.6 : 0);
+      const mid = (joints[i] + joints[i - 1]) / 2,
+        r0 = half(cy);
+      const w = ((joints[i] - joints[i - 1]) / 2) * r0 - 0.004;
+      const proud = around(0.007);
       block(
-        [w, h, q + around(0.006)],
-        straight((joints[i] + joints[i - 1]) / 2 + around(0.005), cy, around(0.005), around(0.0035)),
-        options,
+        [w, h, deep],
+        (x, y, z, out) => {
+          const a = mid - x / r0,
+            r = (half(cy + y) + proud + z - deep) * round(a);
+          return out.set(r * Math.cos(a) + off[0], cy + y + x * tip, r * Math.sin(a) + off[1]);
+        },
+        { hide: [4], ...options },
       );
     }
   }
-  for (const [lo, hi, q] of plan) course(lo, hi, q, hi > 0.2 ? 0 : 1, { worn: 1.5, bevel: 0.024 });
+  for (const [lo, hi] of plan) course(lo, hi, 3, { worn: 1.5, bevel: 0.06 });
   const beds = [plan[1][1]];
-  const rows = 6;
-  for (let i = 1; i < rows; i++) beds.push(0.33 + ((2.46 - 0.33) * (i + around(0.16))) / rows);
-  beds.push(2.46);
-  for (let i = 1; i < beds.length; i++) course(beds[i - 1], beds[i], 0.375, (i + index + 9) % 3, { worn: 1.1 });
-  for (const [lo, hi, q] of cap) course(lo, hi, q, q > 0.5 ? 0 : 0, { worn: 0.8, bevel: q > 0.5 ? 0.024 : 0.03 });
-  block([0.355, 1.32, 0.355], straight(0, 1.38, 0), mortar);
+  const rows = 7;
+  for (let i = 1; i < rows; i++) beds.push(0.33 + ((cap[0][0] - 0.33) * (i + around(0.2))) / rows);
+  beds.push(cap[0][0]);
+  for (let i = 1; i < beds.length; i++) course(beds[i - 1], beds[i], 2 + ((i + index + 9) % 2), { worn: 1.2, bevel: 0.055 });
+  for (const [lo, hi] of cap) course(lo, hi, 3, { worn: 1, bevel: 0.055 });
+  for (let i = 0; i < 9; i++)
+    block(
+      [Math.PI, spring / 18, 0.05],
+      (x, y, z, out) => {
+        const h = Math.max(0, (spring * (i + 0.5)) / 9 + y);
+        const r = (half(h) - 0.07 + z) * round(x);
+        return out.set(-r * Math.cos(x), h, r * Math.sin(x));
+      },
+      { ...mortar, hide: [4] },
+    );
+  block([0.36, 0.012, 0.36], straight(0, spring - 0.02, 0), mortar);
 
   // Arches. A keystone closes the right-hand arch of every pier.
   for (const side of [-1, 1]) {
@@ -231,14 +276,14 @@ export function masonry(index, bay, detail = 0) {
         options,
       );
     };
-    for (let i = 0; i < count; i++) wedge(cutsAt[i], cutsAt[i + 1], around(0.008), around(0.009), { worn: 0.9 });
-    if (side > 0) wedge(limit, Math.PI / 2 + key, 0.075, 0.035, { worn: 0.7 });
+    for (let i = 0; i < count; i++) wedge(cutsAt[i], cutsAt[i + 1], around(0.014), around(0.016), { worn: 1.1, bevel: 0.075, pillow: 0.018 });
+    if (side > 0) wedge(limit, Math.PI / 2 + key, 0.075, 0.035, { worn: 0.9, bevel: 0.07, pillow: 0.018 });
     // Mortar shows through the joints as a set-back band.
     for (let i = 0; i < 6; i++) {
       const lo = (i / 6) * (Math.PI / 2),
         hi = ((i + 1) / 6) * (Math.PI / 2);
       block(
-        [0.5, ring / 2 - 0.022, front.ring - 0.022],
+        [0.5, ring / 2 - 0.04, front.ring - 0.042],
         (x, y, z, out) => {
           const angle = T.MathUtils.lerp(lo, hi, x + 0.5),
             across = ring / 2 + y;
@@ -271,17 +316,17 @@ export function masonry(index, bay, detail = 0) {
       const w = ((r - l) * wide) / 2,
         h = (top - lo) / 2;
       block(
-        [Math.max(0.02, w - 0.006), h - 0.006, front.wall + around(0.012)],
+        [Math.max(0.02, w - 0.006), h - 0.006, front.wall + around(0.02)],
         (x, y, z, out) => {
           const v = y0 + h + y;
           return out.set(((l + r) / 2 + (x / w) * ((r - l) / 2)) * back(v), v, z);
         },
-        { worn: 0.8, tint: 0.95 },
+        { worn: 1, tint: 0.95, bevel: 0.055, pillow: 0.02 },
       );
     }
     const y0 = lo;
     block(
-      [0.5, (top - lo) / 2, front.wall - 0.03],
+      [0.5, (top - lo) / 2, front.wall - 0.036],
       (x, y, z, out) => out.set(2 * x * back(y0 + (top - y0) / 2 + y), y0 + (top - y0) / 2 + y, z),
       mortar,
     );
@@ -296,8 +341,8 @@ export function masonry(index, bay, detail = 0) {
     let to = at + 0.7 + random() * 0.5;
     if (bay / 2 - to < 0.45) to = bay / 2;
     block([(to - at) / 2 - 0.005, 0.075, front.ring + 0.075], straight((at + to) / 2, crown + 0.062, around(0.006), around(0.004)), {
-      worn: 1.3,
-      bevel: 0.026,
+      worn: 1.5,
+      bevel: 0.055,
     });
     at = to;
   }
