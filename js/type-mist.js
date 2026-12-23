@@ -1,7 +1,7 @@
 // A small incompressible fluid grid drives only the glyphs. No density
 // texture is composited over the page. Velocities are in cells per step.
 (() => {
-  const canvas = document.querySelector("#typeMist");
+  let canvas = document.querySelector("#typeMist");
   if (!canvas || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   let scenes,
     activeUntil = 0,
@@ -15,7 +15,111 @@
   // an in-flow canvas grows the hero, ResizeObserver resizes the canvas to
   // match, and the hero doubles every pass until the page locks up.
   Object.assign(canvas.style, { position: "absolute", inset: "0", width: "100%", height: "100%" });
-  const ctx = canvas.getContext("2d");
+  // Thousands of characters change every frame. Stamped one at a time onto a
+  // large 2D canvas they can hold the browser's graphics process at 100%, so
+  // the GPU gets the whole page of them as one draw.
+  let ctx, press;
+  function openPress() {
+    const gl = canvas.getContext("webgl2", {
+      alpha: true,
+      antialias: false,
+      depth: false,
+      failIfMajorPerformanceCaveat: true,
+    });
+    if (!gl) return null;
+    if (window.Pace?.slowContext(gl)) return null;
+    const program = gl.createProgram();
+    for (const [type, source] of [
+      [
+        gl.VERTEX_SHADER,
+        `#version 300 es
+        layout(location=0) in vec4 stamp; // canvas x, y, sheet x, y
+        layout(location=1) in float side;
+        uniform vec2 page;
+        out vec2 at;
+        void main() {
+          vec2 corner=vec2(gl_VertexID&1,gl_VertexID>>1)*side;
+          at=stamp.zw+corner;
+          vec2 p=(stamp.xy+corner)/page*2.-1.;
+          gl_Position=vec4(p.x,-p.y,0.,1.);
+        }`,
+      ],
+      [
+        gl.FRAGMENT_SHADER,
+        `#version 300 es
+        precision highp float;
+        uniform sampler2D sheet;
+        in vec2 at;
+        out vec4 ink;
+        void main() { ink=texelFetch(sheet,ivec2(at),0); }`,
+      ],
+    ]) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+    gl.useProgram(program);
+    const page = gl.getUniformLocation(program, "page");
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    for (const [i, size, from] of [
+      [0, 4, 0],
+      [1, 1, 16],
+    ]) {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, size, gl.FLOAT, false, 20, from);
+      gl.vertexAttribDivisor(i, 1);
+    }
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    let stamps = new Float32Array(0),
+      n = 0;
+    return {
+      load: () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas),
+      resize(count) {
+        stamps = new Float32Array(count * 5);
+        gl.bufferData(gl.ARRAY_BUFFER, stamps.byteLength, gl.DYNAMIC_DRAW);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.uniform2f(page, canvas.width, canvas.height);
+      },
+      stamp(sx, sy, side, x, y) {
+        stamps[n++] = x;
+        stamps[n++] = y;
+        stamps[n++] = sx;
+        stamps[n++] = sy;
+        stamps[n++] = side;
+      },
+      print() {
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, stamps, 0, n);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n / 5);
+        n = 0;
+      },
+    };
+  }
+  // A canvas that has held a WebGL context can never return a 2D one.
+  function stampByHand() {
+    press = null;
+    ctx = canvas.getContext("2d");
+    if (ctx) return;
+    const fresh = canvas.cloneNode(false);
+    canvas.replaceWith(fresh);
+    canvas = fresh;
+    ctx = canvas.getContext("2d");
+  }
+  press = openPress();
+  if (press)
+    canvas.addEventListener("webglcontextlost", () => {
+      stampByHand();
+      if (w) resize();
+    });
+  else stampByHand();
   const symbols = ".,:;·/(){}ioar+tfx0%8#@1";
   const chrome = document.querySelector("#chrome");
   const silhouette = new Image();
@@ -96,8 +200,9 @@
     const size = Math.ceil(line * (pace ? 1.15 : 2.4) * dpr);
     if (atlasSize === size) return;
     atlasSize = size;
-    atlas.width = atlasSize * symbols.length;
-    atlas.height = atlasSize * levels * 4;
+    // Two by two, which keeps it inside the texture limit of older GPUs.
+    atlas.width = atlasSize * symbols.length * 2;
+    atlas.height = atlasSize * levels * 2;
     // Dim letters glow less, and most of the field is dim. Cutting each blit
     // to the glow it has spares about half of the pixels.
     trim = Array.from({ length: levels }, (_, j) =>
@@ -119,8 +224,8 @@
         const dx = q % 2 ? offset : -offset,
           dy = q < 2 ? -offset * 0.47 : offset * 0.47;
         for (let i = 0; i < symbols.length; i++) {
-          const x = (i + 0.5) * atlasSize,
-            y = (q * levels + j + 0.5) * atlasSize;
+          const x = ((q & 1) * symbols.length + i + 0.5) * atlasSize,
+            y = ((q >> 1) * levels + j + 0.5) * atlasSize;
           g.globalCompositeOperation = "source-over";
           g.fillStyle = "rgb(" + silver + " " + silver + " " + silver + ")";
           g.globalAlpha = opacity * 0.82;
@@ -138,6 +243,7 @@
         }
       }
     }
+    press?.load();
   }
   function sample(f, x, y) {
     x = clamp(x, 0.51, cols - 1.51);
@@ -261,7 +367,6 @@
     const dpr = density();
     canvas.width = w * dpr;
     canvas.height = h * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const headline = hero.querySelector(".headline").getBoundingClientRect();
     canvas.style.setProperty("--mist-title", headline.top - hero.getBoundingClientRect().top + "px");
     line = clamp(Math.round((w / 122) * [1, 1.12, 1.35][pace]), 10, 20);
@@ -271,6 +376,7 @@
     [u, v, dye, oldU, oldV, oldD, p, q, div, curl] = Array.from({ length: 10 }, field);
     intensity = field();
     glyphs(dpr);
+    press?.resize(cols * rows);
     logoMask = field();
     clearSpace = field();
     projectLogo(code > 0);
@@ -329,7 +435,7 @@
       trail.length = 0;
       pointer.dx = pointer.dy = 0;
     }
-    ctx.clearRect(0, 0, w, h);
+    ctx?.clearRect(0, 0, canvas.width, canvas.height);
     const ratio = density();
     const sz = atlasSize / ratio;
     const response = 1 - Math.exp(-dt * (active ? 28 : 17));
@@ -355,18 +461,14 @@
             : (Math.floor(d * 13) + ((k * 137 + i * j) % 9)) % symbols.length;
         const cut = trim[level],
           side = atlasSize - cut * 2;
-        ctx.drawImage(
-          atlas,
-          col * atlasSize + cut,
-          (quadrant * levels + level) * atlasSize + cut,
-          side,
-          side,
-          (Math.round(((i - 0.5) * cell - sz / 2) * ratio) + cut) / ratio,
-          (Math.round(((j - 0.5) * line - sz / 2) * ratio) + cut) / ratio,
-          side / ratio,
-          side / ratio,
-        );
+        const sx = ((quadrant & 1) * symbols.length + col) * atlasSize + cut,
+          sy = ((quadrant >> 1) * levels + level) * atlasSize + cut;
+        const x = Math.round(((i - 0.5) * cell - sz / 2) * ratio) + cut,
+          y = Math.round(((j - 0.5) * line - sz / 2) * ratio) + cut;
+        if (press) press.stamp(sx, sy, side, x, y);
+        else ctx.drawImage(atlas, sx, sy, side, side, x, y, side, side);
       }
+    press?.print();
   }
   window.Pace?.changed((level) => {
     pace = level;
