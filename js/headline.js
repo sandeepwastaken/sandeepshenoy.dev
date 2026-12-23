@@ -82,6 +82,12 @@
       if (oA > 0) {
         ctx.save();
         ctx.globalAlpha = oA;
+        // The mark may still be easing flat, so the line leans with it.
+        var lean = chrome.classList.contains("solid") && chrome.style.getPropertyValue("--tilt");
+        if (lean) {
+          var m = new DOMMatrix(lean), mx = pad + sw / 2, my = pad + sh / 2;
+          ctx.transform(m.m11, m.m12, m.m21, m.m22, mx - m.m11 * mx - m.m21 * my, my - m.m12 * mx - m.m22 * my);
+        }
         ctx.translate(env.ox, env.oy);
         ctx.scale(env.s, env.s);
         ctx.lineWidth = 3.2;                       // viewBox units
@@ -115,7 +121,7 @@
     var pc = probe.getContext("2d");
     pc.drawImage(stage, 0, 0, 4, 4);
     var pd = pc.getImageData(0, 0, 4, 4).data;
-    if (pd[3] < 8 && pd[23] < 8 && pd[43] < 8 && pd[63] < 8) return null;
+    if (!pd.some(function (v, i) { return i % 4 === 3 && v > 8; })) return null;
     var pad = Math.ceil(sw * (make.pad || 0.1));   // effects can ask for more room
     var w = sw + pad * 2, h = sh + pad * 2;
 

@@ -1,0 +1,4 @@
+ffmpeg-core 0.12.10, a WebAssembly build of FFmpeg and its codecs, GPL-2.0-or-later.
+Source and build scripts: https://github.com/ffmpegwasm/ffmpeg.wasm
+License: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+The files are unmodified apart from gzip compression of the .wasm file.

@@ -1,915 +1,441 @@
-import { read, paint, isImage, isPDF, archive, convert, convertFiles } from "./convert.js?v=c99fec8c20";
+import { shelves, tools, byId, pairs, ending, fits } from "./catalog/index.js?v=45b2af1d54";
+import { glyphs } from "./glyphs.js?v=7900b043f8";
+import { icon } from "./icons.js?v=8790eaf614";
+import { studio, invitation, weigh } from "./studio.js?v=997707732d";
+import { make } from "./controls.js?v=9f832eb6c2";
 
 const $ = (id) => document.getElementById(id);
-const shelves = window.SITE.tools;
-const tools = shelves.flatMap((shelf) => shelf.tools);
-const icons = [
-  "M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9z M13 3v6h6 M9 13.5h6m-6 3.5h4",
-  "M4 8.5h15M15 4.5l4 4-4 4M20 15.5H5M9 11.5l-4 4 4 4",
-  "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z M3.5 17l5-5.5 4.5 5 3-3 4.5 4.5 M16.8 8.8a1.3 1.3 0 1 1-2.6 0 1.3 1.3 0 0 1 2.6 0",
-  "M4 6h16M4 11h16M4 16h9M17 14.5v6M14 17.5h6",
-  "M4 4h16v5H4z M5.5 9v11h13V9 M10 13h4",
-];
-const pdfs = ".pdf";
-const images = ".webp,.png,.jpg,.jpeg,.gif,.bmp,.avif,.svg,.ico,.heic,.heif";
-const documents = ".docx,.pdf,.md,.markdown,.html,.htm,.txt";
-const tables = ".xlsx,.xlsm,.csv,.tsv,.json";
-const sounds = ".mp3,.m4a,.aac,.ogg,.oga,.opus,.flac,.wav,.aif,.aiff,.mp4,.m4v,.mov,.webm,.weba";
-// What each tool takes in and can save. "family" marks the ones that work on
-// whole files instead of pages.
-const modes = {
-  pdf: { accept: pdfs + "," + images, only: ["pdf", "split", "compact", "png", "jpg", "webp", "txt"] },
-  split: { accept: pdfs, only: ["split", "pdf"] },
-  compress: { accept: pdfs, only: ["compact"] },
-  number: { accept: pdfs, only: ["pdf"] },
-  mark: { accept: pdfs, only: ["pdf"] },
-  render: { accept: pdfs, only: ["png", "jpg", "webp"] },
-  pdftext: { accept: pdfs, only: ["txt"] },
-  book: { accept: pdfs + "," + images, only: ["pdf", "compact"] },
-  image: { accept: images, only: ["webp", "png", "jpg", "gif", "bmp", "ico"], noun: "image" },
-  shrink: { accept: images, only: ["jpg", "webp", "png"], noun: "image" },
-  anim: { accept: images, only: ["anim"], noun: "picture" },
-  icon: { accept: images, only: ["ico"], noun: "image" },
-  pdfword: { accept: pdfs, only: ["docx"], family: "document" },
-  doc: { accept: documents, only: ["pdf", "docx", "html", "md", "txt"], family: "document" },
-  sheet: { accept: tables, only: ["xlsx", "csv", "json", "tsv", "html", "md", "pdf"], family: "table" },
-  sound: { accept: sounds, only: ["wav"], family: "sound" },
-  subs: { accept: ".srt,.vtt", only: ["vtt", "srt", "txt"], family: "captions" },
-  zip: { accept: "", only: ["zip"], family: "file" },
-  unzip: { accept: ".zip", only: ["files"], family: "archive" },
-  colors: { accept: images },
-};
-const formats = {
-  pdf: "PDF",
-  split: "Separate PDFs",
-  compact: "Compressed PDF",
-  png: "PNG",
-  jpg: "JPEG",
-  webp: "WebP",
-  gif: "GIF",
-  bmp: "BMP",
-  ico: "ICO",
-  anim: "Animated GIF",
-  txt: "Plain text",
-  docx: "Word (.docx)",
-  html: "Web page (.html)",
-  md: "Markdown",
-  xlsx: "Excel (.xlsx)",
-  csv: "CSV",
-  tsv: "TSV",
-  json: "JSON",
-  wav: "WAV",
-  vtt: "WebVTT",
-  srt: "SRT",
-  zip: "ZIP archive",
-  files: "Files",
-};
-const ending = (file) => "." + (file.name.match(/\.([^.]+)$/)?.[1] || "").toLowerCase();
-const accepts = (id, file) =>
-  !modes[id]?.accept || modes[id].accept.split(",").includes(ending(file)) || (modes[id].accept.includes(pdfs) && isPDF(file));
-const reading = () => import("./formats.js?v=70c1da6cc5");
-const title = (t) => t.toLowerCase().replace(/(^|[\s([{"“‘/-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
-// Numbers come back out as they were typed, however long.
-const exact = (t) => JSON.parse(t, (k, v, at) => (typeof v === "number" && at?.source && JSON.rawJSON ? JSON.rawJSON(at.source) : v));
-const writing = {
-  text: { hint: "Type, paste or drop a text file" },
-  json: {
-    hint: "Paste JSON or drop a file",
-    mono: true,
-    actions: { Format: (t) => JSON.stringify(exact(t), null, 2), Minify: (t) => JSON.stringify(exact(t)) },
-  },
-  clean: {
-    hint: "Type, paste or drop a text file",
-    actions: {
-      UPPERCASE: (t) => t.toUpperCase(),
-      lowercase: (t) => t.toLowerCase(),
-      "Title Case": title,
-      "Sentence case": (t) => t.toLowerCase().replace(/(^|[.!?]\s+|\n)(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/\bi\b/g, "I"),
-      "Trim spaces": (t) => lines((l) => l.map((s) => s.replace(/[ \t\u00a0]+/g, " ").trim()))(t),
-      "Drop empty lines": (t) => lines((l) => l.filter((s) => s.trim()))(t),
-      "Sort lines": (t) => lines((l) => l.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })))(t),
-      "Drop duplicates": (t) => lines((l) => [...new Set(l)])(t),
-    },
-  },
-  compare: { hint: "Paste the older version" },
-  encode: {
-    hint: "Paste text to encode or decode",
-    mono: true,
-    actions: {
-      "To Base64": (t) => encoded(t),
-      "From Base64": (t) => decoded(t),
-      "URL encode": (t) => encodeURIComponent(t),
-      "URL decode": (t) => unescaped(t),
-    },
-  },
-};
-const past = [];
-let mode = "",
-  items = [],
-  history = [],
-  sources = [],
-  busy = false,
-  timer,
-  dragged,
-  observer,
-  version = 0;
-const selected = () => items.filter((item) => item.checked);
-const textMode = (id) => id in writing;
-function status(message, error = false, persist = false) {
+let timer,
+  here = null,
+  held = [];
+function say(message, error = false, stay = false) {
   clearTimeout(timer);
-  $("status").hidden = !message;
-  $("status").textContent = message;
-  $("status").classList.toggle("error", error);
-  if (!persist) timer = setTimeout(() => ($("status").hidden = true), error ? 6500 : 3200);
+  const s = $("status");
+  s.hidden = !message;
+  s.textContent = message;
+  s.classList.toggle("error", error);
+  if (message && !stay) timer = setTimeout(() => (s.hidden = true), error ? 6500 : 2800);
 }
-async function run(fn) {
-  if (busy) return;
-  busy = true;
-  $("controls").disabled = true;
-  try {
-    await fn();
-  } catch (e) {
-    console.error(e);
-    status(
-      e.name === "PasswordException" || /encrypted/i.test(e.message)
-        ? "This PDF is locked. Choose an unlocked copy."
-        : e.message || "Could not process that file.",
-      true,
-    );
-  } finally {
-    busy = false;
-    $("controls").disabled = false;
+const room = studio($("studio"), {
+  say,
+  reuse(files) {
+    held = files;
+    visit("");
+  },
+});
+let desk;
+const bench = async () => {
+  if (!desk) {
+    desk = (await import("./bench.js?v=f2954d96f5")).bench;
+    desk.start(say);
   }
-}
-function save({ name, data }) {
-  const blob = new Blob([data]);
-  const url = URL.createObjectURL(blob),
-    a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-  status("Prepared " + name + " · " + Math.max(1, Math.round(blob.size / 1024)) + " KB");
-}
-function open(id) {
-  mode = id;
-  $("library").hidden = !!id;
-  $("workspace").hidden = !id;
-  $("picker").hidden = id !== "colors";
-  $("writing").hidden = !textMode(id);
-  $("documents").hidden = id === "colors" || textMode(id);
-  const tool = tools.find((t) => t.id === id);
-  $("title").textContent = tool?.title || "";
-  $("blurb").textContent = tool?.desc || "";
-  document.title = (tool ? tool.title + " - " : "") + "Toolkit - Sandeep Shenoy";
-  $("summary").textContent = "";
-  document.querySelectorAll("[data-for]").forEach((el) => (el.hidden = el.dataset.for !== id));
-  $("peek").hidden = true;
-  if (window.Site?.lenis) {
-    window.Site.lenis.resize();
-    window.Site.lenis.scrollTo(0, { duration: 0.55 });
-  } else window.scrollTo(0, 0);
-  if (textMode(id)) {
-    setUpWriting();
-    $("text").focus({ preventScroll: true });
-    count();
-  }
-}
-function clear() {
-  observer?.disconnect();
-  version++;
-  sources.forEach((s) => s.task?.destroy());
-  items = [];
-  sources = [];
-  history = [];
-  $("pages").replaceChildren();
-  $("text").value = $("other").value = "";
-  past.length = 0;
-  $("peek").replaceChildren();
-  $("format").replaceChildren();
-  $("sample").width = 1;
-  status("");
-  open("");
-}
-$("back").onclick = () => {
-  if (!busy) clear();
+  return desk;
 };
-function choose(id) {
-  if (busy) return;
-  const input = $("files");
-  // With no tool chosen yet anything goes, and the files decide.
-  input.accept = id ? modes[id].accept : "";
-  input.multiple = id !== "colors";
-  input.value = "";
-  input.onchange = () => receive([...input.files], id);
-  input.click();
+
+/* ---------- the shelves ---------- */
+const about = new Map();
+const names = { pdf: "adobe document pages", image: "photo picture", video: "movie clip film", motion: "animation gif frames sticker", audio: "sound music song", docs: "word excel office", files: "archive" };
+for (const t of tools) {
+  const words = [t.title, t.desc, t.shelf.title, names[t.shelf.id] || "", t.id.replace(/-/g, " ")];
+  for (const o of t.options || []) if (o.choices) words.push(o.label, ...Object.values(o.choices));
+  about.set(t.id, { title: t.title.toLowerCase(), all: (words.join(" ") + " " + (t.accept || "").replace(/[.,]/g, " ")).toLowerCase() });
 }
-// One category is open at a time, so the whole index stays in view.
+function row(t, title = t.title, desc = t.desc, preset, slug) {
+  const li = make("li"),
+    b = make("button");
+  b.append(make("strong", { textContent: title }), make("small", { textContent: desc }));
+  b.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 34 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="fly" pathLength="1" d="M2 16c6 0 11-1 14-6 2-3.5-2-6.5-4.5-4S11 14 17 14h14"/><path class="tip" d="M26 9l5 5-5 5"/></svg>');
+  b.onclick = () => visit(slug || t.id, { preset, files: held });
+  li.append(b);
+  return li;
+}
 const folds = shelves.map((shelf, i) => {
-  const section = document.createElement("section");
-  section.innerHTML =
-    '<h2><button aria-controls="shelf' + i + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="' +
-    (icons[i] || icons[0]) +
-    '"/></svg><strong></strong><small></small><i aria-hidden="true"></i></button></h2><div class="fold" id="shelf' + i + '"><ul></ul></div>';
-  const head = section.querySelector("button"),
-    fold = section.querySelector(".fold");
-  section.querySelector("strong").textContent = shelf.title;
-  section.querySelector("small").textContent = shelf.desc;
-  const links = shelf.tools.map(({ title, desc, id }) => {
-    const li = document.createElement("li"),
-      b = document.createElement("button");
-    b.innerHTML =
-      '<strong></strong><small></small><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
-    b.querySelector("strong").textContent = title;
-    b.querySelector("small").textContent = desc;
-    b.dataset.tool = id;
-    b.onclick = () => (textMode(id) ? open(id) : choose(id));
-    li.append(b);
-    section.querySelector("ul").append(li);
-    const about = [shelf.title, title, desc, modes[id]?.accept, ...(modes[id]?.only || []).map((f) => f + " " + formats[f])];
-    return { li, about: about.join(" ").toLowerCase() };
-  });
+  const section = make("section"),
+    head = make("button"),
+    pic = make("span", { className: "icon" }),
+    fold = make("div", { className: "fold", id: "shelf" + i }),
+    inner = make("div");
+  head.setAttribute("aria-controls", fold.id);
+  head.append(pic, make("strong", { textContent: shelf.title }), make("small", { textContent: shelf.desc }), make("em", { textContent: shelf.groups.reduce((n, g) => n + g.tools.length, 0) }), make("i", { ariaHidden: "true" }));
+  const play = icon(pic, shelf.id, head);
+  let filled = false;
+  // Closed shelves cost nothing until they are opened.
+  const fill = () => {
+    if (filled) return;
+    filled = true;
+    for (const g of shelf.groups) inner.append(make("h3", { textContent: g.title }), make("ul", {}, ...g.tools.map((t) => row(t))));
+  };
+  fold.append(inner);
+  section.append(make("h2", {}, head), fold);
   $("tools").append(section);
   const show = (on) => {
+    if (on) fill();
     section.classList.toggle("open", on);
-    head.ariaExpanded = String(on);
+    head.setAttribute("aria-expanded", on);
     fold.inert = !on;
   };
   head.onclick = () => {
     const on = !section.classList.contains("open");
+    const top = head.getBoundingClientRect().top;
     folds.forEach((f) => f.show(f.show === show && on));
-    remember(on ? i : -1);
+    if (on) play();
+    keep("shelf", on ? shelf.id : "");
+    // The shelf that closed above takes its height with it; follow the click.
+    if (on) follow(head, top);
   };
-  return { section, links, show };
+  return { shelf, show };
 });
-function remember(i) {
-  try {
-    sessionStorage.setItem("shelf", i);
-  } catch {}
+function follow(el, top) {
+  const lenis = window.Site?.lenis,
+    until = performance.now() + 460;
+  const step = () => {
+    const gap = el.getBoundingClientRect().top - Math.max(90, top);
+    if (Math.abs(gap) > 1) lenis ? lenis.scrollTo(scrollY + gap, { immediate: true, force: true }) : scrollBy(0, gap);
+    if (performance.now() < until) requestAnimationFrame(step);
+    else lenis?.resize();
+  };
+  requestAnimationFrame(step);
 }
-function settle() {
-  let i = "0";
+const keep = (k, v) => {
   try {
-    i = sessionStorage.getItem("shelf") ?? "0";
+    sessionStorage.setItem(k, v);
   } catch {}
-  folds.forEach((f, n) => f.show(n === +i));
-}
-settle();
-$("find").oninput = () => {
-  const words = $("find").value.toLowerCase().split(/\s+/).filter(Boolean);
-  let any = false;
-  for (const f of folds) {
-    let hits = 0;
-    for (const { li, about } of f.links) {
-      li.hidden = !words.every((w) => about.includes(w));
-      hits += !li.hidden;
-    }
-    f.section.hidden = !hits;
-    any ||= !!hits;
-    if (words.length) f.show(!!hits);
-  }
-  $("nothing").hidden = any;
-  if (!words.length) settle();
 };
-$("drop").onclick = () => choose("");
-$("add").onclick = $("change").onclick = () => choose(mode);
-document.addEventListener("dragover", (e) => {
-  e.preventDefault();
-  if (e.dataTransfer.types.includes("Files")) document.body.classList.add("dragging");
-});
-document.addEventListener("dragleave", (e) => {
-  if (!e.relatedTarget) document.body.classList.remove("dragging");
-});
-document.addEventListener("drop", (e) => {
-  e.preventDefault();
-  document.body.classList.remove("dragging");
-  if (e.dataTransfer.files.length) receive([...e.dataTransfer.files], mode);
-});
-async function receive(files, id) {
-  if (!files.length) return;
-  await run(async () => {
-    if (!id) id = suited(files);
-    if (textMode(id)) {
-      if (files.length !== 1 || files[0].size > 2e7) throw Error("Drop one text file at a time, up to 20 MB.");
-      const { readText } = await reading();
-      const value = await readText(files[0]);
-      if (value.includes("\0")) throw Error("That is not a text file.");
-      const second = id === "compare" && mode === id && $("text").value;
-      if (mode !== id) open(id);
-      else keep();
-      $(second ? "other" : "text").value = value;
-      count();
-      return;
-    }
-    const wrong = files.find((f) => !accepts(id, f));
-    if (wrong) throw Error(wrong.name + " does not fit this tool. It takes " + modes[id].accept.replace(/,/g, ", ") + ".");
-    if (id === "colors") {
-      const src = await read(files[0]);
-      await paint({ src, index: 0, turn: 0 }, $("sample"), 0);
-      open(id);
-      kept.length = 0;
-      sample(0.5, 0.5);
-      return;
-    }
-    status("Opening files…", false, true);
-    const added = [];
-    try {
-      for (const file of files) added.push(...(modes[id].family ? await readFile(file, id) : [await read(file)]));
-    } catch (e) {
-      added.forEach((s) => s.task?.destroy());
-      throw e;
-    }
-    if (mode) checkpoint();
-    else open(id);
-    sources.push(...added);
-    for (const src of added)
-      for (let index = 0; index < src.count; index++) items.push({ src, index, turn: 0, checked: true });
-    status("");
-    render();
-  });
-}
-
-// The tool a pile of dropped files most likely wants.
-function suited(files) {
-  const every = (list) => files.every((f) => list.split(",").includes(ending(f)));
-  if (files.every(isPDF)) return "pdf";
-  if (files.every(isImage)) return "image";
-  if (files.length === 1 && every(".json")) return "json";
-  if (files.length === 1 && every(".txt")) return "text";
-  if (every(".zip")) return "unzip";
-  if (every(".srt,.vtt")) return "subs";
-  if (every(tables)) return "sheet";
-  if (every(documents)) return "doc";
-  if (every(sounds)) return "sound";
-  if (files.every((f) => isPDF(f) || isImage(f))) return "pdf";
-  return "zip";
-}
-const some = (n, one) => n.toLocaleString() + " " + one + (n === 1 ? "" : "s");
-// Whole-file tools read everything up front, so a bad file is refused now
-// and not at the download.
-async function readFile(file, id) {
-  const f = await reading();
-  const { family } = modes[id];
-  const src = { file, count: 1, note: f.readable(file.size) };
-  if (family === "archive")
-    return (await f.unpack(file)).map((inner) => ({ file: inner, archive: file, count: 1, note: f.readable(inner.size) }));
-  if (family === "document") {
-    const pdf = isPDF(file) && (await read(file));
-    try {
-      src.blocks = await f.readDocument(file, pdf?.pdf);
-    } finally {
-      pdf?.task?.destroy();
-    }
-    if (!src.blocks.length) throw Error("No text found in " + file.name + ".");
-  } else if (family === "table") {
-    src.sheets = await f.readTables(file);
-    const rows = src.sheets.reduce((n, s) => n + s.rows.length, 0);
-    src.note = (src.sheets.length > 1 ? some(src.sheets.length, "sheet") + ", " : "") + some(rows, "row");
-  } else if (family === "captions") {
-    src.cues = await f.readSubtitles(file);
-    src.note = some(src.cues.length, "caption");
+const kept = (k) => {
+  try {
+    return sessionStorage.getItem(k);
+  } catch {
+    return null;
   }
-  return [src];
+};
+const settle = () => folds.forEach((f) => f.show(f.shelf.id === kept("shelf")));
+$("total").textContent = tools.length;
+
+/* ---------- finding ---------- */
+// What people most often want done with each kind of file, first to last.
+const wants = {
+  pdf: "pdf pdf-squeeze split pdf-sign pdfword render pdf-protect pdf-ocr",
+  picture: "image-convert image-compress image-nobg image-resize image-crop book frames-gif image-watermark",
+  gif: "gif-editor gif-optimize gif-rate gif-to-mp4 gif-resize gif-speed gif-to-webm gif-text",
+  movie: "video-convert video-compress video-trim video-gif video-autocaption video-extract video-resize video-crop",
+  sound: "audio-convert audio-trim audio-transcribe audio-normalize audio-join audio-pitch audio-denoise audio-compress",
+  doc: "doc-convert doc-join doc-media",
+  table: "doc-sheet doc-workbook text-csv-json text-csv-table",
+  captions: "doc-subs video-captions",
+  zip: "unpack identify checksum",
+  text: "text text-clean text-replace compare doc-convert",
+};
+const sorts = [["pdf", "pdf"], ["gif", "gif apng"], ["picture", "png jpg jpeg webp avif bmp svg ico heic heif tif tiff psd tga cr2 nef arw dng orf rw2"], ["movie", "mp4 m4v mov webm mkv avi wmv flv mpg mpeg ogv ts 3gp vob"], ["sound", "mp3 wav m4a aac ogg oga opus flac aif aiff wma ac3 amr caf m4r"], ["doc", "docx odt rtf epub pptx md html htm"], ["table", "xlsx xlsm ods csv tsv json"], ["captions", "srt vtt ass"], ["zip", "zip rar 7z tar gz tgz bz2 xz"], ["text", "txt log xml yaml yml css js sql"]];
+const sortOf = (f) => sorts.find(([, l]) => l.split(" ").includes(ending(f)))?.[0];
+const suits = (t) => !t.none && held.every((f) => fits(t, f)) && (!t.least || held.length >= t.least) && (!t.one || held.length === 1) && (t.view !== "text" || held.length === 1) && !(t.id === "text-identify");
+function score(t, words) {
+  const a = about.get(t.id);
+  let sum = 0;
+  for (const w of words) {
+    if (a.title.startsWith(w)) sum += 9;
+    else if (a.title.includes(" " + w)) sum += 6;
+    else if (a.title.includes(w)) sum += 4;
+    else if (new RegExp("\\b" + w.replace(/[^\p{L}\p{N}]/gu, "\\$&"), "u").test(a.all)) sum += 2;
+    else if (w.length > 2 && a.all.includes(w)) sum += 1;
+    else return 0;
+  }
+  return sum;
 }
-let looking = 0,
-  playing = "";
-async function peek() {
-  const box = $("peek"),
-    src = items[looking]?.src;
-  if (playing) URL.revokeObjectURL(playing);
-  playing = "";
-  box.replaceChildren();
-  box.hidden = !src || !(src.blocks || src.sheets || src.cues || mode === "sound");
-  document.querySelectorAll("#pages .sheet").forEach((el, i) => el.classList.toggle("looking", !box.hidden && i === looking && items.length > 1));
-  if (box.hidden) return;
-  box.className = src.sheets ? "grid" : "";
-  if (mode === "sound") {
-    const player = document.createElement("audio");
-    player.controls = true;
-    player.src = playing = URL.createObjectURL(src.file);
-    box.append(player);
+const nice = { jpg: "JPEG", webp: "WebP", tiff: "TIFF", epub: "EPUB", docx: "Word", xlsx: "Excel", pptx: "PowerPoint", md: "Markdown", html: "HTML", txt: "Text", webm: "WebM", opus: "Opus" };
+const type = (e) => nice[e] || e.toUpperCase();
+const alias = { jpeg: "jpg", word: "docx", excel: "xlsx", powerpoint: "pptx", markdown: "md", text: "txt", tif: "tiff", heif: "heic" };
+const offer = (p) => row(byId.get(p.id), type(p.from) + " to " + type(p.to), byId.get(p.id).title, p.preset, p.from + "-to-" + p.to);
+function find() {
+  const words = $("find").value.toLowerCase().split(/[\s,>]+/).filter((w) => w && !["to", "into", "a", "an", "the", "from", "my"].includes(w)),
+    asked = words.length > 0,
+    list = $("found");
+  list.hidden = !asked && !held.length;
+  $("tools").hidden = !list.hidden;
+  $("nothing").hidden = true;
+  if (list.hidden) return;
+  const pool = held.length ? tools.filter(suits) : tools,
+    out = [];
+  if (asked) {
+    const [a, b] = words.map((w) => alias[w] || w),
+      exact = !held.length && pairs.get(a + " " + b);
+    if (exact) out.push(offer(exact));
+    else if (!held.length && words.length === 1) for (const p of [...pairs.values()].filter((p) => p.from === a).slice(0, 6)) out.push(offer(p));
+    const ranked = pool.map((t) => [score(t, words), t]).filter(([n]) => n).sort((x, y) => y[0] - x[0]);
+    list.replaceChildren(make("ul", {}, ...out, ...ranked.slice(0, 40).map(([, t]) => row(t, t.title, t.desc))));
+    $("nothing").hidden = !!(out.length + ranked.length);
     return;
   }
-  const f = await reading();
-  if (items[looking]?.src !== src) return;
-  // Both writers escape everything that came from the file.
-  if (src.blocks) box.innerHTML = f.toHTML(src.blocks.slice(0, 120));
-  else if (src.sheets) box.innerHTML = f.tablePreview(src.sheets[0].rows.slice(0, 40).map((r) => r.slice(0, 16)));
-  else
-    for (const cue of src.cues.slice(0, 60)) {
-      const line = document.createElement("p"),
-        time = document.createElement("small");
-      time.textContent = Math.floor(cue.from / 60) + ":" + String(Math.floor(cue.from % 60)).padStart(2, "0");
-      line.append(time, " " + cue.text.replace(/<[^>]+>/g, ""));
-      box.append(line);
-    }
+  // Files are waiting: the likely tools first, then every other that fits.
+  const kinds = new Set(held.map(sortOf)),
+    first = kinds.size === 1 ? (wants[[...kinds][0]] || "").split(" ").map((id) => byId.get(id)).filter((t) => t && suits(t)) : [],
+    any = pool.filter((t) => t.accept === "*");
+  const top = first.length ? first : pool.slice(0, 8);
+  list.replaceChildren(make("h3", { textContent: "Most likely" }), make("ul", {}, ...top.map((t) => row(t))));
+  for (const s of shelves) {
+    const rest = s.groups.flatMap((g) => g.tools).filter((t) => suits(t) && !top.includes(t) && !any.includes(t));
+    if (rest.length) list.append(make("h3", { textContent: s.title }), make("ul", {}, ...rest.map((t) => row(t))));
+  }
+  const rest = any.filter((t) => !top.includes(t));
+  if (rest.length) list.append(make("h3", { textContent: "Any file" }), make("ul", {}, ...rest.map((t) => row(t))));
 }
+let soon;
+$("find").oninput = () => (clearTimeout(soon), (soon = setTimeout(find, 40)));
+$("find").onkeydown = (e) => {
+  if (e.key === "Enter") $("found").querySelector("button")?.click();
+  if (e.key === "Escape") ($("find").value = ""), find();
+};
+document.addEventListener("keydown", (e) => {
+  if (e.key === "/" && !here && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) e.preventDefault(), $("find").focus();
+});
 
-function checkpoint() {
-  history.push(items.map((p) => ({ ...p })));
-  if (history.length > 20) history.shift();
-}
-function edit(fn) {
-  checkpoint();
-  fn();
-  render();
-}
-function move(a, b) {
-  if (a < 0 || b < 0 || b >= items.length || a === b) return;
-  edit(() => items.splice(b, 0, items.splice(a, 1)[0]));
-}
-function render() {
-  const zip = !!modes[mode].family;
-  looking = Math.min(looking, Math.max(0, items.length - 1));
-  $("undo").disabled = !history.length;
-  $("hint").textContent = zip
-    ? ""
-    : "Drag to reorder. Click a page to leave it out.";
-  $("ranger").hidden = zip;
-  $("range").value = "";
-  const list = $("pages");
-  list.replaceChildren();
-  list.classList.toggle("rows", zip);
-  observer?.disconnect();
-  const generation = ++version;
-  // Queue visible thumbnails only. A reorder invalidates pending renders.
-  let queue = Promise.resolve();
-  observer = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries)
-        if (entry.isIntersecting) {
-          const canvas = entry.target;
-          observer.unobserve(canvas);
-          queue = queue
-            .then(async () => {
-              if (generation !== version) return;
-              const item = items[+canvas.dataset.index];
-              await paint(item, canvas, 240);
-            })
-            .catch(() => {
-              if (canvas.isConnected) canvas.replaceWith("Preview unavailable");
-            });
-        }
-    },
-    { rootMargin: "300px" },
-  );
-  items.forEach((item, i) => {
-    const card = document.createElement("article");
-    card.className = "sheet";
-    card.innerHTML =
-      '<label><input type="checkbox"> ' +
-      (i + 1) +
-      "</label><small></small>";
-    const check = card.querySelector("input");
-    check.checked = item.checked;
-    check.onchange = () => {
-      item.checked = check.checked;
-      update();
-    };
-    check.ariaLabel = "Include " + (zip ? "file " : "page ") + (i + 1);
-    card.style.setProperty("--i", Math.min(i, 14));
-    const name = card.querySelector("small");
-    name.textContent = name.title =
-      item.src.file.name + (item.src.pdf ? " · p. " + (item.index + 1) : "");
-    if (zip) {
-      const note = document.createElement("span");
-      note.textContent = item.src.note;
-      const b = document.createElement("button");
-      const out = mode === "unzip";
-      b.textContent = out ? "Save" : "Remove";
-      b.ariaLabel = b.textContent + " " + item.src.file.name;
-      b.onclick = (e) => {
-        e.stopPropagation();
-        if (out) save({ name: item.src.file.name.split("/").pop(), data: item.src.file });
-        else edit(() => items.splice(i, 1));
-      };
-      card.append(note, b);
-      card.onclick = (e) => {
-        if (e.target.closest("label") || looking === i) return;
-        looking = i;
-        peek();
-      };
-    } else {
-      const preview = document.createElement("div");
-      preview.className = "preview";
-      const canvas = document.createElement("canvas");
-      canvas.dataset.index = i;
-      preview.append(canvas);
-      card.insertBefore(preview, name);
-      observer.observe(canvas);
-      preview.onclick = () => check.click();
-      preview.draggable = true;
-      preview.ondragstart = (e) => {
-        dragged = i;
-        e.dataTransfer.setData("text/plain", String(i));
-      };
-      preview.ondragend = () => (dragged = undefined);
-      card.ondragover = () => card.classList.toggle("over", dragged != null && dragged !== i);
-      card.ondragleave = () => card.classList.remove("over");
-      card.ondrop = (e) => {
-        card.classList.remove("over");
-        if (dragged != null && !busy) {
-          move(dragged, i);
-          dragged = undefined;
-        }
-      };
-      const nav = document.createElement("nav");
-      function button(text, label, action, disabled = false) {
-        const b = document.createElement("button");
-        b.innerHTML =
-          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' +
-          text +
-          '"/></svg>';
-        b.title = label;
-        b.ariaLabel = label + " page " + (i + 1);
-        b.disabled = disabled;
-        b.onclick = action;
-        nav.append(b);
-      }
-      button("M14 6l-6 6 6 6", "Move earlier", () => move(i, i - 1), i === 0);
-      button("M19 12a7 7 0 1 1-2.2-5.1M19 4v4h-4", "Rotate", () => edit(() => (item.turn = (item.turn + 90) % 360)));
-      button("M9 9h11v11H9z M15 5V4H4v11h1", "Duplicate", () => edit(() => items.splice(i + 1, 0, { ...item })));
-      button("M10 6l6 6-6 6", "Move later", () => move(i, i + 1), i === items.length - 1);
-      card.append(nav);
-    }
-    list.append(card);
-  });
-  if (zip) peek();
-  update();
-}
-function update() {
-  const list = selected(),
-    n = list.length;
-  const noun = modes[mode].noun || (modes[mode].family ? "file" : "page");
-  $("summary").innerHTML = "<b></b> <span></span>";
-  $("summary").firstChild.textContent = n;
-  $("summary").lastChild.textContent =
-    (n === items.length ? "" : "of " + items.length + " ") + noun + (items.length === 1 ? "" : "s");
-  $("remove").disabled = $("save").disabled = !n;
-  const pdf = list.some((p) => p.src.pdf),
-    image = list.some((p) => !p.src.pdf);
-  // Text can only come out of real PDF pages, and there is no use in saving
-  // a file as what it already is.
-  const same = modes[mode].family && list.length && list.every((p) => ending(p.src.file) === ending(list[0].src.file)) ? ending(list[0].src.file).slice(1) : "";
-  const choices = modes[mode].only.filter((f) => (f !== same || modes[mode].only.length === 1 || mode === "subs") && !(f === "txt" && !modes[mode].family && image) && !(f === "gif" && pdf));
-  const select = $("format");
-  const current = select.value;
-  select.replaceChildren(...choices.map((id) => new Option(formats[id], id)));
-  select.value = choices.includes(current) ? current : choices[0];
-  $("saveAs").hidden = choices.length < 2;
-  options();
-}
-function options() {
-  const f = $("format").value;
-  $("group").hidden = f !== "split";
-  $("resize").hidden = !["jpg", "webp", "png", "gif", "bmp", "anim"].includes(f) || !selected().some((p) => !p.src.pdf);
-  $("qualityLabel").hidden = !["jpg", "webp", "compact"].includes(f);
-  $("width").placeholder = f === "anim" ? "640" : "Original";
-  const n = selected().length;
-  $("exportHint").textContent =
-    {
-      number: "Counts the pages in the order shown.",
-      mark: "Runs corner to corner, light enough to read through.",
-      pdfword: "Keeps headings, lists and paragraphs. Pictures and page layout stay behind.",
-      anim: "Plays in the order shown and loops. The first picture sets the shape.",
-      icon: "Holds 16, 32, 48 and 256 pixel versions.",
-      unzip: n > 1 ? "Several files download together as a ZIP." : "",
-      sound: "Uncompressed, 16-bit at 44.1 kHz.",
-      subs: "Use a negative shift to show captions sooner.",
-      doc: "Carries over text, headings, lists, links and tables. Pictures are left out.",
-      sheet: "Values only, without formulas or styling. Extra sheets become extra files where the format holds one.",
-    }[mode] ??
-    {
-      split: "Choose how many selected pages go in each PDF. Multiple PDFs download as a ZIP.",
-      pdf: "One document, in the order shown. Interactive forms and signatures may not carry over.",
-      compact: "Renders pages as JPEGs. Text becomes pixels and file size may vary.",
-      txt: "Extracts selectable text. Scans require OCR.",
-      zip: "Packs selected files without recompressing their contents.",
-      gif: "Animated WebP and GIF inputs keep their frames in browsers with ImageDecoder. Multiple files download as a ZIP.",
-      ico: "Holds 16, 32, 48 and 256 pixel versions.",
-    }[f] ?? "Multiple images download as a ZIP. Animated inputs use the first frame.";
-}
-$("format").onchange = options;
-const gauge = () => {
-  $("percent").textContent = $("quality").value + "%";
-  $("quality").style.setProperty("--at", $("quality").value + "%");
-};
-$("quality").oninput = gauge;
-gauge();
-function mark(fn) {
-  items.forEach((p, i) => (p.checked = fn(i + 1)));
-  render();
-}
-$("all").onclick = () => mark(() => true);
-$("none").onclick = () => mark(() => false);
-$("apply").onclick = () => {
-  const ranges = $("range")
-    .value.split(",")
-    .map((token) =>
-      token
-        .trim()
-        .split(/\s*-\s*/)
-        .map(Number),
-    );
-  for (const r of ranges)
-    if (
-      r.length > 2 ||
-      r.some((n) => !Number.isInteger(n) || n < 1 || n > items.length) ||
-      r[1] < r[0]
-    ) {
-      status("Use page numbers from 1 to " + items.length + ", such as 1-3, 5.", true);
-      return;
-    }
-  mark((i) => ranges.some(([a, b = a]) => i >= a && i <= b));
-};
-$("remove").onclick = () => edit(() => (items = items.filter((p) => !p.checked)));
-$("undo").onclick = () => {
-  items = history.pop();
-  render();
-};
-$("save").onclick = () =>
-  run(async () => {
-    const format = $("format").value,
-      list = selected();
-    if (!list.length) throw Error("Select at least one item.");
-    if (format === "split" && (!+$("chunk").value || !$("chunk").reportValidity()))
-      throw Error("Enter a positive whole number of pages.");
-    if (!$("resize").hidden && !$("width").reportValidity()) return;
-    const progress = (m) => status(m, false, true);
-    progress("Preparing download…");
-    if (mode === "mark" && !$("words").value.trim()) throw Error("Type the words to set across the pages.");
-    if (modes[mode].family && format !== "zip") {
-      save(await convertFiles(list, format, { shift: +$("shift").value || 0, mono: !!$("channels").value }, progress));
-    } else if (format === "zip") {
-      save({
-        name: "files.zip",
-        data: await archive(list.map(({ src }) => ({ name: src.file.name, data: src.file }))),
-      });
-    } else {
-      save(
-        await convert(
-          list,
-          {
-            format,
-            quality: $("quality").value / 100,
-            width: $("resize").hidden ? 0 : +$("width").value,
-            chunk: +$("chunk").value,
-            delay: Math.min(60, Math.max(0.02, +$("delay").value || 0.5)) * 1000,
-            stamp: (mode === "number" || mode === "mark") && {
-              kind: mode,
-              text: $("words").value.trim(),
-              style: $("style").value,
-              place: $("place").value.toLowerCase(),
-            },
-          },
-          progress,
-        ),
-      );
-    }
-  });
-async function copy(value) {
-  try {
-    await navigator.clipboard.writeText(value);
-    status("Copied");
-  } catch {
-    status("Clipboard unavailable. Select the value and copy manually.", true);
-  }
-}
-$("sample").getContext("2d", { willReadFrequently: true });
-const point = { x: 0, y: 0 },
-  kept = [];
-function colorAt(x, y) {
-  const c = $("sample");
-  point.x = Math.min(c.width - 1, Math.max(0, Math.floor(x)));
-  point.y = Math.min(c.height - 1, Math.max(0, Math.floor(y)));
-  return [...c.getContext("2d").getImageData(point.x, point.y, 1, 1).data].slice(0, 3);
-}
-const toHex = (rgb) => "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase();
-function toHsl([r, g, b]) {
-  const hi = Math.max(r, g, b),
-    lo = Math.min(r, g, b),
-    d = hi - lo,
-    l = (hi + lo) / 510;
-  const h = !d ? 0 : hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  const s = d ? d / 255 / (1 - Math.abs(2 * l - 1)) : 0;
-  return "hsl(" + Math.round(h * 60) + ", " + Math.round(s * 100) + "%, " + Math.round(l * 100) + "%)";
-}
-function display(rgb) {
-  $("hex").textContent = toHex(rgb);
-  $("rgb").textContent = "rgb(" + rgb.join(", ") + ")";
-  $("hsl").textContent = toHsl(rgb);
-  document.querySelector(".swatch").style.background = toHex(rgb);
-}
-// Fractions of the image. The first call for a new image only shows it.
-function sample(x, y, keep = false) {
-  const c = $("sample");
-  const rgb = colorAt(x * c.width, y * c.height);
-  display(rgb);
-  if (keep && !kept.some((k) => k.join() === rgb.join())) kept.unshift(rgb);
-  kept.length = Math.min(kept.length, 10);
-  $("kept").replaceChildren(
-    ...kept.map((k) => {
-      const b = document.createElement("button");
-      b.style.background = toHex(k);
-      b.title = b.ariaLabel = toHex(k);
-      b.onclick = () => display(k);
-      return b;
-    }),
-  );
-}
-// Eleven pixels across, so a single one can be hit on purpose.
-function magnify(e) {
-  const c = $("sample"),
-    lens = $("loupe"),
-    box = c.getBoundingClientRect(),
-    desk = c.parentElement.getBoundingClientRect();
-  const x = ((e.clientX - box.left) / box.width) * c.width,
-    y = ((e.clientY - box.top) / box.height) * c.height;
-  colorAt(x, y);
-  const g = lens.getContext("2d");
-  g.imageSmoothingEnabled = false;
-  g.fillStyle = "#0a0a0b";
-  g.fillRect(0, 0, 132, 132);
-  g.drawImage(c, point.x - 5, point.y - 5, 11, 11, 0, 0, 132, 132);
-  g.strokeStyle = "#000";
-  g.strokeRect(59.5, 59.5, 13, 13);
-  g.strokeStyle = "#fff";
-  g.strokeRect(60.5, 60.5, 11, 11);
-  lens.style.transform = `translate(${e.clientX - desk.left - 66}px,${e.clientY - desk.top - 66}px)`;
-  lens.classList.add("on");
-}
-$("sample").onpointermove = magnify;
-$("sample").onpointerleave = () => $("loupe").classList.remove("on");
-$("sample").onclick = (e) => {
-  const box = e.target.getBoundingClientRect();
-  sample((e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height, true);
-};
-$("sample").onkeydown = (e) => {
-  const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-  const c = e.target,
-    by = e.shiftKey ? 10 : 1;
-  if (!step && e.key !== "Enter") return;
-  e.preventDefault();
-  const [dx, dy] = step || [0, 0];
-  sample((point.x + 0.5 + dx * by) / c.width, (point.y + 0.5 + dy * by) / c.height, !step);
-};
-for (const id of ["hex", "rgb", "hsl"]) $(id).onclick = () => copy($(id).textContent);
-function count() {
-  const value = $("text").value,
-    words = value.match(/\S+/gu)?.length || 0;
-  const minutes = Math.ceil(words / 220);
-  const size = new Blob([value]).size;
-  if (mode === "compare") return compare();
-  const facts =
-    mode !== "text"
-      ? [
-          [value ? value.split("\n").length : 0, "lines"],
-          [Array.from(value).length, "characters"],
-          [size < 1024 ? size : (size / 1024).toFixed(1), size < 1024 ? "bytes" : "KB"],
-        ]
-      : [
-          [words, "words"],
-          [Array.from(value).length, "characters"],
-          [value.match(/[^.!?\s][^.!?]*(?:[.!?]+|$)/gu)?.length || 0, "sentences"],
-          [value.split(/\n\s*\n/).filter((t) => t.trim()).length, "paragraphs"],
-          [minutes, minutes === 1 ? "minute to read" : "minutes to read"],
-        ];
-  tally(facts);
-}
-function tally(facts) {
-  $("count").replaceChildren(
-    ...facts.map(([n, label]) => {
-      const div = document.createElement("div"),
-        dd = document.createElement("dd"),
-        dt = document.createElement("dt");
-      dd.textContent = n.toLocaleString();
-      dt.textContent = label;
-      div.append(dd, dt);
-      return div;
-    }),
-  );
-}
-$("text").oninput = $("other").oninput = count;
-
-const lines = (fn) => (t) => fn(t.split("\n")).join("\n");
-const encoded = (t) => {
-  let s = "";
-  for (const b of new TextEncoder().encode(t)) s += String.fromCharCode(b);
-  return btoa(s);
-};
-const decoded = (t) => {
-  try {
-    const raw = atob(t.replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/"));
-    return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(raw, (c) => c.charCodeAt(0)));
-  } catch {
-    throw Error("That is not Base64 text.");
-  }
-};
-const unescaped = (t) => {
-  try {
-    return decodeURIComponent(t.replace(/\+/g, " "));
-  } catch {
-    throw Error("That is not URL-encoded text.");
-  }
-};
-function setUpWriting() {
-  const { hint, actions = {}, mono } = writing[mode];
-  $("text").placeholder = hint;
-  $("writing").classList.toggle("mono", !!mono);
-  $("other").hidden = $("diff").hidden = mode !== "compare";
-  $("copy").hidden = $("saveText").hidden = mode === "compare";
-  $("revert").hidden = !Object.keys(actions).length;
-  $("actions").replaceChildren(
-    ...Object.entries(actions).map(([label, fn]) => {
-      const b = document.createElement("button");
-      b.className = "solid";
-      b.textContent = label;
-      b.onclick = () => {
-        try {
-          const next = fn($("text").value);
-          if (next !== $("text").value) keep();
-          $("text").value = next;
-          count();
-          if (mode === "json") status("Valid JSON");
-        } catch (e) {
-          status(e.message, true);
-        }
-      };
-      return b;
-    }),
-  );
-}
-function keep() {
-  past.push($("text").value);
-  if (past.length > 50) past.shift();
-  $("revert").disabled = false;
-}
-$("revert").onclick = () => {
-  $("text").value = past.pop() ?? $("text").value;
-  $("revert").disabled = !past.length;
-  count();
-};
-// Longest common run of lines, after setting aside what matches at both ends.
-function compare() {
-  const a = $("text").value.split("\n"),
-    b = $("other").value.split("\n");
-  let top = 0,
-    tail = 0;
-  while (top < a.length && top < b.length && a[top] === b[top]) top++;
-  while (tail < a.length - top && tail < b.length - top && a.at(-1 - tail) === b.at(-1 - tail)) tail++;
-  const x = a.slice(top, a.length - tail),
-    y = b.slice(top, b.length - tail),
-    w = y.length + 1;
-  const out = a.slice(0, top).map((t) => ["", t]);
-  if (x.length * y.length < 6e6) {
-    const best = new Uint32Array((x.length + 1) * w);
-    for (let i = x.length - 1; i >= 0; i--)
-      for (let j = y.length - 1; j >= 0; j--)
-        best[i * w + j] = x[i] === y[j] ? best[(i + 1) * w + j + 1] + 1 : Math.max(best[(i + 1) * w + j], best[i * w + j + 1]);
-    let i = 0,
-      j = 0;
-    while (i < x.length || j < y.length)
-      if (i < x.length && j < y.length && x[i] === y[j]) (out.push(["", x[i]]), i++, j++);
-      else if (i < x.length && (j === y.length || best[(i + 1) * w + j] >= best[i * w + j + 1])) out.push(["-", x[i++]]);
-      else out.push(["+", y[j++]]);
-  } else out.push(...x.map((t) => ["-", t]), ...y.map((t) => ["+", t]));
-  if (tail) out.push(...a.slice(-tail).map((t) => ["", t]));
-  const has = $("text").value || $("other").value;
-  const total = (k) => (has ? out.filter(([m]) => m === k).length : 0);
-  tally([
-    [total("+"), "added"],
-    [total("-"), "removed"],
-    [total(""), "unchanged"],
-  ]);
-  // Long unchanged stretches fold down to the lines around each change.
-  const near = new Uint8Array(out.length);
-  out.forEach(([m], i) => {
-    if (m) for (let k = Math.max(0, i - 3); k <= Math.min(out.length - 1, i + 3); k++) near[k] = 1;
-  });
-  const rows = [];
-  let hidden = 0;
-  const gap = () => {
-    if (hidden) rows.push(["gap", some(hidden, "unchanged line")]);
-    hidden = 0;
+/* ---------- turn this into that ---------- */
+{
+  const from = $("from"),
+    to = $("to"),
+    starts = new Map();
+  for (const p of pairs.values()) starts.set(p.from, [...(starts.get(p.from) || []), p.to]);
+  const family = [["Pictures", "heic jpg png webp avif svg gif tiff bmp psd ico cr2 nef arw dng tga qoi ppm pcx jp2 apng"], ["Video", "mp4 mov webm mkv avi wmv flv mpg m4v ts 3gp ogv vob"], ["Sound", "mp3 wav m4a flac ogg opus aac aiff wma ac3 amr caf au m4r"], ["Documents", "pdf docx odt epub pptx rtf md html txt"], ["Tables", "xlsx csv json ods tsv"], ["Captions", "srt vtt"], ["Fonts", "ttf otf woff woff2"]];
+  const fill = (select, list, value) => {
+    const groups = family.map(([label, l]) => [label, l.split(" ").filter((e) => list.includes(e))]).filter(([, l]) => l.length);
+    select.replaceChildren(...groups.map(([label, l]) => { const g = make("optgroup", { label }); l.forEach((e) => g.append(new Option(type(e), e))); return g; }));
+    if (list.includes(value)) select.value = value;
   };
-  out.forEach(([m, t], i) => {
-    if (!near[i]) return hidden++;
-    gap();
-    rows.push([m, t]);
-  });
-  gap();
-  $("diff").hidden = !has;
-  $("diff").replaceChildren(
-    ...rows.slice(0, 4000).map(([m, t]) => {
-      const p = document.createElement("p");
-      p.className = { "+": "added", "-": "removed", gap: "gap" }[m] || "";
-      p.textContent = t || "\u00a0";
-      return p;
-    }),
-  );
+  // The word is plain text; the real menu lies over it, unseen.
+  const fit = (s) => (s.parentNode.firstChild.textContent = s.selectedOptions[0].text);
+  const ends = () => (fill(to, starts.get(from.value), to.value || "jpg"), fit(from), fit(to));
+  fill(from, [...starts.keys()], "heic");
+  ends();
+  to.value = "jpg";
+  fit(to);
+  from.onchange = ends;
+  to.onchange = () => fit(to);
+  $("turn").onclick = () => visit(from.value + "-to-" + to.value);
+  icon($("swap"), "convert", $("turn"));
 }
-$("copy").onclick = () => copy($("text").value);
-$("saveText").onclick = () =>
-  save({ name: { json: "data.json", encode: "encoded.txt" }[mode] || "notes.txt", data: $("text").value });
+
+/* ---------- files arriving ---------- */
+const mist = glyphs($("mist"), { words: ["PDF", "HEIC", "MP4", "GIF", "DOCX", "MP3", "WEBM", "PNG", "ZIP"], at: 0.5, tall: 0.62 });
+const shots = new WeakMap();
+const paper = /^(txt|md|csv|tsv|json|xml|ya?ml|html?|css|js|sql|srt|vtt|log|svg)$/;
+// A look at the file itself: the picture, a frame, the first page or the first lines.
+async function shoot(f) {
+  const e = ending(f),
+    sort = e === "svg" ? "picture" : sortOf(f);
+  if (sort === "pdf") {
+    const { read, paint } = await import("./convert.js?v=c99fec8c20"),
+      src = await read(f),
+      c = make("canvas");
+    await paint({ src, index: 0, turn: 0 }, c, 460);
+    src.task?.destroy();
+    return c;
+  }
+  if (sort === "movie") return peek(f).catch(() => still(f));
+  if (sort === "picture" || sort === "gif") {
+    const native = await createImageBitmap(f).catch(() => null);
+    return small(native || (await (await import("./engine/pixels.js?v=95cadbf5b6")).decode(f)));
+  }
+  if (paper.test(e)) return make("pre", { textContent: (await f.slice(0, 1400).text()).split("\n").slice(0, 18).join("\n") });
+  return null;
+}
+const still = async (f) => small(await createImageBitmap(new Blob([(await (await import("./engine/media.js?v=3ba5e80763")).still(f, { type: "jpg" }, { progress() {}, onstop() {} })).data])));
+// The browser shows most videos itself, far sooner than the engine would load.
+async function peek(f) {
+  const v = make("video", { muted: true, playsInline: true, preload: "auto", src: URL.createObjectURL(f) });
+  try {
+    const when = (name) => new Promise((ok, no) => ((v["on" + name] = ok), (v.onerror = no), setTimeout(no, 4000)));
+    await when("loadeddata");
+    if (!v.videoWidth) throw Error("No picture");
+    const there = when("seeked");
+    v.currentTime = Math.min(1, (v.duration || 0) * 0.2);
+    await there;
+    return small(await createImageBitmap(v));
+  } finally {
+    URL.revokeObjectURL(v.src);
+    v.removeAttribute("src");
+  }
+}
+function small(image) {
+  const k = Math.min(1, 620 / Math.max(image.width, image.height)),
+    c = make("canvas", { width: Math.max(1, Math.round(image.width * k)), height: Math.max(1, Math.round(image.height * k)) }),
+    g = c.getContext("2d");
+  g.imageSmoothingQuality = "high";
+  g.drawImage(image, 0, 0, c.width, c.height);
+  image.close?.();
+  return c;
+}
+const print = (f) => {
+  if (!shots.has(f)) shots.set(f, shoot(f).catch(() => null));
+  return shots.get(f);
+};
+// A long name loses its middle, never its ending.
+function named(f) {
+  const cut = Math.max(0, f.name.length - 9);
+  return make("span", { title: f.name }, make("i", { textContent: f.name.slice(0, cut) }), make("i", { textContent: f.name.slice(cut).replace(/^ +/, cut ? "" : "$&") }));
+}
+let laid = 0;
+async function tray() {
+  const n = held.length,
+    mine = ++laid,
+    list = $("held"),
+    prints = $("prints");
+  $("drop").classList.toggle("full", !!n);
+  $("dropTitle").hidden = $("dropNote").hidden = !!n;
+  $("choose").textContent = n ? "Add more" : "Choose files";
+  $("forget").hidden = list.hidden = !n;
+  list.replaceChildren(
+    ...held.slice(0, 200).map((f) =>
+      make("li", {}, named(f), make("small", { textContent: weigh(f.size) }), make("button", { className: "x", textContent: "×", ariaLabel: "Remove " + f.name, onclick: () => ((held = held.filter((x) => x !== f)), tray()) })),
+    ),
+    ...(n > 200 ? [make("li", {}, make("small", { textContent: "and " + (n - 200) + " more" }))] : []),
+  );
+  mist.cycle(n ? [...new Set(held.map((f) => (ending(f) || "file").toUpperCase().slice(0, 5)))].slice(0, 6) : ["PDF", "HEIC", "MP4", "GIF", "DOCX", "MP3", "WEBM", "PNG", "ZIP"]);
+  find();
+  // The glyphs hold the place until the files themselves are ready to show.
+  if (!n) prints.hidden = true;
+  const seen = [];
+  const lay = () => {
+    if (mine !== laid) return;
+    const all = seen.filter(Boolean);
+    prints.hidden = !all.length;
+    $("mist").classList.toggle("away", !!all.length);
+    prints.dataset.count = all.length;
+    prints.replaceChildren(...all);
+  };
+  // Each one is laid down as soon as it is ready.
+  held.slice(0, 3).forEach((f, i) => print(f).then((el) => ((seen[i] = el), lay())));
+  if (!n) lay();
+}
+function hold(files) {
+  held = [...held, ...files];
+  $("find").value = "";
+  tray();
+  // On a phone the list sits under the card, so bring the card itself to the top.
+  if (innerWidth < 940) {
+    const y = $("drop").getBoundingClientRect().top + scrollY - 78;
+    window.Site?.lenis ? window.Site.lenis.scrollTo(y) : scrollTo({ top: y, behavior: "smooth" });
+  }
+}
+$("choose").onclick = () => {
+  const input = make("input", { type: "file", multiple: true });
+  input.onchange = () => input.files.length && hold([...input.files]);
+  input.click();
+};
+$("forget").onclick = () => ((held = []), tray());
+// Folders are walked, so a whole tree of files can be dropped at once.
+async function gather(transfer) {
+  const entries = [...transfer.items].map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
+  if (!entries.some((e) => e.isDirectory)) return [...transfer.files];
+  const out = [];
+  const walk = async (entry, path) => {
+    if (out.length >= 5000 || entry.name.startsWith(".")) return;
+    if (entry.isFile) {
+      const f = await new Promise((ok, no) => entry.file(ok, no));
+      if (path) Object.defineProperty(f, "webkitRelativePath", { value: path + f.name });
+      return out.push(f);
+    }
+    const reader = entry.createReader();
+    for (let some; (some = await new Promise((ok, no) => reader.readEntries(ok, no))).length; ) for (const e of some) await walk(e, path + entry.name + "/");
+  };
+  for (const e of entries) await walk(e, "");
+  return out;
+}
+let over = 0;
+const dragging = (on) => {
+  document.body.classList.toggle("dragging", on);
+  mist.drag(on);
+  room.drop?.drag(on);
+};
+const carries = (e) => e.dataTransfer?.types.includes("Files");
+document.addEventListener("dragenter", (e) => carries(e) && ++over === 1 && dragging(true));
+document.addEventListener("dragleave", (e) => carries(e) && --over <= 0 && ((over = 0), dragging(false)));
+document.addEventListener("dragover", (e) => carries(e) && e.preventDefault());
+document.addEventListener("drop", async (e) => {
+  if (!carries(e)) return;
+  e.preventDefault();
+  over = 0;
+  dragging(false);
+  receive(await gather(e.dataTransfer));
+});
+document.addEventListener("paste", (e) => {
+  const files = [...(e.clipboardData?.files || [])];
+  if (files.length) e.preventDefault(), receive(files);
+});
+async function receive(files) {
+  if (!files.length) return;
+  if (!here) return hold(files);
+  if (!here.legacy) return room.busy ? say("Wait for this to finish, or stop it first.", true) : here.none ? say("This tool makes its own files. Go back to use yours.", true) : room.add(files);
+  const b = await bench();
+  if (b.busy) return;
+  if (b.mode) return b.add(files);
+  enter(files);
+}
+
+/* ---------- moving between the library and a tool ---------- */
+let asking;
+async function enter(files) {
+  const b = await bench(),
+    tool = here;
+  asking?.stop();
+  asking = null;
+  await b.open(tool.id, files);
+  if (here !== tool) return;
+  $("ask").hidden = !!b.mode;
+  $("controls").hidden = !b.mode;
+  if (!b.mode)
+    asking = invitation($("ask"), tool, () => {
+      const input = make("input", { type: "file", multiple: tool.id !== "colors", accept: tool.accept });
+      input.onchange = () => enter([...input.files]);
+      input.click();
+    });
+}
+function read(slug) {
+  if (byId.has(slug)) return { tool: byId.get(slug) };
+  const [, a, b] = slug.match(/^([a-z0-9]+)-to-([a-z0-9]+)$/) || [],
+    p = pairs.get(a + " " + b);
+  return p ? { tool: byId.get(p.id), preset: p.preset, title: type(a) + " to " + type(b) } : {};
+}
+let scrolled = 0;
+function show(slug, { preset, files = [] } = {}) {
+  const found = read(slug),
+    tool = found.tool;
+  if (!here && tool) scrolled = scrollY;
+  if (here?.legacy) desk?.close();
+  else if (here) room.close();
+  asking?.stop();
+  asking = null;
+  here = tool || null;
+  say("");
+  $("library").hidden = !!tool;
+  $("workspace").hidden = !tool;
+  document.title = (tool ? (found.title || tool.title) + " - " : "") + "Toolkit - Sandeep Shenoy";
+  const lenis = window.Site?.lenis,
+    jump = (y) => (lenis ? (lenis.resize(), lenis.scrollTo(y, { immediate: true, force: true })) : scrollTo(0, y));
+  if (!tool) {
+    tray();
+    return jump(held.length ? 0 : scrolled);
+  }
+  jump(0);
+  held = [];
+  $("title").textContent = found.title || tool.title;
+  $("blurb").textContent = found.title ? tool.title + ". " + tool.desc : tool.desc;
+  icon($("emblem"), /convert|sheet$|-to-|gif-from/.test(tool.id) ? "convert" : tool.shelf.id, $("emblem").parentElement)();
+  $("studio").hidden = !!tool.legacy;
+  $("bench").hidden = !tool.legacy;
+  if (!tool.legacy) return room.open(tool, { preset: { ...found.preset, ...preset }, list: files });
+  $("controls").hidden = true;
+  $("ask").hidden = true;
+  enter(files);
+}
+function visit(slug, more) {
+  history.pushState({ kit: true }, "", slug ? "#" + slug : location.pathname + location.search);
+  show(slug, more);
+}
+$("back").onclick = () => {
+  if (desk?.busy) return;
+  // A tool opened from this page goes back in history, so Forward still works.
+  if (history.state?.kit && !held.length) history.back();
+  else visit("");
+};
+addEventListener("popstate", () => show(location.hash.slice(1)));
+settle();
+show(location.hash.slice(1));

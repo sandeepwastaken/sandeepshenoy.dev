@@ -18,6 +18,12 @@ export class View {
     this.update();
   }
 
+  /** Look anywhere, held any way up (local frame), with so many pixels to the radian. update() takes it back. */
+  aim(look, up, perRad) {
+    const f = this.f, u = this.u, r = this.r; f.set(look); u.set(up);
+    r[0] = f[1] * u[2] - f[2] * u[1]; r[1] = f[2] * u[0] - f[0] * u[2]; r[2] = f[0] * u[1] - f[1] * u[0];
+    this.scale = perRad; this.fov = 4 * Math.atan(this.W / 2 / perRad / 2) * RAD;
+  }
   resize(W, H, dpr) { this.W = W; this.H = H; this.dpr = dpr; this.update(); }
 
   update() {
@@ -115,7 +121,8 @@ export function bindInput(el, view, hooks) {
   const pointers = new Map();
   let drag = null, pinch = null, moved = 0, downAt = 0;
 
-  const dragTo = (px, py) => {
+  const dragTo = (px, py, tip) => {
+    if (hooks.dive.on) { hooks.dive.drag(px - drag.x, py - drag.y, tip); drag.x = px; drag.y = py; return; }
     // Keep the grabbed sky point under the finger: rotate by the angular offset of the motion.
     const s = view.pxPerDeg();
     const dx = (px - drag.x) / s, dy = (py - drag.y) / s;
@@ -129,12 +136,12 @@ export function bindInput(el, view, hooks) {
 
   el.addEventListener('pointerdown', e => {
     el.setPointerCapture(e.pointerId);
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    view.anim = null;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); hooks.at = [e.clientX, e.clientY + oy()];
+    view.anim = null; hooks.onTouch();
     if (pointers.size === 1) { drag = { x: e.clientX, y: e.clientY }; moved = 0; downAt = performance.now(); el.classList.add('dragging'); }
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
-      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), fov: view.fov };
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), fov: view.fov, last: Math.hypot(a.x - b.x, a.y - b.y) };
       drag = null;
     }
   });
@@ -146,10 +153,14 @@ export function bindInput(el, view, hooks) {
     if (pinch && pointers.size >= 2) {
       const [a, b] = [...pointers.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      view.fov = pinch.fov * pinch.d / Math.max(10, d);
-      view.update(); hooks.onZoom();
-    } else if (drag) dragTo(e.clientX, e.clientY);
+      const step = Math.log(Math.max(10, d) / Math.max(10, pinch.last)); pinch.last = d;
+      if (hooks.dive.on) { hooks.dive.zoom(step); pinch.fov = view.fov; pinch.d = d; return; }
+      const want = pinch.fov * pinch.d / Math.max(10, d);
+      if (want < view.minFov && step > 0) hooks.onDeeper(step);
+      hooks.zoomTo(want, (a.x + b.x) / 2, (a.y + b.y) / 2 + oy());
+    } else if (drag) dragTo(e.clientX, e.clientY, e.shiftKey || e.buttons === 2);
   });
+  hooks.held = () => pointers.size > 0;
   const end = e => {
     if (!pointers.has(e.pointerId)) return;
     pointers.delete(e.pointerId);
@@ -169,12 +180,16 @@ export function bindInput(el, view, hooks) {
   el.addEventListener('wheel', e => {
     e.preventDefault();
     view.anim = null;
+    hooks.at = [e.clientX, e.clientY + oy()];
     const k = Math.exp(Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY), 120) * (e.ctrlKey ? 0.01 : 0.0016));
-    zoomAt(view, view.fov * k, e.clientX, e.clientY + oy());
-    hooks.onZoom();
+    if (hooks.dive.on) return hooks.dive.zoom(-Math.log(k));
+    if (k < 1 && view.fov <= view.minFov * 1.002) return hooks.onDeeper(-Math.log(k));
+    hooks.zoomTo(view.fov * k, e.clientX, e.clientY + oy());
   }, { passive: false });
 
+  el.addEventListener('contextmenu', e => { if (hooks.dive.on) e.preventDefault(); });
   el.addEventListener('dblclick', e => {
+    if (hooks.dive.on) return;
     const d = view.unproject(e.clientX, e.clientY + oy());
     hooks.onDouble(d);
   });

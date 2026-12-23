@@ -1,13 +1,18 @@
 // Orbitarium — orchestration: state, render loop, and the instrument UI.
 import { AE, Sky, DEG, RAD, horFromAzAlt, azAltFromHor, vecFromRaDec, raDecFromVec, riseSet, nextSunEvent, moonPhaseName,
   constellationAt, fmtRA, fmtDec, fmtAngle, fmtDate, fmtTime, zoneLabel, localParts, zonedToUtc, pad2, compassPoint, MONTH_NAMES } from './astro.js?v=8054998e71';
-import { View, bindInput, zoomAt, FOV_MAX } from './view.js?v=b52cf49d93';
-import { Catalog } from './catalog.js?v=5a13200bd5';
-import { SkyGL } from './skygl.js?v=5306ab86e1';
-import { Overlay } from './overlay.js?v=2057e12ff8';
-import { Imagery, SURVEYS } from './imagery.js?v=8fc7ec759f';
+import { View, bindInput, zoomAt, FOV_MAX } from './view.js?v=3d85466419';
+import { Catalog } from './catalog.js?v=31875088a8';
+import { SkyGL } from './skygl.js?v=a3b03740f3';
+import { Overlay } from './overlay.js?v=24383fb0be';
+import { Gaia } from './gaia.js?v=70ac2f9a94';
+import { Sketches } from './sketch.js?v=db99644372';
 import { buildEvents, visibility, KINDS } from './events.js?v=3df995217c';
-import { NOTES } from './notes.js?v=df6d5f0232';
+import { NOTES } from './notes.js?v=02cf3cbfd6';
+import { worldOf } from './visit.js?v=d47604af76';
+import { Dive, readStars } from './dive.js?v=7a962ef590';
+import { visitOf, distance } from './visit.js?v=d47604af76';
+import { identify } from './identify.js?v=2a23b575a2';
 import { PRESETS, guessZone, fmtLatLon } from './locations.js?v=239452245c';
 
 const $ = id => document.getElementById(id);
@@ -29,15 +34,17 @@ const st = {
   loc: store.get('loc', null) || PRESETS[0],
   time: Date.now(), rate: 1, playing: true,
   layers: Object.assign({ lines: true, cnames: true, snames: true, dsos: true, azgrid: false, eqgrid: false, ground: true, atmosphere: true }, prefs.layers),
-  imgMode: prefs.imgMode || 'auto', surveyId: prefs.surveyId || 'dss2', shimmer: prefs.shimmer ?? 1,
+  shimmer: prefs.shimmer ?? 1,
   lp: null, scope: false, seeing: 2.0, sel: null, track: false, focus: null,
   limitNote: null,
 };
 st.lp = prefs.lp || st.loc.lp || 'suburban';
 
-let cat, gl, overlay, imagery, events = [];
+let deepStars = null, hostStars = null, flightPending = 0;
+let cat, gl, overlay, gaia, sketches, events = [];
 const sky = new Sky();
 const view = new View();
+const dive = new Dive($('dive'));
 
 /* =================================================================== boot */
 
@@ -57,14 +64,24 @@ async function boot() {
   }
   msg.textContent = 'Placing the planets';
   gl.setStars(cat);
-  gl.setMilkyWay(cat.milkyway);
+  const band = new Image();
+  band.onload = () => gl.setMilkyWay(band); band.src = 'assets/milkyway-2k.jpg';
+  // Everything that gives the sky depth follows once the sky itself is up.
+  const later = Promise.all([fetch('data/deep.json').then(r => r.json()).then(d => cat.addDeep(d)), fetch('data/stars.bin').then(r => r.arrayBuffer()).then(b => { deepStars = readStars(b); })])
+    .then(async () => {
+      cat.addDepth(deepStars); deepStars = null; gl.setStars(cat);
+      await fetch('data/planets.json').then(r => r.json()).then(d => { cat.addHosts(d); const f = cat.faint, pos = new Float32Array(f.length * 3); f.forEach((o, i) => pos.set(o.v, i * 3)); const mag = Float32Array.from(f, o => o.mag); hostStars = { set: gl.place(pos, mag, Float32Array.from(f, o => o.bv), false), pos, mag, objs: f, born: 0 }; }).catch(err => console.warn('planets', err));
+      cat.familyOf = (o, letter) => { const sys = visitOf(o, { cat, sky, time: st.time })?.system, b = sys?.bodies.find(b => b.short === letter); return b && worldOf(sys, b, o); };
+      cat.worlds = name => { const sun = cat.bodies.find(b => b.kind === 'sun'), sys = visitOf(sun, { cat, sky, time: st.time }).system, b = sys.bodies.find(b => b.name.toLowerCase() === name); return b && worldOf(sys, b, sun); };
+      renderExplore();
+    }).catch(err => console.warn('deep catalogue', err));
   const moonImg = new Image();
   moonImg.decoding = 'async';
   moonImg.onload = () => { gl.setMoonTexture(moonImg); st.moonTex = moonImg.naturalWidth; };
   moonImg.src = (Math.min(innerWidth, innerHeight) < 700 || (navigator.deviceMemory || 8) < 4) ? 'assets/moon-lroc-2k.jpg' : 'assets/moon-lroc-4k.jpg';
 
-  imagery = new Imagery($('aladin'), () => { renderStatus(); renderProvenance(); });
-  imagery.survey = SURVEYS.find(s => s.id === st.surveyId) || SURVEYS[0];
+  gaia = new Gaia({ place: (...a) => gl.place(...a), drop: t => gl.drop(t) });
+  later.then(() => { sketches = new Sketches({ dive, gl, sky, cat, time: () => st.time }); });
   try { events = buildEvents(); } catch (err) { console.warn('events', err); events = []; }
 
   resize();
@@ -79,25 +96,26 @@ async function boot() {
     if (dark && dark - st.time < 20 * 3600e3) { st.time = dark + 30 * 60e3; openedAtNight = st.time; sky.update(st.time, st.loc); }
   }
   initUI();
-  const linked = applyHash();
+  const linked = applyHash(later);
   if (linked) openedAtNight = null;
   renderPlace();
   requestAnimationFrame(frame);
+  later.then(() => setTimeout(() => (window.requestIdleCallback ?? setTimeout)(() => dive.scene('star').catch(() => {})), 2500));
   setTimeout(() => { $('boot').classList.add('done'); setTimeout(() => { if ($('boot').classList.contains('done')) $('boot').hidden = true; }, 1300); }, 120);
   setTimeout(() => {
     if (location.hash.length > 1) return;
     if (openedAtNight) toast(`It is daytime in ${st.loc.name.split(',')[0]}, so Orbitarium opened at tonight’s dark sky (${fmtTime(openedAtNight, st.loc.tz)} ${zoneLabel(openedAtNight, st.loc.tz)}). Press Now for the present moment.`, 7000);
-    else if (!store.get('hinted', false)) toast('Drag to look around · scroll or pinch to zoom · press / to search');
-    if (!store.get('hinted', false)) setTimeout(() => toast('Drag to look around · scroll or pinch to zoom · press / to search'), openedAtNight ? 7400 : 0);
+    else if (!store.get('hinted', false)) toast('Click any star and fly to it. Scroll keeps zooming, all the way down.');
+    if (openedAtNight && !store.get('hinted', false)) setTimeout(() => toast('Click any star and fly to it. Scroll keeps zooming, all the way down.'), openedAtNight ? 7400 : 0);
     store.set('hinted', true);
   }, 1200);
 }
 
 /**
- * Deep links: #t=2027-08-02T10:07Z&loc=luxor&az=120&alt=40&fov=30&target=Sun&scope=1&img=always
+ * Deep links: #t=2027-08-02T10:07Z&loc=luxor&az=120&alt=40&fov=30&target=Sun&scope=1&dive=0.5
  * Every key is optional; invalid values are ignored.
  */
-function applyHash() {
+function applyHash(later) {
   const h = new URLSearchParams(location.hash.slice(1));
   if (![...h.keys()].length) return false;
   const num = k => { const v = parseFloat(h.get(k)); return isFinite(v) ? v : null; };
@@ -110,7 +128,6 @@ function applyHash() {
   }
   const t = Date.parse(h.get('t') || '');
   if (isFinite(t)) { st.time = t; st.playing = false; }
-  if (['auto', 'always', 'off'].includes(h.get('img'))) st.imgMode = h.get('img');
   forceBodies = true;
   sky.update(st.time, st.loc);
   const az = num('az'), alt = num('alt'), fov = num('fov');
@@ -119,7 +136,12 @@ function applyHash() {
   if (fov !== null) view.fov = fov;
   view.update();
   const q = h.get('target');
-  if (q) { const r = cat.search(q, 1)[0]; if (r) select(r.obj, { go: az === null, announce: false }); }
+  if (q) later.then(() => {
+    const o = cat.search(q, 1)[0]?.obj; if (!o) return;
+    const u = num('dive');
+    select(o, { go: az === null && u === null, announce: false });
+    if (u !== null) startDive(o).then(ok => { if (ok) { dive.u = dive.goal = Math.max(0, Math.min(1, u)); } });
+  });
   if (h.get('scope') === '1') setScope(true);
   return true;
 }
@@ -137,6 +159,7 @@ function resize() {
   view.resize(W, H, dpr);
   gl.resize(W, H, dpr);
   overlay.resize(W, H, dpr);
+  dive.resize(W, H, Math.min(dpr, 2));
   drawReticle();
   if (stripReady) renderStrip();
 }
@@ -154,18 +177,29 @@ function frame(now) {
   sky.update(st.time, st.loc, full);
   if (full) { lastBodies = st.time; forceBodies = false; }
 
-  if (st.track && st.sel && !view.anim && st.sel.kind !== 'constellation') {
+  if (st.track && st.sel && !view.anim && !(dive.on && dive.u > 0.04) && st.sel.kind !== 'constellation') {
     const d = dirOfSel();
     if (d) { const h = sky.toHor(d); const p = azAltFromHor(h); view.az = p.az; view.alt = p.alt; view.update(); }
   }
   view.step(now);
+  if (st.lock && !dive.on) stepLock(dt);
+  if (dive.on) stepDive(dt);
+  if (dive.on && !dive.flight && !dive.look) { if (st.goCore && dive.visit.scene === 'galaxy') { if (dive.u < 0.97) dive.fly(1, 2600); else { st.goCore = false; toCore(); } } else if (st.thenHop && dive.u > 0.05 && dive.visit.system === st.thenHop.system) { const o = st.thenHop; st.thenHop = null; hopTo(o); } }
+  drawSky(now, dt);
+  if (now - lastClock > (dive.on ? 90 : 250)) { renderClock(); renderReadouts(); lastClock = now; }
+  if (st.sel && !dive.on && now - lastFacts > 600) { renderFacts(false); lastFacts = now; }
+  requestAnimationFrame(frame);
+}
 
+function drawSky(now, dt) {
   // --- data limits for the current target and source
-  const strength = imageryStrength();
-  view.minFov = minFovNow(strength);
+  const gone = dive.on ? smooth(0.002, 0.03, dive.u) : 0, u = dive.on ? dive.u : 0;
+  if (!dive.on) {
+  view.minFov = minFovNow();
   view.maxFov = st.scope ? fovForMag(10) : FOV_MAX;
   if (view.fov < view.minFov + 1e-9) view.fov = view.minFov;
   view.update();
+  }
 
   // --- sky conditions
   const sunAlt = sky.sunAlt, moon = sky.bodies.Moon;
@@ -178,35 +212,259 @@ function frame(now) {
   const twilight = smooth(-18, 0, sunAlt) * Math.pow(Math.max(uncovered, 1e-4), 0.35);
   const moonLight = moon.alt > 0 ? Math.pow(moon.phase, 1.5) : 0;
   let lim = atmo ? lp.lim - 7.5 * Math.pow(twilight, 0.55) - 0.8 * moonLight : 6.8;
-  lim += Math.max(0, 2.2 * Math.log10(60 / Math.max(view.fov, 0.5)));
+  // A narrower view gathers fainter stars, as a larger telescope would.
+  lim += Math.max(0, 5.2 * Math.log10(50 / view.fov));
   const dayDim = atmo ? smooth(-6, 8, sunAlt) : 0;
   st.limMag = lim; st.dayDim = dayDim;
 
-  // In auto mode a bright sky (day, twilight, a partially eclipsed Sun) hides deep survey imagery,
-  // as it would at a real telescope; "Always" keeps it for exploring.
-  const skyDark = st.imgMode === 'always' || !atmo ? 1 : 1 - smooth(-15, -6, sunAlt);
-  imagery.sync(view, sky, strength * skyDark);
-  const effImg = imagery.state === 'ready' ? strength * skyDark : 0;
-  st.effImg = effImg; st.wantImg = strength * skyDark;
-
+  const dark = atmo ? (1 - smooth(-16, -7, sunAlt)) * (1 - 0.35 * moonLight) : 1, near = smooth(26, 5, view.fov);
+  const reach = Math.hypot(view.W, view.H) / 2 / view.pxPerDeg();
+  const land = st.layers.ground ? 1 - gone : 0, air = 1 - smooth(0, 0.1, u);
+  const squares = dark > 0.05 && !(land > 0.5 && view.alt < -reach) ? gaia.want(sky.toEqj(view.f), reach, lim) : [];
+  if (hostStars && view.fov < 8) squares.push(hostStars);
+  const plates = dark > 0.05 && sketches ? sketches.list(view).filter(s => !(land > 0.5 && sky.toHor(s.v)[2] < 0)) : [];
+  const goal = dive.on ? dive.target : null, own = goal?.inside ?? goal;
+  if (own) for (const s of plates) if (s.o === own) s.fade = 1 - gone;
+  // Nothing moves behind a journey that only zooms: the last picture of the sky still holds.
+  const same = `${view.f}|${view.scale}|${gone > 0.999 && air < 0.001}|${squares.length}|${plates.length}|${dive.spark?.toFixed(2)}|${lim.toFixed(2)}`;
+  const still = dive.on && gone > 0.999 && air < 0.001 && same === lastSky && now - lastChange > 900; if (same !== lastSky) lastChange = now; lastSky = same;
+  if (!still || dive.wantSky) { dive.wantSky = false;
   gl.render(view, sky, {
     sunHor: f32(sky.bodies.Sun.hor), moonHor: f32(moon.hor), moonLight, sunVis: Math.pow(Math.max(uncovered, 2e-4), 0.6),
-    atmo, ground: st.layers.ground, lp: atmo ? lp.glow : 0,
-    img: effImg, mw: (atmo ? (1 - smooth(-18, -10, sunAlt)) * (1 - 0.7 * moonLight) * (1 - lp.glow * 0.75) : 1) * (1 - effImg),
-    limMag: lim, gain: 1, twinkle: reduced.matches ? 0 : [0, 0.6, 1.1, 1.8][st.shimmer] * (atmo ? 1 : 0) * (st.scope ? 0.2 : 1),
-    time: now / 1000, starAlpha: 1 - effImg, starSize: view.fov < 1 ? 0.8 : 1,
-    bodies: bodyParams(lim),
+    atmo, ground: land > 0.5, land, air, lp: atmo ? lp.glow : 0,
+    mw: (atmo ? (1 - smooth(-18, -10, sunAlt)) * (1 - 0.7 * moonLight) * (1 - lp.glow * 0.75) : 1) * (1 - 0.96 * smooth(12, 2, view.fov)),
+    limMag: lim, squares, plates, deep: dark, faint: near, spike: near, dim: 1 - 0.7 * near * dark, twinkle: reduced.matches ? 0 : [0, 0.6, 1.1, 1.8][st.shimmer] * (atmo ? 1 : 0) * (st.scope ? 0.2 : 1),
+    time: now / 1000, starSize: view.fov < 1 ? 0.8 : 1,
+    bodies: gone < 1 ? bodyParams(lim, 1 - gone) : [], gone: own?.kind === 'star' ? [...dirOfSel(own), 1 - gone + gone * dive.spark] : null, goneArea: own?.deep?.r && gone > 0.5 ? [...own.v, Math.cos(own.deep.r / (own.deep.seen ?? own.deep.pc) * 0.8)] : null,
   });
+    if (dive.on && dive.visit.scene === 'hole' && !dive.held) dive.engine.backdrop($('gl'));
+  }
+  $('gl').style.opacity = dive.on && dive.veil < 1 ? (1 - gone + gone * dive.veil).toFixed(3) : '';
+  if (dive.on) { dive.render(Math.max(dt, 0.001)); $('dive').style.opacity = dive.hopped || dive.held ? 1 : gone; if (sinking) sinking(); }
   if (now - lastReserve > 400) { reserved = reserveUI(); lastReserve = now; applyShift(); }
-  overlay.draw(view, sky, cat, { layers: st.layers, limMag: lim, dayDim, focus: st.focus, reserved, img: effImg }, st.sel);
+  if (dive.on && gone > 0.02) {
+    const cam = dive.now, k = -(cam.look[0] * cam.n[0] + cam.look[1] * cam.n[1] + cam.look[2] * cam.n[2]), at = v => cam[v][0] * cam.n[0] + cam[v][1] * cam.n[1] + cam[v][2] * cam.n[2];
+    const x = view.W / 2 - at('right') / Math.max(k, 0.01) * dive.focal, y = view.H / 2 + at('up') / Math.max(k, 0.01) * dive.focal;
+    const marks = dive.marks.map(m => ({ ...m, obj: objOf(m.body) })).filter(m => m.obj);
+    overlay.draw(view, sky, cat, { layers: { snames: st.layers.snames && !dive.held && dive.visit.scene !== 'galaxy' }, limMag: lim, dayDim: 0, reserved, img: near, away: true, marks, cover: k > 0 ? [x, y, Math.min(1e4, dive.disc || (dive.visit.scene === 'world' || dive.visit.scene === 'star' ? 0 : 0.8 * dive.focal / Math.max(0.3, dive.alt)))] : [0, 0, 1e5] }, st.sel);
+  } else overlay.limit = lim, overlay.draw(view, sky, cat, { lock: lockSpot(), layers: st.layers, limMag: lim, dayDim, focus: st.focus, reserved, img: near }, st.sel);
 
   if (st.scope && now - lastSeeing > (reduced.matches ? 1e9 : 90)) { applySeeing(now); lastSeeing = now; }
-  if (now - lastClock > 250) { renderClock(); renderReadouts(); lastClock = now; }
-  if (st.sel && now - lastFacts > 600) { renderFacts(false); lastFacts = now; }
-  requestAnimationFrame(frame);
 }
+
+/* =================================================================== the far half of the zoom */
+
+let lastSky = '', lastChange = 0, sinking = null;
+/** Moves the journey on, and turns the sky behind it the same way. */
+function stepDive(dt) {
+  dive.step(dt, hooks.held?.());
+  if (dive.held && dive.u < 0) { rise(); return; }
+  if (dive.hopped && !dive.look && dive.goal <= 0 && dive.u < 0.03) { goHome(); }
+  if (dive.homeward && !dive.look && !dive.hopped) { dive.homeward = false; dive.fly(0, reduced.matches ? 300 : 2600); }
+  if (dive.u < 0 || (dive.goal <= 0 && dive.u < 0.0015 && !dive.flight && dive.moved && !dive.held)) { endDive(); return; }
+  if (dive.u > 0.004) dive.moved = true;
+  document.body.classList.toggle('away', dive.u > 0.03 || !!dive.held);
+  dive.visit.system?.update(st.time);
+  const cam = dive.now = dive.eye();
+  view.aim(sky.toHor(cam.look), sky.toHor(cam.up), dive.lens(divePerRad));
+}
+let divePerRad = 1, diveFov = 1;
+/** A planet, moon or star met on the way, as something that can be chosen. */
+function objOf(body) {
+  const system = dive.visit?.system; if (!system) return null;
+  const star = dive.home1; if (!body) return star;
+  return worldOf(system, body, star) ?? cat.bodies.find(b => b.name === body.name);
+}
+async function startDive(o = st.sel, { fly = false } = {}) {
+  let visit = o && visitOf(o, { cat, sky, time: st.time });
+  if (!visit) return false;
+  if (o.inside) { const g = o.inside; if (!await startDive(g, { fly })) return false; st.goCore = true; return true; }
+  if (st.sel !== o) select(o);
+  const mine = ++flightPending;
+  busy(`Preparing ${titleOf(o)}`);
+  try {
+    if (st.scope) setScope(false);
+    const dir = dirOfSel(o), toward = Array.from(dir), hor = sky.toHor(dir), p = view.project(hor, new Float64Array(3));
+    await dive.scene(visit.scene); if (mine !== flightPending) return false;
+    if (p[2] < 0 || Math.hypot(p[0] - view.W / 2, p[1] - view.H / 2) > 3) {
+      const a = azAltFromHor(hor); view.glideTo({ az: a.az, alt: a.alt, fov: view.fov, track: () => azAltFromHor(sky.toHor(dirOfSel(o))) }, 500, reduced.matches);
+      await new Promise(done => setTimeout(done, reduced.matches ? 30 : 520)); if (mine !== flightPending) return false;
+    }
+    view.anim = null; visit = visitOf(o, { cat, sky, time: st.time }); visit.system?.update(st.time);
+    if (!await dive.open(visit, { toward, up: Array.from(sky.toEqj(view.u)), perRad: view.scale }) || mine !== flightPending) return false;
+  } catch (err) {
+    console.warn('dive', err); if (mine === flightPending) busy(''); toast(`This could not be opened: ${err.message}.`, 6000); return false;
+  }
+  busy(''); diveFov = view.fov; divePerRad = view.scale; dive.moved = false; dive.target = dive.home0 = o; dive.homeward = false; dive.wantSky = true; $('dive').hidden = false; $('dive').style.opacity = 0;
+  dive.home1 = o.kind === 'star' || o.kind === 'sun' ? o : o.star ?? cat.bodies[0];
+  st.lock = null;
+  if (fly) dive.fly(dive.there, reduced.matches ? 400 : 5600);
+  renderFacts(true);
+  say(`Flying to ${titleOf(o)}.`);
+  return true;
+}
+/** Back to the sky, by way of the first stop if we have wandered from it. */
+async function goHome() {
+  if (dive.homeward) return;
+  if (dive.hopped) { dive.homeward = true; dive.goal = dive.u; dive.flight = null; await hopTo(dive.home0, 2200); if (dive.hopped) dive.homeward = false; }
+  else dive.fly(0, reduced.matches ? 300 : 3200);
+}
+/** From one world to another of the same family. */
+async function hopTo(o, ms = 4200) {
+  const visit = visitOf(o, { cat, sky, time: st.time }); if (!visit) return;
+  const mine = ++flightPending; busy(`Preparing ${titleOf(o)}`);
+  try {
+    if (!await dive.hop(visit, reduced.matches ? 60 : ms) || mine !== flightPending) return;
+    dive.target = o; dive.moved = true; st.sel = o; renderFacts(true); $('target').hidden = false; document.body.classList.add('picked'); say(`Flying to ${titleOf(o)}.`);
+  } catch (err) { console.warn('hop', err); toast(`This could not be opened: ${err.message}.`, 6000); }
+  finally { if (mine === flightPending) busy(''); }
+}
+/** Past the core of a galaxy waits its black hole. The core stays behind it, and bends. */
+let coreBusy = false;
+async function toCore() {
+  const g = dive.target, hole = dive.visit?.hole && holeOf(dive.visit.hole); if (!hole || coreBusy || dive.held) return;
+  coreBusy = true;
+  try {
+    const visit = visitOf(hole, { cat, sky, time: st.time });
+    await dive.scene('hole'); if (!dive.on || dive.target !== g) return;
+    const paper = document.createElement('canvas'); paper.width = $('gl').width; paper.height = $('gl').height;
+    // Photograph the sky and the galaxy together in the same breath as they are drawn.
+    await new Promise(done => { dive.wantSky = true; sinking = () => { sinking = null; const c = paper.getContext('2d'); c.globalAlpha = +$('gl').style.opacity || 1; c.drawImage($('gl'), 0, 0); c.globalAlpha = 1; c.drawImage($('dive'), 0, 0, paper.width, paper.height); done(); }; });
+    if (!await dive.sink(visit, () => paper, coreStars())) return;
+    dive.under = g; dive.target = hole; st.sel = hole; renderFacts(true); dive.fly(dive.there, reduced.matches ? 400 : 5200); say(`Flying to ${titleOf(hole)}.`);
+  } catch (err) { console.warn('core', err); } finally { coreBusy = false; }
+}
+/** The middle of a galaxy is packed with old stars, a million times closer together than ours. */
+let crowd = null;
+function coreStars() {
+  if (crowd) return crowd;
+  crowd = document.createElement('canvas'); const W = crowd.width = 2048, H = crowd.height = 1280, c = crowd.getContext('2d'), tones = ['255,214,170', '255,196,140', '255,228,198', '255,178,120', '226,232,255'];
+  c.fillStyle = '#0b0806'; c.fillRect(0, 0, W, H);
+  // Unseen stars add up to an uneven glow: thousands of faint, wide smudges.
+  for (let i = 0; i < 260; i++) { const x = Math.random() * W, y = Math.random() * H, r = 60 + 240 * Math.random() ** 2, g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(170,112,62,${0.012 + 0.03 * Math.random()})`); g.addColorStop(1, 'rgba(170,112,62,0)'); c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2); }
+  for (let i = 0; i < 15000; i++) {
+    const x = Math.random() * W, y = Math.random() * H, b = 0.06 * Math.random() ** -0.72, tone = tones[Math.floor(Math.random() ** 1.6 * tones.length)], r = 0.55 + Math.min(1.5, b * 0.7);
+    c.fillStyle = `rgba(${tone},${Math.min(1, b + 0.08)})`; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+    if (b > 0.9) { const R = 5 + 5 * Math.min(3, b), g = c.createRadialGradient(x, y, 0, x, y, R); g.addColorStop(0, `rgba(${tone},0.4)`); g.addColorStop(0.3, `rgba(${tone},0.09)`); g.addColorStop(1, `rgba(${tone},0)`); c.fillStyle = g; c.fillRect(x - R, y - R, R * 2, R * 2); }
+  }
+  return crowd;
+}
+function rise() { const g = dive.under; dive.surface(); dive.target = g; dive.wantSky = true; st.sel = g; renderFacts(true); }
+const holeOf = h => h.known ? cat.dsos.find(d => d.id === h.known) : h;
+dive.onFloor = () => {
+  const v = dive.visit; if (v.scene === 'galaxy') { if (v.hole) toCore(); else { const why = v.made.split('. ').find(s => /black hole/.test(s)); if (why && performance.now() - floorSaid > 9000) { floorSaid = performance.now(); toast(why); } } }
+};
+let floorSaid = -1e9;
+function endDive() {
+  flightPending++;
+  if (!dive.on) return;
+  const inner = dive.held ? dive.under : null; dive.close(); $('dive').hidden = true; $('gl').style.opacity = ''; document.body.classList.remove('away'); sinking = null; st.goCore = false;
+  const back = inner ?? (st.sel?.kind === 'world' ? dive.home0 : st.sel);
+  if (back && back !== st.sel) st.sel = back;
+  view.fov = Math.max(diveFov, 0.12);
+  const d = back && dirOfSel(back); if (d) { const a = azAltFromHor(sky.toHor(d)); view.az = a.az; view.alt = a.alt; }
+  view.update(); forceBodies = true; lastSky = '';
+  if (st.sel) renderFacts(true);
+}
+/** Where the sky hands over to the journey: early enough that both draw the same small picture. */
+function handOver(o) {
+  const b = sky.bodies[o.name], D = Math.min(view.W, view.H);
+  const angle = b ? b.radiusDeg * DEG : o.deep?.r ? o.deep.r / (o.deep.seen ?? o.deep.pc) : 0;
+  if (!angle) return FINE;
+  const px = b && o.kind === 'planet' ? 5 : o.type === 'lens' ? 0.38 * D : 0.1 * D;      // radius on screen by then
+  return Math.max(o.kind === 'planet' ? 0.02 : FINE, Math.min(60, 4 * Math.atan(view.W / 4 / (px / angle)) * RAD));
+}
+/** Go: turn to it first, then leave. */
+async function flyTo(o) {
+  if (dive.on && dive.target === o) { dive.fly(dive.there, reduced.matches ? 400 : 3600); return; }
+  if (dive.on && dive.visit.system) { const next = visitOf(o, { cat, sky, time: st.time }); if (next?.system === dive.visit.system) return hopTo(o); }
+  if (dive.on && o.inside && o.inside === dive.target || dive.on && holeOf(dive.visit.hole ?? {}) === o) { dive.fly(1, 2600); st.goCore = true; return; }
+  if (o.kind === 'world') { const star = (o.star.kind === 'sun' && cat.bodies.find(b => b.name === o.body.of)) || o.star; if (dive.on) endDive(); select(star); return flyTo(star).then(() => { st.thenHop = o; }); }
+  if (dive.on) { dive.fly(0, reduced.matches ? 100 : 1500); await new Promise(done => setTimeout(done, reduced.matches ? 150 : 1550)); endDive(); }
+  if (st.sel !== o) select(o);
+  const g = o.inside ?? o, p = azAltFromHor(sky.toHor(dirOfSel(g)));
+  const field = Math.max(handOver(g), Math.min(view.fov, g.kind === 'star' ? 1.2 : 60));
+  view.glideTo({ az: p.az, alt: p.alt, fov: field, track: () => azAltFromHor(sky.toHor(dirOfSel(g))) }, 1900, reduced.matches);
+  const wait = new Promise(done => setTimeout(done, reduced.matches ? 0 : 1500)), mine = flightPending;
+  dive.prepare().then(() => dive.scene(visitOf(g, { cat, sky, time: st.time }).scene)).catch(() => {});
+  await wait; if (st.sel !== o || mine !== flightPending) return;
+  st.track = true; pressTrack();
+  await startDive(o, { fly: true });
+}
+
+/* ---------- locking on: zoom at something and the view takes hold of it ---------- */
+/** Zoom about a point of the screen, catching whatever lies near it. */
+function zoomTo(fov, x, y) {
+  const inward = fov < view.fov; if (!inward) { if (st.lock && fov > st.lock.fov * 2.5) st.lock = null; }
+  else if (view.fov < 24 && !st.lock) lockOn(x, y);
+  const L = st.lock;
+  if (L) { const p = spotOf(L); if (p) { x = p[0]; y = p[1]; } }
+  else if (st.track && st.sel) { x = view.W / 2; y = view.H / 2; }
+  zoomAt(view, fov, x, y);
+}
+function spotOf(L) { const p = view.project(sky.toHor(L.o ? dirOfSel(L.o) : L.v), new Float64Array(3)); return p[2] > 0 ? p : null; }
+const lockSpot = () => { const p = st.lock && !(st.lock.o && st.lock.o === st.sel) && spotOf(st.lock); return p ? { x: p[0], y: p[1], at: st.lock.at } : null; };
+function lockOn(x, y) {
+  const side = Math.min(view.W, view.H), reach = side * (view.fov > 10 ? 0.08 : view.fov > 4 ? 0.16 : view.fov > 1.6 ? 0.35 : 0.8); let best = null, score = 1e9;
+  const weigh = (d, mag) => d - Math.max(-10, Math.min(40, (9 - mag) * 5));
+  for (const [hx, hy, r, o] of overlay.hits) {
+    if (!o || o.kind === 'constellation' || !visitOfCheap(o)) continue;
+    const mine = o === st.sel, d = Math.max(0, Math.hypot(hx - x, hy - y) - r * 0.5), w = weigh(d, o.mag ?? 5) - (mine ? 60 : 0);
+    if (d < reach + (mine ? 200 : 0) && w < score) { score = w; best = { o }; }
+  }
+  // Every star in the catalogue counts, named or not.
+  const at = sky.toEqj(view.unproject(x, y)), near = 2 - 2 * Math.cos(Math.min(1, reach / view.scale)), P = cat.starPos, lim = overlay.limit ?? 12;
+  for (let i = 0; i < cat.stars.length; i++) {
+    const a = P[i * 3] - at[0], b = P[i * 3 + 1] - at[1], c = P[i * 3 + 2] - at[2], d = a * a + b * b + c * c; if (d > near || cat.starMag[i] > lim) continue;
+    const w = weigh(Math.sqrt(d) * view.scale, cat.starMag[i]); if (w < score) { score = w; best = { o: cat.stars[i] }; }
+  }
+  const dot = view.fov < 4 && gaia.pick(Array.from(at), reach / view.scale);
+  if (dot && Math.hypot(...dot.v.map((v, i) => v - at[i])) * view.scale + 8 < score) best = dot.obj ? { o: dot.obj } : { v: dot.v, dot };
+  if (!best) return;
+  st.lock = { ...best, at: performance.now(), fov: view.fov }; st.track = false; pressTrack();
+  dive.prepare().then(() => best.o && dive.scene(visitOf(best.o, { cat, sky, time: st.time }).scene)).catch(() => {});
+  // A faint dot is looked up while the zoom goes on, so the way in is ready when it gets there.
+  if (best.dot) { const L = st.lock, at = raDecFromVec(best.v); L.asked = identify(at.ra, at.dec, best.dot.galaxy ? 12 : 2.5).then(o => { if (o) L.o = o; return o; }).catch(() => null); }
+}
+const visitOfCheap = o => o.kind === 'star' || o.kind === 'planet' || o.kind === 'moon' || o.kind === 'sun' || (o.kind === 'dso' && !!o.deep);
+/** What is held drifts to the middle as the zoom goes on. */
+function stepLock(dt) {
+  const p = spotOf(st.lock); if (!p || view.anim) return;
+  if (st.lock.o && view.fov < 3 && st.sel !== st.lock.o) { const L = st.lock; select(L.o, { announce: false }); st.lock = L; }
+  const k = 1 - Math.exp(-dt * (hooks.held?.() ? 0 : 2.6)), a = view.unproject(view.W / 2 + (p[0] - view.W / 2) * k, view.H / 2 + (p[1] - view.H / 2) * k), q = azAltFromHor(a);
+  view.az = q.az; view.alt = q.alt; view.update();
+}
+/** Zooming past what a telescope can show: go there. */
+let deeperBusy = false, deeperAt = 0;
+async function deeper(folds) {
+  if (deeperBusy || dive.on || performance.now() < deeperAt) return;
+  deeperBusy = true;
+  try {
+    const at = hooks.at ?? [view.W / 2, view.H / 2], inView = o => { const d = o && dirOfSel(o); if (!d) return false; const p = view.project(sky.toHor(d), new Float64Array(3)); return p[2] > 0 && Math.hypot(p[0] - view.W / 2, p[1] - view.H / 2) < Math.min(view.W, view.H) * 0.45; };
+    if (!st.lock) lockOn(...at);
+    const L = st.lock; if (L?.asked && !L.o) { busy('Looking up what this is'); await L.asked; busy(''); }
+    let o = L?.o ?? (inView(st.sel) ? st.sel : middle()) ?? overlay.pick(...at) ?? await faint(...at, 90);
+    if (o?.kind === 'constellation') o = null;
+    if (o && visitOfCheap(o)) { if (await startDive(o)) dive.zoom(Math.max(folds, 0.5)); }
+    else { toast(navigator.onLine ? 'Nothing is catalogued right there. Point at a dot and keep zooming.' : 'You are offline, so faint dots cannot be looked up. Bright stars still work.'); deeperAt = performance.now() + 2500; }
+  } finally { deeperBusy = false; }
+}
+/** A streamed dot near this point of the screen, looked up. */
+async function faint(x, y, px) {
+  const at = view.unproject(x, y), dot = gaia.pick(Array.from(sky.toEqj(at)), px / view.scale);
+  return dot?.obj ?? (dot && lookUp(sky.toHor(dot.v), dot.galaxy ? 12 : 2.5));
+}
+async function lookUp(hor, radius) {
+  const { ra, dec } = raDecFromVec(sky.toEqj(hor));
+  busy('Looking up what this is');
+  try { return await identify(ra, dec, Math.min(180, radius)); }
+  catch (err) { toast(navigator.onLine ? `${err.message}. Bright stars still work.` : 'You are offline, so faint dots cannot be looked up. Bright stars still work.', 5000); return null; }
+  finally { busy(''); }
+}
+function busy(text) { const b = $('busy'); b.hidden = !text; if (text) b.lastElementChild.textContent = text; }
+const pressTrack = () => $('tTrack').setAttribute('aria-pressed', String(st.track));
 let forceBodies = false, reserved = [], lastReserve = 0;
-const UI_SEL = ['.ident', '#search', '.status__btn', '#rail', '#target', '#fovBox', '#timebar', '#provenance', '#compass'];
+const UI_SEL = ['.ident', '.tools', '#target', '#ruler', '.corner', '#compass'];
 /** On phones the target sheet covers the lower half; lift the sky so the centre stays visible. */
 let stageShift = 0;
 function applyShift() {
@@ -242,58 +500,31 @@ function diskOverlap(a, ra, b, rb) {
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const f32 = a => new Float32Array(a);
 
-function imageryStrength() {
-  if (st.imgMode === 'off') return 0;
-  if (st.imgMode === 'always') { wantImagery(); return 1; }
-  const s = smooth(34, 12, view.fov);
-  if (s > 0 || view.fov < 60) wantImagery();
-  return s;
-}
-let imageryAsked = false, imageryRetry = 0;
-function wantImagery() {
-  if (imageryAsked || performance.now() < imageryRetry) return;
-  imageryAsked = true;
-  imagery.ensure().catch(() => {
-    // Back off before trying again so a dead mirror or offline device is not hammered.
-    imageryAsked = false;
-    imageryRetry = performance.now() + 60000;
-  });
+/** Where looking ends and travelling begins. */
+function minFovNow() {
+  const o = st.lock?.o ?? (st.sel && sky.bodies[st.sel.name] ? st.sel : middle());
+  if (!o || (!o.deep?.r && !sky.bodies[o.name])) return FINE;
+  const p = view.project(sky.toHor(dirOfSel(o)), new Float64Array(3));
+  return p[2] > 0 && Math.hypot(p[0] - view.W / 2, p[1] - view.H / 2) < Math.min(view.W, view.H) * 0.5 ? handOver(o) : FINE;
 }
 
-/** Narrowest field the visible data supports. */
-function minFovNow(strength) {
-  const W = view.W, Dmin = Math.min(view.W, view.H);
-  const sel = st.sel;
-  // a resolved Solar System body near the centre sets its own limit
-  if (sel && (sel.kind === 'moon' || sel.kind === 'planet' || sel.kind === 'sun')) {
-    const b = sky.bodies[sel.name];
-    const p = view.project(b.hor, new Float64Array(3));
-    if (st.track || Math.hypot(p[0] - view.W / 2, p[1] - view.H / 2) < Dmin * 0.25) {
-      if (sel.kind === 'moon') {
-        const texels = (st.moonTex || 2048) / Math.PI; // texels across the visible disk
-        st.limitNote = { key: 'moon', text: `Closest view of the Moon supported by the ${st.moonTex >= 4096 ? '4k' : '2k'} LRO colour mosaic used here (about ${Math.round(10921 / (st.moonTex || 2048) * 10) / 10} km per texel). Zooming further would only enlarge texels.` };
-        return Math.max(0.05, 2 * b.radiusDeg * W / (texels * 1.5));
-      }
-      st.limitNote = { key: 'planet', text: `${sel.name} is drawn as a schematic disk at its true size, phase and orientation. Orbitarium has no planetary surface imagery at this scale.` };
-      return Math.max(2 * b.radiusDeg * W / (Dmin * 0.7), 0.002);
-    }
-  }
-  if (strength > 0.5 && imagery.state === 'ready') {
-    const pix = imagery.pixelDeg();
-    st.limitNote = { key: 'img' + imagery.survey.id, text: `Native resolution of ${imagery.survey.name} reached (${fmtAngle(pix)} per survey pixel). Zooming further would only enlarge pixels, so the view stops here.` };
-    return pix * W / 2;
-  }
-  st.limitNote = st.imgMode === 'off'
-    ? { key: 'cat', text: 'The catalog view holds stars to magnitude 6 only. Turn survey imagery on in the Sky panel to zoom into real photographs.' }
-    : { key: 'cat2', text: imagery.state === 'failed' ? 'Survey imagery is unavailable right now, so the view stops at the catalog limit.' : 'Loading survey imagery…' };
-  return imagery.state === 'ready' || imagery.state === 'loading' ? 2 : 1.5;
+const FINE = 0.12;
+/** The galaxy, cluster or nebula in the middle of the view, if there is one. */
+function middle() {
+  const near = o => { const p = view.project(sky.toHor(o.v), new Float64Array(3)); return p[2] > 0 ? Math.hypot(p[0] - view.W / 2, p[1] - view.H / 2) : 1e9; };
+  const size = o => o.deep.r / (o.deep.seen ?? o.deep.pc) * view.scale;
+  if (st.sel?.kind === 'dso' && st.sel.deep?.r && near(st.sel) < Math.min(view.W, view.H) * 0.3) return st.sel;
+  if (st.sel && (st.track || st.sel.kind !== 'dso')) return null;
+  let best = null, most = 40;
+  for (const o of cat.dsos) if (o.deep?.r && o.type !== 'bh') { const s = size(o); if (s > most && near(o) < s * 0.6) { most = s; best = o; } }
+  return best;
 }
 
 const ALBEDO = { Sun: [1, 0.95, 0.86], Moon: [0.7, 0.7, 0.68], Mercury: [0.62, 0.6, 0.58], Venus: [0.96, 0.92, 0.8], Mars: [0.88, 0.52, 0.34],
   Jupiter: [0.87, 0.79, 0.66], Saturn: [0.9, 0.82, 0.62], Uranus: [0.66, 0.86, 0.9], Neptune: [0.46, 0.62, 0.96] };
 const KIND = { Sun: 0, Moon: 1, Mercury: 2, Venus: 2, Mars: 2, Jupiter: 3, Saturn: 4, Uranus: 2, Neptune: 2 };
 const ID9 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
-function bodyParams(lim) {
+function bodyParams(lim, fade = 1) {
   const out = [], pxd = view.pxPerDeg(), p = new Float64Array(3);
   const sun = sky.bodies.Sun;
   const S = sun.eqj.map(v => v * sun.distAU);
@@ -325,7 +556,7 @@ function bodyParams(lim) {
     out.push({
       c: f32(b.eqj), rho: Math.sin(b.radiusDeg * DEG), frame: f32(fr ? fr.m : ID9), sunDir: f32(sd.map(v => v / n)),
       kind, albedo: f32(ALBEDO[b.name]), glow, glowPx, px: p[0], py: p[1],
-      half: Math.max(disk * (kind === 4 ? 2.4 : 1.15), glowPx * 3.2, 3) + 2, pole: f32(fr ? fr.pole : [0, 0, 1]), fade: 1,
+      half: Math.max(disk * (kind === 4 ? 2.4 : 1.15), glowPx * 3.2, 3) + 2, pole: f32(fr ? fr.pole : [0, 0, 1]), fade,
     });
   }
   return out;
@@ -335,6 +566,8 @@ function bodyParams(lim) {
 
 function dirOfSel(o = st.sel) {
   if (!o) return null;
+  if (o.v) return o.v;
+  if (o.kind === 'world') return o.star.kind === 'sun' ? sky.bodies[o.body.of]?.eqj ?? [-1, 0, 0].map((v, i) => i === 2 ? -Math.sin(st.loc.lat * DEG) : v) : dirOfSel(o.star);
   if (o.kind === 'star') return [cat.starPos[o.i * 3], cat.starPos[o.i * 3 + 1], cat.starPos[o.i * 3 + 2]];
   if (o.kind === 'dso' || o.kind === 'constellation') return o.v;
   if (sky.bodies[o.name]) return sky.bodies[o.name].eqj;
@@ -351,9 +584,13 @@ function fovFor(o) {
 }
 
 function select(o, { go = false, announce = true } = {}) {
+  if (dive.on && o !== st.sel) endDive();
+  st.lock = null;
+  if (o !== st.sel) flightPending++, busy('');
   st.sel = o;
   st.track = false;
   $('tTrack').setAttribute('aria-pressed', 'false');
+  document.body.classList.toggle('picked', !!o);
   if (!o) { $('target').hidden = true; return; }
   forceBodies = true;
   $('target').hidden = false;
@@ -381,7 +618,7 @@ function center(o = st.sel, fov) {
 }
 function titleOf(o) {
   if (o.kind === 'star') return cat.starLabel(o);
-  if (o.kind === 'dso') return o.name ? `${o.id} · ${o.name}` : o.id;
+  if (o.kind === 'dso') return o.extra && !/^NGC/.test(o.id) ? o.id : o.name ? `${o.id} · ${o.name}` : o.id;
   return o.name;
 }
 function altText(o) {
@@ -400,21 +637,25 @@ function renderFacts(fresh) {
   let type = '', name = titleOf(o), alt = '', note = '', src = '';
   const con = constellationAt(ra, dec);
   if (o.kind === 'star') {
-    type = 'Star'; name = o.name || cat.prettyDesig(o.desig || '') || `HIP ${o.hip}`;
-    alt = [o.name && o.desig ? cat.prettyDesig(o.desig) : '', `HIP ${o.hip}`].filter(Boolean).join(' · ');
+    type = 'Star'; name = o.name || cat.prettyDesig(o.desig || '') || cat.starLabel(o);
+    alt = [o.name && o.desig ? cat.prettyDesig(o.desig) : '', o.hip ? `HIP ${o.hip}` : '', o.gaia ? `Gaia DR3 ${o.gaia}` : ''].filter(Boolean).join(' · ');
     rows.push(['Magnitude', `${o.mag.toFixed(2)} <small>V</small>`], ['Colour index', `B−V ${o.bv.toFixed(2)} <small>${spectral(o.bv)}</small>`]);
     note = NOTES[o.name] || '';
-    src = 'Position and magnitude: XHIP / Hipparcos (Anderson & Francis 2012), J2000, via d3-celestial.';
+    src = o.gaia ? 'Position, distance and temperature: Gaia DR3 (ESA), via VizieR.' : 'Distance and spectrum: HYG 4.1 (Hipparcos, Yale, Gliese). Position: XHIP.';
   } else if (o.kind === 'dso') {
-    type = o.typeName; name = o.name || o.id; alt = [o.name ? o.id : '', o.alt && o.alt !== o.name ? o.alt : ''].filter(Boolean).join(' · ');
+    const own = o.extra && !/^NGC/.test(o.id);
+    type = o.typeName; name = own ? o.id : o.name || o.id; alt = own ? o.name :  [o.name ? o.id : '', o.alt && o.alt !== o.name ? o.alt : ''].filter(Boolean).join(' · ');
     if (o.mag != null) rows.push(['Magnitude', `${o.mag}`]);
     if (o.dim) rows.push(['Apparent size', `${o.dim.replace('x', ' × ')}′`]);
     note = NOTES[o.id] || '';
-    src = 'Catalog data: SEDS Messier catalogue and Saguaro Astronomy Club database, via d3-celestial.';
+    src = o.found ? `Found in ${o.found}, via VizieR.` : 'Position: SEDS Messier catalogue, Saguaro Astronomy Club and NED. Tilt: HyperLEDA.';
   } else if (o.kind === 'constellation') {
     type = 'Constellation'; alt = `${o.id} · genitive ${o.gen}`;
     note = `One of the 88 IAU constellations. The lines are a conventional stick figure joining its brighter stars.`;
     src = 'Figure: IAU constellation lines (modified) via d3-celestial. Boundaries for lookups: Astronomy Engine (Roman 1987).';
+  } else if (o.kind === 'world') {
+    type = o.typeName; alt = o.star.kind === 'sun' ? '' : `Planet of ${titleOf(o.star)}`;
+    src = o.star.kind === 'sun' ? 'Position: Astronomy Engine.' : o.system.drawn ? 'Not a real detection.' : 'Orbit, size and mass: NASA Exoplanet Archive.';
   } else {
     const b = sky.bodies[o.name];
     type = o.typeName;
@@ -427,17 +668,17 @@ function renderFacts(fresh) {
     note = NOTES[o.name] || '';
     src = 'Position: Astronomy Engine (VSOP87 / ELP), topocentric, light-time corrected. ';
     if (o.name === 'Moon') src += 'Surface: NASA SVS CGI Moon Kit (LRO WAC colour mosaic), lit and oriented by Orbitarium; a rendering, not a telescope photograph.';
-    else if (o.name !== 'Sun') src += 'Disk: schematic at true size, phase and orientation; no surface imagery.';
+    else if (o.name !== 'Sun') src += 'Drawn at its true size, phase and tilt; the surface is schematic.';
   }
   if (con && o.kind !== 'constellation') rows.unshift(['Constellation', con.name]);
   rows.push(['RA / Dec', `${fmtRA(ra)}<br>${fmtDec(dec)} <small>J2000</small>`]);
   rows.push(['Alt / Az', `${h.alt.toFixed(1)}° · ${h.az.toFixed(1)}° <small>${compassPoint(h.az)}</small>`]);
   // rise / transit / set (recomputed when the date moves)
-  const key = `${o.kind}${o.id || o.i || o.name}${Math.round(st.time / 3.6e6 / 6)}${st.loc.lat}${st.loc.lon}`;
+  const key = `${o.kind}${o.id || o.i || o.name}${Math.round(st.time / 3.6e6 / 6)}${dive.on}${st.loc.lat}${st.loc.lon}`;
   if (fresh || key !== factsKey) {
     factsKey = key;
     if (o.kind !== 'constellation') {
-      const rs = riseSet(o.kind === 'star' || o.kind === 'dso' ? { ra, dec } : o.name, st.time, st.loc);
+      const rs = riseSet(o.kind === 'star' || o.kind === 'dso' || o.kind === 'world' ? { ra, dec } : o.name, st.time, st.loc);
       st.rs = rs;
     } else st.rs = null;
   }
@@ -447,12 +688,40 @@ function renderFacts(fresh) {
     if (!rs.rise && !rs.set) rows.push(['Rise / set', rs.transitAlt > 0 ? 'Circumpolar: never sets here' : 'Never rises here']);
     else rows.push(['Rise · transit · set', `${t(rs.rise)} · ${t(rs.transit)} · ${t(rs.set)}`]);
   }
+  const visit = visitOf(o, { cat, sky, time: st.time });
+  if (visit) type = visit.kind;
+  document.documentElement.style.setProperty('--tint', visit?.tint ?? '#dfe6f5');
   $('tType').textContent = type;
   $('tName').textContent = name;
   $('tAlt').textContent = alt;
+  $('tLead').textContent = visit?.lead ?? '';
+  $('tCompare').innerHTML = visit?.compare ?? '';
+  $('tStats').innerHTML = (visit?.stats ?? []).map(([k, v, s]) => `<div><dt>${k}</dt><dd>${v}${s ? `<small>${s}</small>` : ''}</dd></div>`).join('');
+  renderFamily(o, visit);
   $('tFacts').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  $('tMore').hidden = false;
+  $('tGo').hidden = !visit; $('tGo').querySelector('span').textContent = dive.on ? 'Back to the sky' : 'Fly there';
+  $('tGo').classList.toggle('back', dive.on);
+  $('tCenter').hidden = dive.on || !!visit; $('tTrack').hidden = dive.on;
+  const hole = visit?.hole && holeOf(visit.hole);
+  $('tHole').hidden = !hole; $('tHole').onclick = () => flyTo(hole);
+  $('tSim').textContent = visit?.made ?? '';
   $('tNote').textContent = note;
   $('tSrc').textContent = src;
+}
+/** The other worlds around the same star, one click away. */
+let familyKey = '';
+function renderFamily(o, visit) {
+  const sys = visit?.system, el = $('tFamily'), all = sys?.bodies ?? [], key = sys ? `${sys.name}|${titleOf(o)}|${dive.on}` : '';
+  if (key === familyKey) return; familyKey = key; el.hidden = !all.length; if (!all.length) { el.innerHTML = ''; return; }
+  const star = o.kind === 'star' || o.kind === 'sun' ? o : o.star ?? cat.bodies[0], tone = b => b.bands ? b.bands[0] : b.crust ? (b.crust.sea > 0.4 ? b.crust.shelf : b.crust.tone) : b.tint.map(v => Math.min(1, v * 0.7));
+  const shown = o.kind === 'world' && o.body.of ? all.filter(b => b.of === o.body.of || b.name === o.body.of) : sky.bodies[o.name] && o.kind === 'planet' ? all.filter(b => b.of === o.name || !b.of) : all.filter(b => !b.of || b.name === 'Moon' && o.kind === 'moon');
+  el.innerHTML = `<h3>${o === star ? 'Its planets' : star.kind === 'sun' ? 'Nearby' : 'Same family'}${sys.drawn ? ', imagined' : ''}</h3><div></div>`;
+  const row = el.lastElementChild, add = (name, size, color, obj) => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = `<i style="width:${size}px;height:${size}px;background:rgb(${color.map(v => Math.round(255 * Math.pow(Math.min(1, v), 1 / 2.2)))})"></i>${esc(name)}`; if (obj === o) b.setAttribute('aria-current', 'true'); else b.onclick = () => flyTo(obj); row.append(b); };
+  if (o !== star) add(star.kind === 'sun' ? 'Sun' : titleOf(star), 13, [1, 0.8, 0.45], star);
+  const most = Math.max(...shown.map(b => b.km));
+  for (const b of shown) { const obj = worldOf(sys, b, star) ?? cat.bodies.find(x => x.name === b.name); if (obj && !(obj === o && !dive.on)) add(b.short ?? b.name, Math.round(5 + 8 * Math.sqrt(b.km / most)), tone(b), obj); }
+  el.hidden = !row.childElementCount;
 }
 function spectral(bv) {
   return bv < -0.1 ? 'blue-white' : bv < 0.3 ? 'white' : bv < 0.6 ? 'yellow-white' : bv < 0.9 ? 'yellow' : bv < 1.4 ? 'orange' : 'red-orange';
@@ -474,8 +743,12 @@ function renderClock() {
 
 let lastProv = '', limitShown = '';
 function renderReadouts() {
-  $('fovRead').textContent = fmtAngle(view.fov);
-  $('fovKind').textContent = st.scope ? 'True field' : 'Field of view';
+  renderRuler();
+  if (dive.on) {
+    const v = dive.visit, km = dive.km;
+    if (v.telescope && dive.u < 0.5) { $('fovRead').textContent = 'Through a telescope'; $('fovKind').textContent = 'from Earth'; }
+    else { $('fovRead').textContent = distance(km); $('fovKind').textContent = v.surface === 1 && dive.alt < 3 ? v.over ?? 'above the surface' : v.scene === 'hole' && dive.alt < 60 ? 'from the horizon' : dive.alt < 1 && !v.surface ? 'from the center' : 'away'; }
+  } else { $('fovRead').textContent = fmtAngle(view.fov); $('fovKind').textContent = st.scope ? 'true field' : 'across'; }
   $('compassDir').textContent = `${compassPoint(view.az)} ${Math.round(view.az)}°`;
   $('compassAlt').textContent = `${view.alt >= 0 ? '' : '−'}${Math.abs(Math.round(view.alt))}° up`;
   if (st.scope) {
@@ -492,43 +765,25 @@ function renderReadouts() {
     $('epCoord').textContent = `${fmtRA(c.ra)}  ${fmtDec(c.dec)}`;
   }
   // limit messages, once per kind
-  const atLimit = view.fov <= view.minFov * 1.02 && st.limitNote;
+  const atLimit = !dive.on && view.fov <= view.minFov * 1.02 && st.limitNote;
   if (atLimit && limitShown !== st.limitNote.key) { limitShown = st.limitNote.key; toast(st.limitNote.text, 6000); }
   if (!atLimit && view.fov > view.minFov * 1.6) limitShown = '';
   renderProvenance();
 }
 
 function renderProvenance() {
-  const s = imagery?.survey;
-  const parts = [];
-  const eff = st.effImg || 0;
-  if (eff > 0.5) parts.push(`<b>${esc(s.name)}</b> · ${esc(s.band)}, ${esc(s.wl)} · ${esc(s.epoch)} · <a href="${s.link}" target="_blank" rel="noopener">${esc(s.credit)}</a> · ${esc(imagery.source || '')}`);
-  else {
-    parts.push('<b>Catalog sky</b> · XHIP stars to magnitude 6 and the Vieira Milky Way outline, rendered for this place and time; not a photograph');
-    if (eff > 0) parts.push(`fading into ${esc(s.name)} survey imagery`);
-    if (st.imgMode !== 'off' && imagery?.state === 'failed' && (st.wantImg || 0) > 0) parts.push(`<span style="color:var(--warn)">survey imagery unavailable: ${esc(imagery.detail || '')}</span>`);
-  }
+  if (dive.on) { const html = '<b>Simulation</b>, not a photograph'; if (html !== lastProv) { $('provenance').innerHTML = html; lastProv = html; } return; }
+  const parts = [view.fov < 14 && gaia?.shown?.length ? `<b>Live sky</b> · every star is real, from <a href="https://www.cosmos.esa.int/gaia" target="_blank" rel="noopener">Gaia DR3</a>; galaxies and nebulae are 3D models at their measured place, size and tilt` : '<b>Live sky</b> · stars to magnitude 8.5 and NASA’s Milky Way map, drawn for this place and time'];
   const moon = sky.bodies.Moon;
   if (moon && moon.radiusDeg * view.pxPerDeg() > 40 && moon.alt > -1) parts.push('Moon rendered from the NASA SVS LRO colour mosaic');
-  parts.push('Alt/az view of J2000 data; no refraction');
   const html = parts.join(' · ');
   if (html !== lastProv) { $('provenance').innerHTML = html; lastProv = html; }
 }
 
 function renderStatus() {
-  const rows = [];
   const net = navigator.onLine;
-  rows.push(['ok', 'Star catalog', `${cat.stars.length.toLocaleString()} stars, ${cat.dsos.length} deep-sky objects, 88 constellations. Bundled with the app, works offline once loaded.`]);
-  rows.push(['ok', 'Ephemeris', 'Astronomy Engine 2.1.19 runs in the browser; positions are calculated, not downloaded.']);
-  const im = imagery.state;
-  rows.push([im === 'ready' ? 'ok' : im === 'failed' ? 'bad' : im === 'loading' ? 'warn' : '', 'Survey imagery',
-    im === 'ready' ? `${imagery.detail}. Tiles stream from the HiPS server as you zoom.` : im === 'failed' ? `${imagery.detail}. The catalog sky keeps working.` : im === 'loading' ? `${imagery.detail}…` : 'Loads when you zoom in, or set it to Always in the Sky panel.']);
-  if (!net) rows.push(['bad', 'Offline', 'No network connection. Survey imagery needs a connection; the catalog sky and calculations do not.']);
-  $('statusPanel').innerHTML = rows.map(([c, t, d]) => `<div class="status__row"><span class="dot ${c}"></span><b>${t}</b><span>${d}</span></div>`).join('') +
-    '<p class="hint">Credits and limits are listed in the <a href="README.md" target="_blank" rel="noopener">project README</a>.</p>';
-  const worst = !net || im === 'failed' ? 'warn' : im === 'loading' ? 'warn' : 'ok';
-  $('statusDot').className = 'dot ' + worst;
-  $('statusText').textContent = !net ? 'Offline' : im === 'failed' ? 'Catalog only' : im === 'loading' ? 'Connecting' : im === 'ready' ? 'Survey online' : 'Catalog sky';
+  $('credits').innerHTML = `<p>${cat.stars.length.toLocaleString()} stars and ${cat.dsos.length} deep-sky objects come with the page and work offline. Fainter stars stream from Gaia DR3 as you zoom, and dots you click are looked up in Gaia, GLADE+, HyperLEDA and Milliquas; only a position on the sky is sent.</p><p>Planets, Moon and Sun are calculated in your browser by Astronomy Engine. No photographs of the sky are used. <a href="README.md" target="_blank" rel="noopener">All credits and limits</a></p>`;
+  document.body.classList.toggle('offline', !net);
 }
 
 /* =================================================================== telescope */
@@ -536,6 +791,7 @@ function renderStatus() {
 const magToSlider = m => Math.round((Math.log(m / 10) / Math.log(600 / 10)) * 1000);
 const sliderToMag = v => 10 * Math.pow(600 / 10, v / 1000);
 function setScope(on) {
+  if (on) endDive();
   st.scope = on;
   document.body.classList.toggle('scope', on);
   $('eyepiece').hidden = !on;
@@ -588,10 +844,10 @@ function drawReticle() {
     <radialGradient id="vig" cx="50%" cy="50%" r="50%"><stop offset="0.82" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.55"/></radialGradient></defs>
     <rect width="${W}" height="${H}" fill="#010204" fill-opacity="0.94" mask="url(#ep)"/>
     <circle cx="${cx}" cy="${cy}" r="${R}" fill="url(#vig)"/>
-    <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="rgba(216,162,94,.55)" stroke-width="1"/>
-    <path d="${ticks.join('')}" stroke="rgba(216,162,94,.6)" stroke-width="1" fill="none"/>
-    <path d="M${cx - R * 0.5} ${cy}H${cx - g}M${cx + g} ${cy}H${cx + R * 0.5}M${cx} ${cy - R * 0.5}V${cy - g}M${cx} ${cy + g}V${cy + R * 0.5}" stroke="rgba(241,197,138,.5)" stroke-width="1" fill="none"/>
-    <circle cx="${cx}" cy="${cy}" r="${g * 0.35}" fill="none" stroke="rgba(241,197,138,.6)" stroke-width="1"/>`;
+    <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="rgba(214,222,236,.45)" stroke-width="1"/>
+    <path d="${ticks.join('')}" stroke="rgba(214,222,236,.5)" stroke-width="1" fill="none"/>
+    <path d="M${cx - R * 0.5} ${cy}H${cx - g}M${cx + g} ${cy}H${cx + R * 0.5}M${cx} ${cy - R * 0.5}V${cy - g}M${cx} ${cy + g}V${cy + R * 0.5}" stroke="rgba(236,240,248,.4)" stroke-width="1" fill="none"/>
+    <circle cx="${cx}" cy="${cy}" r="${g * 0.35}" fill="none" stroke="rgba(236,240,248,.5)" stroke-width="1"/>`;
   const pos = (el, x, y, alignRight, alignBottom) => {
     el.style.left = alignRight ? '' : `${x}px`; el.style.right = alignRight ? `${W - x}px` : '';
     el.style.top = alignBottom ? '' : `${y}px`; el.style.bottom = alignBottom ? `${H - y}px` : '';
@@ -686,7 +942,7 @@ function visOf(ev) {
 }
 function openEvent(ev) {
   const v = visOf(ev);
-  st.playing = false;
+  endDive(); st.playing = false;
   setTime(v.goTo, false);
   forceBodies = true;
   sky.update(st.time, st.loc, true);
@@ -760,7 +1016,7 @@ function setLP(lp) {
   st.lp = lp; savePrefs();
   $('lpSel').querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.lp === lp)));
 }
-function savePrefs() { store.set('prefs', { layers: st.layers, imgMode: st.imgMode, surveyId: imagery?.survey?.id || st.surveyId, shimmer: st.shimmer, lp: st.lp }); }
+function savePrefs() { store.set('prefs', { layers: st.layers, shimmer: st.shimmer, lp: st.lp }); }
 
 /* =================================================================== UI wiring */
 
@@ -793,26 +1049,40 @@ function toast(text, ms = 4200) {
 }
 const say = text => { $('skyStatus').textContent = text; };
 
+const hooks = {};
+/** Clicking something turns the telescope to it and keeps it there while the sky turns. */
+function follow(o) { select(o); if (o.kind !== 'constellation') center(o, Math.min(view.fov, 60)); }
+
 function initUI() {
   // sky interaction
   const skyEl = $('sky');
-  bindInput(skyEl, view, {
+  Object.assign(hooks, {
+    dive, onDeeper: deeper, onTouch() { if (dive.flight) { dive.goal = dive.u; dive.flight = null; } },
     yOff: () => stageShift,
-    onManual() { if (st.track) { st.track = false; $('tTrack').setAttribute('aria-pressed', 'false'); } },
+    onManual() { st.lock = null; if (st.track) { st.track = false; $('tTrack').setAttribute('aria-pressed', 'false'); } },
     onZoom() { if (st.scope) { /* magnification follows the field */ } },
-    onClick(x, y) {
+    zoomTo,
+    async onClick(x, y) {
+      if (dive.on) { const o = overlay.pick(x, y); if (o && o !== dive.target) flyTo(o); return; }
       const o = overlay.pick(x, y);
-      if (o) select(o);
-      else if (st.sel) select(null);
+      if (o) return follow(o);
+      // A streamed dot: ask the catalogues what it is.
+      const mine = ++flightPending, found = await faint(x, y, 14);
+      if (mine !== flightPending) return;
+      if (found) return follow(found);
+      if (st.sel) select(null);
     },
     onDouble(hd) {
       const p = azAltFromHor(hd);
       view.glideTo({ az: p.az, alt: p.alt, fov: Math.max(view.minFov, view.fov / 2) }, 900, reduced.matches);
     },
   });
+  bindInput(skyEl, view, hooks);
+  initRuler();
   skyEl.addEventListener('keydown', e => {
     const step = (e.shiftKey ? 3 : 1) * Math.max(0.01, view.fov / 18);
     const keys = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+    if (keys[e.key] && dive.on) { e.preventDefault(); dive.drag(-keys[e.key][0] * 40, keys[e.key][1] * 40); return; }
     if (keys[e.key]) {
       e.preventDefault();
       view.anim = null;
@@ -820,7 +1090,7 @@ function initUI() {
       view.alt += keys[e.key][1] * step; view.update();
       if (st.track) { st.track = false; $('tTrack').setAttribute('aria-pressed', 'false'); }
     }
-    if (e.key === 'Enter' && st.sel) center();
+    if (e.key === 'Enter' && st.sel) visitOf(st.sel, { cat, sky, time: st.time }) ? flyTo(st.sel) : center();
   });
 
   // global keys
@@ -829,6 +1099,7 @@ function initUI() {
     if (e.key === 'Escape') {
       if ($('searchList').hidden === false) return closeSearch();
       if (openSheetId) return closeSheet(openSheetId);
+      if (dive.on) { if (dive.held) endDive(); else goHome(); return; }
       if (st.scope) return setScope(false);
       if (st.sel) return select(null);
       return;
@@ -836,8 +1107,8 @@ function initUI() {
     if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key;
     if (k === '/') { e.preventDefault(); $('searchInput').focus(); return; }
-    if (k === '+' || k === '=') { zoomAt(view, view.fov / 1.4, view.W / 2, view.H / 2); return; }
-    if (k === '-' || k === '_') { zoomAt(view, view.fov * 1.4, view.W / 2, view.H / 2); return; }
+    if (k === '+' || k === '=') { zoomBy(0.34); return; }
+    if (k === '-' || k === '_') { zoomBy(-0.34); return; }
     const L = { c: 'lines', v: 'cnames', s: 'snames', d: 'dsos', z: 'azgrid', e: 'eqgrid', g: 'ground', a: 'atmosphere' }[k.toLowerCase()];
     if (L) { toggleLayer(L); return; }
     if (k === 't' || k === 'T') setScope(!st.scope);
@@ -875,20 +1146,7 @@ function initUI() {
       n.focus(); n.click();
     });
   };
-  segInit('imgMode', 'm', st.imgMode, m => { st.imgMode = m; savePrefs(); if (m !== 'off') wantImagery(); });
   segInit('lpSel', 'lp', st.lp, setLP);
-  $('surveys').innerHTML = SURVEYS.map(s => `<li><button type="button" role="radio" aria-checked="${s === imagery.survey}" data-s="${s.id}" style="--c:${s.c}">
-      <i></i><b>${esc(s.name)}</b><em>${esc(s.band)}</em><small>${esc(s.wl)} · ${esc(s.epoch)}${s.partial ? ' · ' + esc(s.partial) : ''}</small></button></li>`).join('');
-  $('surveys').addEventListener('click', async e => {
-    const b = e.target.closest('button[data-s]'); if (!b) return;
-    const s = SURVEYS.find(x => x.id === b.dataset.s);
-    $('surveys').querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', String(x === b)));
-    st.surveyId = s.id; savePrefs();
-    if (st.imgMode === 'off') { st.imgMode = 'auto'; $('imgMode').querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', String(x.dataset.m === 'auto'))); }
-    if (imagery.aladin) await imagery.use(s); else { imagery.survey = s; wantImagery(); }
-    if (view.fov > 30) view.glideTo({ fov: Math.max(view.minFov, 20) }, 1200, reduced.matches);
-    toast(`${s.name}: ${s.band}, ${s.wl}. ${s.credit}.`);
-  });
   $('shimRange').value = st.shimmer;
   $('shimOut').textContent = SHIMMER[st.shimmer];
   $('shimRange').addEventListener('input', e => { st.shimmer = +e.target.value; $('shimOut').textContent = SHIMMER[st.shimmer]; savePrefs(); });
@@ -915,7 +1173,7 @@ function initUI() {
   const choose = i => {
     const r = results[i]; if (!r) return;
     closeSearch(); input.value = ''; input.blur();
-    select(r.obj, { go: true });
+    follow(r.obj);
     $('sky').focus({ preventScroll: true });
   };
   input.addEventListener('input', show);
@@ -936,16 +1194,17 @@ function initUI() {
   // target panel
   $('tClose').addEventListener('click', () => select(null));
   $('tCenter').addEventListener('click', () => center());
-  $('tScope').addEventListener('click', () => { if (!st.scope) setScope(true); else center(st.sel, view.fov); });
-  $('tTrack').addEventListener('click', () => {
+    $('tTrack').addEventListener('click', () => {
     st.track = !st.track;
     $('tTrack').setAttribute('aria-pressed', String(st.track));
     if (st.track) center(st.sel, view.fov);
   });
 
   // field of view
-  $('zoomIn').addEventListener('click', () => view.glideTo({ fov: Math.max(view.minFov, view.fov / 2) }, 600, reduced.matches));
-  $('zoomOut').addEventListener('click', () => view.glideTo({ fov: Math.min(FOV_MAX, view.fov * 2) }, 600, reduced.matches));
+  $('zoomIn').addEventListener('click', () => zoomBy(0.7, 600)); $('zoomOut').addEventListener('click', () => zoomBy(-0.7, 600));
+  $('tGo').addEventListener('click', () => dive.on ? dive.held ? dive.fly(0, 2600) : goHome() : flyTo(st.sel));
+  $('exploreBtn').addEventListener('click', () => toggleSheet('exploreSheet'));
+  $('exploreList').addEventListener('click', e => { const b = e.target.closest('button[data-find]'); if (!b) return; const o = cat.search(b.dataset.find, 1)[0]?.obj; if (o) { closeSheet('exploreSheet', false); flyTo(o); } });
   $('scopeBtn').addEventListener('click', () => setScope(!st.scope));
   $('magRange').addEventListener('input', e => setMag(sliderToMag(+e.target.value), false));
   $('seeRange').addEventListener('input', e => { st.seeing = +e.target.value / 10; $('seeOut').textContent = `${st.seeing.toFixed(1)}″`; });
@@ -953,9 +1212,8 @@ function initUI() {
   // time
   $('playBtn').addEventListener('click', togglePlay);
   document.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => stepTime(+b.dataset.step)));
-  const setRate = v => { st.rate = +v; st.playing = true; $('rateSel').value = v; $('rateSel2').value = v; };
+  const setRate = v => { st.rate = +v; st.playing = true; $('rateSel').value = v; };
   $('rateSel').addEventListener('change', e => setRate(e.target.value));
-  $('rateSel2').addEventListener('change', e => setRate(e.target.value));
   $('nowBtn').addEventListener('click', goNow);
   $('clockBtn').addEventListener('click', () => {
     const p = localParts(st.time, st.loc.tz);
@@ -1067,13 +1325,74 @@ function initUI() {
 
   // sheets: close buttons + outside click
   document.querySelectorAll('.sheet [data-close]').forEach(b => b.addEventListener('click', () => closeSheet(b.closest('.sheet').id)));
-  $('statusBtn').addEventListener('click', () => {
-    const p = $('statusPanel'); p.hidden = !p.hidden; $('statusBtn').setAttribute('aria-expanded', String(!p.hidden)); renderStatus();
-  });
-  skyEl.addEventListener('pointerdown', () => { if (openSheetId && openSheetId !== 'eventCard') closeSheet(openSheetId, false); $('statusPanel').hidden = true; });
-  addEventListener('online', () => { imageryRetry = 0; renderStatus(); }); addEventListener('offline', () => { renderStatus(); toast('You are offline. The catalog sky still works; survey imagery needs a connection.'); });
+  skyEl.addEventListener('pointerdown', () => { if (openSheetId && openSheetId !== 'eventCard') closeSheet(openSheetId, false); });
+  addEventListener('online', renderStatus); addEventListener('offline', () => { renderStatus(); toast('You are offline. Bright stars and everything bundled still work; faint stars need a connection.'); });
   $('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); fatal('The graphics context was lost. Reload the page to restore the sky.'); });
   renderStatus();
+}
+
+function zoomBy(folds, ms = 0) {
+  if (dive.on) return dive.zoom(folds * 1.6);
+  if (folds > 0 && view.fov <= view.minFov * 1.002) return deeper(folds);
+  const fov = Math.max(view.minFov, Math.min(FOV_MAX, view.fov * Math.exp(-folds)));
+  hooks.at = [view.W / 2, view.H / 2];
+  ms ? view.glideTo({ fov }, ms, reduced.matches) : zoomTo(fov, view.W / 2, view.H / 2);
+}
+
+/* =================================================================== the ruler: one scale from the whole sky to a surface */
+
+const SPLIT = 0.46;
+const skyMark = fov => SPLIT * Math.log(FOV_MAX / Math.max(fov, FINE)) / Math.log(FOV_MAX / FINE);
+let rulerFor = null;
+function renderRuler() {
+  const p = dive.on ? SPLIT + (1 - SPLIT) * Math.max(0, dive.u) : skyMark(view.fov);
+  $('rulerThumb').style.transform = `translateY(${(p * $('rulerTrack').clientHeight).toFixed(1)}px)`;
+  const el = $('rulerTrack'); el.setAttribute('aria-valuenow', Math.round(p * 100)); el.setAttribute('aria-valuetext', `${$('fovRead').textContent} ${$('fovKind').textContent}`);
+  const key = dive.on ? dive.visit : null;
+  if (key === rulerFor && $('rulerMarks').childElementCount) return;
+  rulerFor = key;
+  const at = (y, name) => `<span style="top:${(y * 100).toFixed(2)}%">${name}</span>`;
+  let html = at(skyMark(150), 'Whole sky') + at(skyMark(25), 'Constellation') + at(skyMark(1.2), 'Telescope');
+  if (dive.on) {
+    const u = v => SPLIT + (1 - SPLIT) * v, v = dive.visit;
+    html += at(u(dive.there), { star: 'Star', hole: 'Black hole', galaxy: 'Galaxy', cloud: st.sel?.typeName?.split(' ').pop().replace(/^./, c => c.toUpperCase()) ?? 'Cloud', lens: 'Lens', world: st.sel?.typeName === 'Moon' || st.sel?.kind === 'moon' ? 'Moon' : 'Planet' }[v.scene]) + at(1, { star: 'Surface', hole: 'Horizon', galaxy: 'Core', cloud: 'Core', lens: 'Core' }[v.scene]);
+  } else html += '<span class="far" style="top:73%">Fly on to<br>anything</span>';
+  $('rulerMarks').innerHTML = html;
+}
+function initRuler() {
+  const track = $('rulerTrack'); let held = false;
+  const put = e => {
+    const b = track.getBoundingClientRect(), p = Math.max(0, Math.min(1, (e.clientY - b.top) / b.height));
+    view.anim = null;
+    if (dive.on) { if (p >= SPLIT) dive.jump((p - SPLIT) / (1 - SPLIT)); else { dive.jump(0); if (dive.u < 0.05) { endDive(); } } }
+    else if (p <= SPLIT) { view.fov = Math.max(view.minFov, FOV_MAX * Math.pow(FINE / FOV_MAX, p / SPLIT)); view.update(); }
+    else if (st.sel && !deeperBusy) { deeperBusy = true; startDive(st.sel).then(ok => { if (ok) dive.jump((p - SPLIT) / (1 - SPLIT)); }).finally(() => (deeperBusy = false)); }
+    else deeper(0.5);
+  };
+  track.addEventListener('pointerdown', e => { held = true; track.setPointerCapture(e.pointerId); put(e); });
+  track.addEventListener('pointermove', e => { if (held) put(e); });
+  for (const k of ['pointerup', 'pointercancel']) track.addEventListener(k, () => (held = false));
+  track.addEventListener('keydown', e => { const k = { ArrowDown: 0.34, ArrowRight: 0.34, ArrowUp: -0.34, ArrowLeft: -0.34, PageDown: 1.4, PageUp: -1.4 }[e.key]; if (k) { e.preventDefault(); e.stopPropagation(); zoomBy(k); } });
+}
+
+/* =================================================================== places worth going */
+
+const PLACES = [
+  ['Our neighbors', ['Moon', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Venus']],
+  ['Stars with planets', ['TRAPPIST-1', '51 Peg', 'HR 8799', 'Kepler-90', '55 Cnc', 'HD 189733']],
+  ['Black holes', ['M87*', 'Sgr A*', 'Cygnus X-1', 'Gaia BH1', 'TON 618']],
+  ['Bent light', ['Abell 370', 'SMACS 0723', 'Cosmic Horseshoe', 'Einstein Cross']],
+  ['Galaxies', ['M 31', 'M 51', 'M 104', 'NGC 1300', 'Cartwheel', 'Hoag’s Object', 'M 82', 'M 87']],
+  ['Stars', ['Sun', 'Betelgeuse', 'Sirius', 'Vega', 'Antares', 'Rigel', 'Arcturus']],
+  ['Clusters', ['M 45', 'M 13', 'NGC 5139', 'NGC 869']],
+  ['Nebulae', ['M 42', 'M 1', 'M 57', 'NGC 7293', 'M 16']],
+];
+function renderExplore() {
+  $('exploreList').innerHTML = PLACES.map(([title, ids]) => `<section><h3>${title}</h3>${ids.map(id => {
+    const o = cat.search(id, 1)[0]?.obj; if (!o) return '';
+    const v = visitOf(o, { cat, sky, time: st.time }), label = o.kind === 'dso' && !o.extra && o.name ? o.name : titleOf(o).split(' · ')[0];
+    return `<button type="button" data-find="${esc(id)}"><i style="background:${v?.tint ?? '#fff'}"></i><b>${esc(label)}</b><span>${v?.stats?.[0]?.[0] === 'Distance' ? esc(v.stats[0][1]) : v?.true ? /minutes|hours|seconds/.exec(v.lead) ? esc(v.lead.match(/[\d.,]+ (seconds|minutes|hours)/)[0].replace(/(\d) /, '$1 light‑')) : '' : ''}</span></button>`;
+  }).join('')}</section>`).join('');
 }
 
 function closeSearch() {
@@ -1104,10 +1423,12 @@ function goNow() {
   say('Returned to the present moment.');
 }
 function resetView() {
+  endDive();
   if (st.scope) setScope(false);
   st.track = false; $('tTrack').setAttribute('aria-pressed', 'false');
   view.glideTo({ az: 180, alt: innerWidth > innerHeight ? 26 : 30, fov: innerWidth > innerHeight ? 100 : 70 }, 1300, reduced.matches);
   say('View reset: facing south.');
 }
 
+window.__orb = { dive, view, st, sky, get gaia() { return gaia; }, get sketches() { return sketches; }, get cat() { return cat; }, flyTo };
 boot();

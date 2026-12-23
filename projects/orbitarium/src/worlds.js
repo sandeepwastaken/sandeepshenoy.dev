@@ -1,0 +1,247 @@
+// Planets, moons and the star they share, at their true places and sizes, lit from where the star
+// really is. Used on its own when a world is the destination, and by star.js for what circles it.
+import { compileAll, bind } from './gpu.js?v=4347bdabb9';
+import { cross, unit, wrap } from './engine.js?v=6b19234bb9';
+import { blackbody } from './physics.js?v=430b849635';
+import { make } from './cloud.js?v=2dd4b44257';
+
+const TILES = [14, 133, 1240];      // how often the scarred ground repeats round a quarter turn
+const VS = `#version 300 es
+uniform vec2 uCenter, uHalf;
+void main() { gl_Position = vec4(uCenter + (vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0) * uHalf, 0.0, 1.0); }`;
+const FS = `#version 300 es
+precision highp float;
+precision highp int;
+uniform vec3 uRight, uUp, uLook, uN, uSun, uTint, uPole, uMist;
+uniform vec2 uTan, uSize, uRings, uCenter;
+uniform float uAlt, uPixel, uStarR, uCraters, uSloped, uLava, uGlow, uTime, uDpr, uShow, uDisc, uDetail, uLit;
+uniform vec4 uSky, uShade[4], uCloud;      // clouds: how thick, where, and which way round
+uniform vec2 uBase[${TILES.length * 3}];
+uniform mat3 uFrame;
+uniform int uKind;                      // 0 rock, 1 clouds, 2 the star, 3 too small to see as a disc
+uniform sampler2D uMap, uSlopes, uScars, uRing, uHeat, uClouds;
+out vec4 o;
+const float PI = 3.14159265;
+const float TILE[${TILES.length}] = float[](${TILES.map(t => (t / (Math.PI / 2)).toFixed(5)).join(', ')});
+vec3 turn(vec3 p, int f) { return f == 0 ? p.yzx : f == 1 ? p.zxy : p; }
+vec3 back(vec3 p, int f) { return f == 0 ? p.zxy : f == 1 ? p.yzx : p; }
+// Measured from the point straight below, whose place was worked out in double precision.
+vec2 place(vec3 p, vec3 n, vec3 dn, int f, int s) {
+  vec3 a = turn(p, f), b = turn(n, f), d = turn(dn, f);
+  if (dot(dn, dn) < 0.01 && abs(b.z) > 0.35) { vec2 q = (d.xy * b.z - b.xy * d.z) / (b.z * (b.z + d.z)), q0 = b.xy / b.z; return uBase[s * 3 + f] + atan(q / (1.0 + q0 * (q0 + q))) * TILE[s]; }
+  return atan(a.xy / a.z) * TILE[s];
+}
+vec4 ringAt(float r) { float u = (r - uRings.x) / (uRings.y - uRings.x); return u < 0.0 || u > 1.0 ? vec4(0.0) : textureLod(uRing, vec2(u, 0.5), 0.0); }
+
+void main() {
+  vec2 v = gl_FragCoord.xy / uSize * 2.0 - 1.0, off = (v - uCenter) * uSize * 0.5;
+  if (uKind == 3) { float r = length(off) / uDpr; float g = exp(-r * r / 1.6) + 0.12 * exp(-r * r / 14.0); o = vec4(uTint * g * uShow, 0.0); return; }
+  vec3 rd = normalize(uLook + uRight * v.x * uTan.x + uUp * v.y * uTan.y);
+  float c = dot(uN, rd), b = (1.0 + uAlt) * c, q = uAlt * (2.0 + uAlt), s = length(cross(uN, rd)) * (1.0 + uAlt);
+  float hit2 = uAlt < 40.0 ? b * b - q : 1.0 - s * s, foot = sqrt(q) * uPixel;
+  float cover = c < 0.0 ? clamp(0.5 + (1.0 - s) / max(foot, 1e-9), 0.0, 1.0) : 0.0, t = 1e9;
+  vec3 col = vec3(0.0); float a = 0.0;
+  if (uKind == 2) {
+    float mu = sqrt(max(1.0 - s * s, 0.0)), r = length(off) / uDpr, R = uDisc / uDpr;
+    vec3 disc = uTint * (1.0 - vec3(0.5, 0.66, 0.78) * (1.0 - mu)) * 2.4 * (0.94 + 0.12 * textureLod(uHeat, off / max(uDisc, 1.0) * 0.8, 2.0).r);
+    float l = max(r - R * 0.8, 0.0);
+    vec2 k = vec2(abs(off.x * 0.7986 + off.y * 0.6018), abs(off.y * 0.7986 - off.x * 0.6018)) / uDpr; float n = min(k.x, k.y), m = max(k.x, k.y);
+    float small = 1.0 - smoothstep(8.0, 40.0, R);
+    vec3 glare = uTint * (0.9 / (1.0 + pow(l / 3.2, 2.1)) + 0.10 * exp(-l / 38.0)) + mix(uTint, vec3(1.0), 0.4) * exp(-n * n / 1.3) * exp(-m / vec3(34.0, 30.0, 26.0)) * 0.7 * small;
+    o = vec4(mix(glare * smoothstep(120.0 + R, 40.0 + R, r), disc, cover) * uShow, cover * uShow); return;
+  }
+  vec3 near = uAlt < 40.0 ? (1.0 + uAlt) * uN - rd * b : (1.0 + uAlt) * (uN - rd * c), p, dn;
+  float root = sqrt(max(hit2, 0.0));
+  if (uAlt < 40.0) { t = q / (-b + root); dn = uAlt * uN + rd * t; p = normalize(uN + dn); } else { t = -b - root; p = normalize(near - rd * root); dn = vec3(9.0); }
+  if (cover > 0.0) {
+    vec3 pb = uFrame * p, nb = uFrame * uN, db = uFrame * dn;
+    float mu = max(-dot(p, rd), 0.02), spread = max(t, uAlt) * uPixel / sqrt(mu), W = float(textureSize(uMap, 0).x);
+    vec2 uv = vec2(atan(pb.y, pb.x) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(pb.z, -1.0, 1.0)) / PI);
+    float lod = max(0.0, log2(spread * W / 6.2832));
+    // Close to the clouds the map runs out: finer wisps, drawn out along the winds, carry on from it.
+    if (uKind == 1 && uDetail > 0.0) { vec2 w = vec2(uv.x * 34.0, uv.y * 90.0); float n = textureLod(uHeat, w, log2(max(spread * 34.0 * 512.0 / 6.28, 1.0))).r - 0.5; uv += vec2(n * 0.0022, n * 0.0011) * uDetail; }
+    vec3 alb = pow(textureLod(uMap, uv, lod).rgb, vec3(2.2)) * uTint, n = p;
+    if (uKind == 1 && uDetail > 0.0) alb *= 1.0 + uDetail * 0.34 * (textureLod(uHeat, vec2(uv.x * 60.0, uv.y * 210.0), log2(max(spread * 210.0 * 512.0 / 3.14, 1.0))).r - 0.5);
+    vec3 east = normalize(cross(uPole, p) + 1e-6), north = cross(p, east);
+    if (uSloped > 0.0) { vec2 g = (textureLod(uSlopes, uv, max(0.0, log2(spread * float(textureSize(uSlopes, 0).x) / 6.2832))).rg * 255.0 - 128.0) / 200.0; n -= (east * g.x + north * g.y) * uSloped; }
+    float low = 1.0;
+    if (uCraters > 0.0) {
+      vec3 w = abs(pb); int f = w.x > w.y && w.x > w.z ? 0 : w.y > w.z ? 1 : 2;
+      float first = max(w.x, max(w.y, w.z)), second = max(min(w.x, w.y), max(min(w.x, w.z), min(w.y, w.z)));
+      int g = f == 0 ? (w.y > w.z ? 1 : 2) : f == 1 ? (w.x > w.z ? 0 : 2) : (w.x > w.y ? 0 : 1);
+      float seam = 0.5 + 0.5 * smoothstep(0.0, 0.05, first - second); vec3 lean = vec3(0.0); float shade = 0.0;
+      for (int e = 0; e < 2; e++) { float part = e == 0 ? seam : 1.0 - seam; int F = e == 0 ? f : g; if (part <= 0.0) continue;
+        for (int k = 0; k < ${TILES.length}; k++) {
+          vec4 m = textureLod(uScars, place(pb, nb, db, F, k), max(0.0, log2(spread * TILE[k] * float(textureSize(uScars, 0).x))));
+          vec2 sl = (m.rg * 255.0 - 128.0) / 100.0; lean += part * back(vec3(sl * sign(turn(pb, F).z), 0.0), F) * (k == 0 ? 0.75 : 1.0);
+          shade += part * (m.b - 0.5) * (k == 0 ? 0.8 : 0.5); if (k == 0) low += part * (m.a - 1.0);
+        } }
+      n -= (lean * uFrame) * uCraters; alb *= clamp(1.0 + shade * 1.3 * uCraters, 0.4, 2.0);
+    }
+    // Water throws back a soft streak of its star.
+    float glint = 0.0; if (uCloud.x > 0.0) { float wetness = 1.0 - textureLod(uMap, uv, lod).a; if (wetness > 0.0) glint = wetness * (0.5 * pow(max(dot(reflect(rd, p), uSun), 0.0), 90.0) + 0.1 * pow(max(dot(reflect(rd, p), uSun), 0.0), 12.0)); }
+    n = normalize(n);
+    float up = dot(p, uSun), lam = max(dot(n, uSun), 0.0) * smoothstep(-uStarR - 0.004, uStarR + 0.02, up), sun = 1.0, m = max(dot(n, -rd), 0.03);
+    for (int i = 0; i < 4; i++) if (uShade[i].w > 0.0) { vec3 k = uShade[i].xyz - p; float al = dot(k, uSun); if (al > 0.0) { float soft = uStarR * al + 1e-4; sun *= smoothstep(uShade[i].w - soft, uShade[i].w + soft, length(k - uSun * al)); } }
+    if (uRings.y > 0.0) { float h = dot(uSun, uPole), k = -dot(p, uPole) / (abs(h) < 1e-4 ? 1e-4 : h); if (k > 0.0) sun *= 1.0 - 0.82 * ringAt(length(p + uSun * k)).a; }
+    // Bare ground throws light back at the sun, so a full moon has no dark edge. Clouds do.
+    float shine = uKind == 0 ? lam / max(lam + m, 1e-3) * 1.7 * pow(lam, 0.18) : pow(lam, 0.92) * (0.62 + 0.38 * m) * 0.98;
+    if (uCloud.x > 0.0) {      // Earth's own clouds, seen from orbit, turned to another place; their shadows fall beside them
+      vec2 cuv = vec2(uv.x * uCloud.z + uCloud.y, uCloud.w > 0.0 ? uv.y : 1.0 - uv.y), side = vec2(dot(uSun, east), -dot(uSun, north)) * vec2(uCloud.z, uCloud.w) * 0.0011 / max(up, 0.25); float cl = max(0.0, lod - 0.3);
+      float thick = smoothstep(0.1, 0.85, textureLod(uClouds, cuv, cl).r) * uCloud.x, dark = smoothstep(0.1, 0.85, textureLod(uClouds, cuv + side, cl + 0.6).r) * uCloud.x;
+      alb = mix(alb * (1.0 - 0.55 * dark), uMist, thick); shine = mix(shine, pow(max(up, 0.0), 0.8) * 1.05, thick); glint *= 1.0 - thick;
+    }
+    col = alb * (shine * sun * uLit + 0.0035) + vec3(1.0, 0.95, 0.85) * glint * sun;
+    if (uLava > 0.0) { // A lava sea wears a dark skin of plates that drift, crack and glow along their seams.
+      float pool = 1.0 - textureLod(uMap, uv, lod).a, S = float(textureSize(uClouds, 0).x), seam = 0.0;
+      for (int k = 0; k < 2; k++) { float F = k == 0 ? 0.8 : 2.7, l = max(0.0, log2(spread * F * S)); vec3 w = pow(abs(pb), vec3(9.0)); w /= w.x + w.y + w.z; for (int f = 0; f < 3; f++) if (w[f] > 0.02) { vec3 c = textureLod(uClouds, turn(pb, f).xy * F + float(k * 3 + f) * 0.37, l).rgb; seam += w[f] * (k == 0 ? 0.6 : 0.3) * smoothstep(0.17, 0.0, c.r) * (0.4 + c.g); } }
+      float hot = smoothstep(0.05, 0.6, pool) * (0.13 + seam) * (0.55 + 0.45 * uLava) + pool * pool * 0.1;
+      col = mix(col, col * 0.35, smoothstep(0.3, 0.8, pool)) + mix(vec3(0.9, 0.07, 0.008), vec3(2.2, 0.75, 0.14), clamp(hot, 0.0, 1.0)) * hot * 1.3; }
+    if (uGlow > 0.0) col += vec3(1.0, 0.24, 0.05) * uGlow * 0.32 * (0.35 + 1.6 * dot(alb, vec3(0.4)));
+    if (uSky.w > 0.0) { float day = smoothstep(-0.16, 0.35, up), thick = 1.0 - exp(-0.075 / mu); col = mix(col, uSky.rgb * day * 0.6 * uLit, thick * min(1.0, uSky.w * 90.0) * smoothstep(-0.1, 0.4, up)); }
+    col *= cover; a = cover;
+  }
+  if (uSky.w > 0.0 && cover < 1.0 && c < 0.0) {
+    float h = max(s - 1.0, 0.0), day = smoothstep(-0.2, 0.4, dot(normalize(near), uSun)), g = exp(-h / uSky.w) * (uKind == 1 ? 0.16 : 0.6) + exp(-h / (uSky.w * 4.0)) * (uKind == 1 ? 0.01 : 0.06);
+    col += (1.0 - cover) * uSky.rgb * g * day; a += (1.0 - cover) * g * 0.3 * day;
+  }
+  if (uRings.y > 0.0) {
+    vec3 O = (1.0 + uAlt) * uN; float den = dot(rd, uPole), tr = -dot(O, uPole) / (abs(den) < 1e-6 ? 1e-6 : den); vec3 k = O + rd * tr;
+    vec4 r = ringAt(length(k));
+    if (tr > 0.0 && r.a > 0.0) {
+      float al = dot(k, uSun), d2 = dot(k, k) - al * al, dark = al < 0.0 ? smoothstep(0.97, 1.03, sqrt(d2)) : 1.0;
+      float same = dot(O, uPole) * dot(uSun, uPole) > 0.0 ? 1.0 : 0.32, cloth = clamp(r.a * (0.7 + 0.3 * min(1.0, 0.35 / abs(den))), 0.0, 0.97);
+      vec3 rc = pow(r.rgb, vec3(2.2)) * vec3(1.0, 0.94, 0.84) * dark * same * cloth * 1.15 * uLit;
+      if (cover < 0.5 || tr < t) { col = rc + col * (1.0 - cloth); a = cloth + a * (1.0 - cloth); } else { col += rc * (1.0 - a); a += cloth * (1.0 - a); }
+    }
+  }
+  o = vec4(col, a) * uShow;
+}`;
+const PATH_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos; uniform vec3 uRight, uUp, uLook; uniform vec2 uTan; out float along;
+void main() { float f = dot(aPos, uLook); along = float(gl_VertexID) / 160.0; gl_Position = vec4(dot(aPos, uRight) / uTan.x, dot(aPos, uUp) / uTan.y, 0.0, f); }`;
+const PATH_FS = `#version 300 es
+precision highp float;
+in float along; uniform vec3 uTint; uniform float uShow; out vec4 o; void main() { o = vec4(uTint * uShow * (0.25 + 0.75 * along * along), 0.0); }`;
+
+const picture = src => new Promise((yes, no) => { const i = new Image(); i.onload = () => yes(i); i.onerror = () => no(new Error('map missing')); i.src = src; });
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+export class Worlds {
+  static create(e) { return e.worlds ??= compileAll(e.gl, { pass: [VS, FS], path: [PATH_VS, PATH_FS] }).then(p => new Worlds(e, p)); }
+  constructor(e, p) {
+    Object.assign(this, { e }, p); this.maps = new Map(); this.marks = [];
+    const gl = e.gl; this.white = e.picture(1, 1, new Uint8Array([255, 255, 255, 255])); this.level = e.picture(1, 1, new Uint8Array([128, 128, 128, 255]));
+    this.line = gl.createBuffer(); this.lineVao = gl.createVertexArray();
+    gl.bindVertexArray(this.lineVao); gl.bindBuffer(gl.ARRAY_BUFFER, this.line); gl.bufferData(gl.ARRAY_BUFFER, 161 * 12, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null);
+  }
+  map(name, load) {
+    if (!this.maps.has(name)) {
+      const slot = { tex: null }; this.maps.set(name, slot);
+      slot.wait = load().then(t => { slot.tex = t; }).catch(err => { console.warn('map', name, err); });
+    }
+    return this.maps.get(name);
+  }
+  file(name) {
+    return this.map(name, async () => {
+      const small = (window.Pace?.level ?? 0) || Math.min(innerWidth, innerHeight) < 700, img = await picture(name === 'moon' ? `assets/moon-lroc-${small ? 2 : 4}k.jpg` : name === 'rings' ? 'assets/worlds/rings.png' : `assets/worlds/${name}.jpg`);
+      const gl = this.e.gl, t = this.e.picture(img.width, img.height, img), x = gl.getExtension('EXT_texture_filter_anisotropic');
+      if (name === 'rings') gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      if (x) gl.texParameterf(gl.TEXTURE_2D, x.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+      return t;
+    });
+  }
+  /** The brightness of a real planet's map, for its turbulence. */
+  async light(name) {
+    const c = document.createElement('canvas'), RW = c.width = 1024, RH = c.height = 512, g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(await picture(`assets/worlds/${name}.jpg`), 0, 0, RW, RH);
+    const d = g.getImageData(0, 0, RW, RH).data, real = new Uint8Array(RW * RH); for (let i = 0; i < real.length; i++) real[i] = 0.3 * d[i * 4] + 0.55 * d[i * 4 + 1] + 0.15 * d[i * 4 + 2]; return { real, RW, RH };
+  }
+  /** Fetch or grow what a world is covered with. */
+  dress(b) {
+    const need = [];
+    if (b.map) need.push(b.mapSlot = this.file(b.map));
+    if (b.slopes) need.push(b.slopeSlot = this.file(b.slopes));
+    if (b.rings) need.push(this.file('rings'));
+    if (b.bands) need.push(b.mapSlot = this.map(b.name, async () => { const m = await make('weather', { bands: b.bands, rough: b.rough, ...await this.light(b.rough > 0.42 ? 'jupiter' : 'saturn') }, b.seed); return this.e.picture(2048, 1024, m.bytes); }));
+    if (b.crust) { const made = make('crust', b.crust, b.seed); need.push(b.mapSlot = this.map(b.name, async () => this.e.picture(2048, 1024, (await made).bytes)), b.slopeSlot = this.map(b.name + ' slopes', async () => this.e.picture(2048, 1024, (await made).slopes))); }
+    if (b.cloud) need.push(this.file('clouds'));
+    if (b.craters) need.push(this.map('scars', async () => { const m = await make('scars', {}, 5); return this.e.picture(1024, 1024, m.bytes); }));
+    return Promise.all(need.map(s => s.wait));
+  }
+
+  /** target: the world the camera is over, or null for the star. Its camera distances are in its own radii. */
+  draw(cam, sys, target, { star = true } = {}) {
+    const e = this.e, gl = e.gl, R = target ? target.km : sys.star.km, O = target ? target.p : [0, 0, 0], eye = O.map((v, i) => v + cam.n[i] * (cam.alt + 1) * R), show = cam.seen ?? 1;
+    this.marks = [];
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    const blocked = d => {       // hidden behind the disc being visited
+      const l = Math.hypot(...d), c = dot(cam.n, d) / l * (cam.alt + 1), q = cam.alt * (2 + cam.alt); return c < 0 && c * c > q && l > R * Math.sqrt(q);
+    };
+    if (show > 0.01 && sys.path) {
+      const u = e.use(this.path, cam), lines = new Float32Array(161 * 3); gl.bindVertexArray(this.lineVao); gl.bindBuffer(gl.ARRAY_BUFFER, this.line);
+      for (const b of sys.bodies) {
+        const w = sys.path(b); if (!w) continue;
+        const away = Math.hypot(...b.p.map((v, i) => v - eye[i])), fade = show * Math.min(1, Math.max(0, away / b.km / 60 - 1)) * (target ? 0.22 : 0.42); if (fade < 0.01) continue;
+        // The line ends exactly at the planet.
+        const S = 1 / Math.max(1, Math.hypot(...eye));
+        w.forEach((p, i) => { for (let k = 0; k < 3; k++) lines[i * 3 + k] = (p[k] - eye[k]) * S; });
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, lines); gl.uniform3fv(u.uTint, [0.32, 0.42, 0.6]); gl.uniform1f(u.uShow, fade);
+        let from = 0; for (let i = 0; i <= 161; i++) if (i === 161 || blocked(w[i].map((v, k) => v - eye[k]))) { if (i - from > 1) gl.drawArrays(gl.LINE_STRIP, from, i - from); from = i + 1; }
+      }
+    }
+    const list = sys.bodies.map(b => ({ b, d: b === target ? cam.n.map(v => -v * (cam.alt + 1) * R) : b.p.map((v, i) => v - eye[i]), R: b.km }));
+    if (star) list.push({ b: null, d: eye.map(v => -v), R: sys.star.km });
+    for (const x of list) x.l = Math.hypot(...x.d);
+    list.sort((a, b) => b.l - a.l); gl.bindVertexArray(e.none);
+    let main = 0;
+    for (const x of list) {
+      const { b, d, l } = x, own = b === target && !!target; if (!own && show < 0.01) continue;
+      const n = own ? cam.n : d.map(v => -v / l), alt = own ? cam.alt : l / x.R - 1, f = dot(d, cam.look), px = e.focal / Math.sqrt(Math.max(1e-9, alt * (2 + alt)));
+      if (alt <= 0 || (f <= 0 && px < 300) || (!own && b !== null || target) && !own && blocked(d)) continue;
+      const cx = f > 0 ? dot(d, cam.right) / f / e.tan[0] : 0, cy = f > 0 ? dot(d, cam.up) / f / e.tan[1] : 0, dim = own ? 1 : show;
+      const point = b && px < 1.3 * e.dpr, reach = b ? point ? 9 * e.dpr : px * (b.rings ? 2.6 : 1) * (1 + (b.sky?.[3] ?? 0) * 9) * 1.12 + 4 : px * 1.1 + 130 * e.dpr;
+      const wide = own && alt < 1.6 || px > Math.min(e.W, e.H) * 0.6;
+      if (!wide && (Math.abs(cx) > 1 + reach / e.W * 2 || Math.abs(cy) > 1 + reach / e.H * 2)) continue;
+      if (own) main = px;
+      else if (f > 0 && Math.abs(cx) < 1 && Math.abs(cy) < 1 && show > 0.5) { const m = { name: b ? b.short ?? b.name : sys.star.name, body: b, x: (cx + 1) / 2, y: (1 - cy) / 2, r: px / e.dpr / e.scaleOut, of: b?.of }; this.marks.push(m); }
+      if (b && !point && !b.dressed) { b.dressed = true; this.dress(b); }
+      const u = e.use(this.pass, { ...cam, n, alt });
+      gl.uniform2f(u.uCenter, cx, cy); gl.uniform2f(u.uHalf, ...(wide ? [3, 3] : [reach / e.W * 2, reach / e.H * 2]));
+      if (wide) gl.uniform2f(u.uHalf, 1 + Math.abs(cx), 1 + Math.abs(cy));
+      gl.uniform1f(u.uPixel, 1 / e.focal); gl.uniform1f(u.uShow, dim); gl.uniform1f(u.uDisc, px); gl.uniform1i(u.uKind, !b ? 2 : point ? 3 : b.kind === 'air' ? 1 : 0);
+      bind(gl, this.pass, 'uHeat', 3, e.gas.temperature);
+      if (!b) { const c = blackbody(sys.star.T); gl.uniform3fv(u.uTint, c.map((v, i) => v ** [1, 1.6, 2.2][i])); this.blank(); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); continue; }
+      const home = Math.hypot(...b.p), sun = b.p.map(v => -v / home);
+      if (point) { const lit = 0.35 + 0.65 * (dot(sun, n) * 0.5 + 0.5), c = b.bands ? b.bands[0] : b.map === 'mars' ? [1, 0.5, 0.28] : b.map === 'neptune' || b.map === 'uranus' ? [0.6, 0.85, 1] : [1, 0.94, 0.84]; gl.uniform3fv(u.uTint, c.map(v => (0.25 + 0.75 * v) * lit * 1.5)); this.blank(); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); continue; }
+      gl.uniform3fv(u.uSun, sun); gl.uniform1f(u.uStarR, sys.star.km / home); gl.uniform3fv(u.uTint, b.bands ? [1, 1, 1] : b.tint); gl.uniform3fv(u.uPole, b.pole); gl.uniformMatrix3fv(u.uFrame, true, b.frame);
+      gl.uniform1f(u.uLit, b.crust ? 1.12 : 1); gl.uniform3fv(u.uMist, b.mist ?? [0.8, 0.8, 0.8]); gl.uniform4fv(u.uCloud, b.cloud && this.maps.get('clouds')?.tex ? b.cloud : [0, 0, 1, 1]); bind(gl, this.pass, 'uClouds', 5, b.lava ? e.gas.map.tex : this.maps.get('clouds')?.tex ?? e.black); gl.uniform4fv(u.uSky, b.sky ?? [0, 0, 0, 0]); gl.uniform2fv(u.uRings, b.rings ?? [0, 0]); gl.uniform1f(u.uLava, b.lava ?? 0); gl.uniform1f(u.uGlow, b.glow ?? 0);
+      gl.uniform1f(u.uDetail, b.deep ? Math.min(1, Math.max(0, 1.6 - alt)) : 0);
+      const scars = this.maps.get('scars')?.tex, slopes = b.slopeSlot?.tex;
+      gl.uniform1f(u.uCraters, scars && alt < 60 ? b.craters ?? 0 : 0); gl.uniform1f(u.uSloped, slopes ? 1.25 : 0);
+      bind(gl, this.pass, 'uMap', 0, b.mapSlot?.tex ?? this.white); bind(gl, this.pass, 'uSlopes', 1, slopes ?? this.level); bind(gl, this.pass, 'uScars', 2, scars ?? this.level); bind(gl, this.pass, 'uRing', 4, this.maps.get('rings')?.tex ?? e.black);
+      // Whatever stands between this world and its star throws a shadow on it.
+      const shade = []; for (const m of sys.bodies) if (m !== b && shade.length < 16) { const k = m.p.map((v, i) => (v - b.p[i]) / b.km), al = dot(k, sun); if (al > 0 && al * b.km < home && Math.hypot(...k.map((v, i) => v - sun[i] * al)) < 1.2 + m.km / b.km + al * sys.star.km / home) shade.push(...k, m.km / b.km); }
+      while (shade.length < 16) shade.push(0); gl.uniform4fv(u.uShade, shade);
+      const g = b.frame, nb = [0, 3, 6].map(i => g[i] * n[0] + g[i + 1] * n[1] + g[i + 2] * n[2]), base = [];
+      for (const T of TILES) for (const [i, j, k] of [[1, 2, 0], [2, 0, 1], [0, 1, 2]]) base.push(wrap(Math.atan(nb[i] / nb[k]) * T / (Math.PI / 2)), wrap(Math.atan(nb[j] / nb[k]) * T / (Math.PI / 2)));
+      gl.uniform2fv(u.uBase, base);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    // Moons huddled against a far planet go unnamed until they stand apart.
+    this.marks = this.marks.filter(m => !m.of || !this.marks.some(q => q.body?.name === m.of && Math.hypot((q.x - m.x) * e.W, (q.y - m.y) * e.H) < 26 * e.dpr));
+    return main;
+  }
+  blank() { const gl = this.e.gl; bind(gl, this.pass, 'uClouds', 5, this.white); bind(gl, this.pass, 'uMap', 0, this.white); bind(gl, this.pass, 'uSlopes', 1, this.level); bind(gl, this.pass, 'uScars', 2, this.level); bind(gl, this.pass, 'uRing', 4, this.white); }
+}
+
+/** A world as the destination. */
+export class World {
+  static async create(e) { return Object.assign(new World(), { e, all: await Worlds.create(e) }); }
+  async open({ system, body }) { await this.all.dress(body); body.dressed = true; this.system = system; this.body = body; }
+  draw(cam) {
+    this.e.boil(4);
+    const disc = this.all.draw(cam, this.system, this.body);
+    return { disc, bloom: 0.45, exposure: 1, marks: this.all.marks };
+  }
+}

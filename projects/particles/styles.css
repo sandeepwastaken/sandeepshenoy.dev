@@ -256,6 +256,9 @@ button.full { width: 100%; }
 .segmented { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(0,0,0,0.28); border: 1px solid var(--line); }
 .segmented .tool-button { flex: 1; justify-content: center; min-height: 28px; font-size: 12.5px; border-radius: 7px; }
 
+.segmented [role="radio"]:not(.tool-button) { flex: 1; min-height: 30px; padding: 0 4px; border: 0; border-radius: 7px; background: none; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.segmented [role="radio"].is-active:not(.tool-button) { background: rgba(255,255,255,0.13); color: var(--text); }
+
 .stats-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--line); border-radius: 11px; background: var(--line); }
 .stats-grid div { padding: 10px 12px; background: var(--glass-strong); }
 .stats-grid span { display: block; color: var(--muted); font-size: 11px; }

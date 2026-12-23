@@ -142,6 +142,8 @@ a { color: inherit; text-decoration: none; }
    the mark AND any effect overlay read the same variable, so they get
    the exact same transform in the same style pass — they cannot drift */
 .chrome__canvas { width: 100%; height: 100%; display: block; will-change: transform; transform: var(--tilt, none); }
+/* A solid mark turns inside its own render. */
+.chrome.solid :is(.chrome__canvas, .word-fx) { transform: none; }
 /* headline.js: hovering a headline word plays an effect on the logo —
    this canvas overlay stands in for the mark while the effect runs */
 .chrome .word-fx {

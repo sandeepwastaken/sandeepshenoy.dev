@@ -2,6 +2,8 @@
 // (points), and Solar System bodies (ray-traced spheres in screen-space quads).
 // Every pass uses the same stereographic projection as View / Aladin Lite.
 
+import { BAND } from './engine.js?v=6b19234bb9';
+
 const PROJ = /* glsl */`
 uniform vec3 uR, uU, uF;      // camera basis in HOR
 uniform float uScale;         // css px per projection unit
@@ -36,13 +38,14 @@ uniform float uMoonLight;   // 0..1, phase-weighted
 uniform float uAtmo;        // atmosphere on/off
 uniform float uGround;      // ground on/off
 uniform float uLP;          // light pollution 0..1
-uniform float uImg;         // survey imagery strength 0..1
+uniform float uAir;         // how much air is still overhead
+uniform float uDim;         // a narrow view spreads the sky's own glow thin
 uniform float uMW;          // Milky Way visibility 0..1
 uniform float uSunVis;      // uncovered fraction of the Sun (eclipses), perceptual
 uniform sampler2D uMWTex;
 out vec4 o;
 
-float hash(float n) { return fract(sin(n) * 43758.5453); }
+${BAND}float hash(float n) { return fract(sin(n) * 43758.5453); }
 float noise1(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(hash(i), hash(i + 1.0), f); }
 float ridge(float az) {   // illustrative distant tree/hill line, a few tenths of a degree
   float h = 0.0, a = 1.0, fr = 9.0;
@@ -83,83 +86,145 @@ void main() {
                 + vec3(0.06, 0.09, 0.2) * exp(-max(alt, 0.0) / radians(30.0)));
   }
 
+  atmo *= uAir;
+
   // --- Milky Way from the outline catalog, dimmed by sky brightness and extinction
   vec3 e = d * uM;  // HOR -> EQJ (transpose)
   float u = atan(e.y, e.x) / 6.2831853; u = fract(u);
   float v = acos(clamp(e.z, -1.0, 1.0)) / 3.14159265;
-  float mw = texture(uMWTex, vec2(u, v)).r;
+  vec3 mw = band(texture(uMWTex, vec2(0.5 - u, v)).rgb);
   float ext = uAtmo > 0.5 ? exp(-0.28 * (airmass(d.z) - 1.0)) : 1.0;
-  vec3 mwc = vec3(0.6, 0.64, 0.76) * pow(mw, 0.9) * 0.34 * uMW * ext;
+  vec3 mwc = pow(mw, vec3(0.62)) * vec3(0.92, 0.95, 1.06) * 0.62 * uMW * ext;
 
-  vec3 sky = (night + mwc) * (1.0 - uImg);
-  float lum = dot(atmo, vec3(0.3, 0.5, 0.2));
-  float alpha = (1.0 - uImg) + uImg * clamp(lum * 3.0, 0.0, 1.0);
-  vec3 col = sky + atmo;
+  vec3 sky = night * uDim + mwc;
+  vec3 col = sky + atmo * uDim;
 
   // --- ground
-  if (uGround > 0.5) {
+  if (uGround > 0.0) {
     float edge = ridge(az) ;
     if (alt < edge) {
       float lit = 0.015 + 0.25 * day * day + 0.03 * uLP;
-      vec3 g = vec3(0.022, 0.024, 0.026) * (1.0 + 3.0 * uMoonLight * smoothstep(0.0, 0.3, uMoon.z));
-      g += vec3(0.11, 0.1, 0.075) * lit;
+      vec3 g = vec3(0.0052, 0.0056, 0.0064) * (1.0 + 3.0 * uMoonLight * smoothstep(0.0, 0.3, uMoon.z));
+      g += vec3(0.075, 0.07, 0.055) * (lit - 0.012);
       g *= 0.75 + 0.25 * smoothstep(-0.5, 0.0, alt);
-      col = g; alpha = 1.0;
+      col = mix(col, g, uGround);
     } else {
       // faint glow just above the skyline
-      col += (atmo * 0.25 + vec3(0.01, 0.012, 0.016)) * exp(-(alt - edge) / radians(1.2)) * uAtmo;
+      col += uGround * uAir * ((atmo * 0.3 + vec3(0.017, 0.021, 0.029)) * exp(-(alt - edge) / radians(2.2)) + vec3(0.006, 0.0085, 0.013) * exp(-(alt - edge) / radians(11.0))) * uAtmo;
     }
   }
-  o = vec4(col, alpha);
+  o = vec4(col, 1.0);
 }`;
 
+// A star is a point. What gives it a size is the telescope: a soft disc, a halo, and, as the view
+// narrows, four glints from the vanes that hold the small mirror, each color a little different in length.
 const STAR_VS = `#version 300 es
 precision highp float;
 ${PROJ}
 in vec3 aPos; in float aMag; in vec3 aCol;
-uniform float uLim;       // limiting magnitude
-uniform float uGain;      // overall brightness
-uniform float uTwinkle;   // 0..1
-uniform float uTime;
-uniform float uGround, uAtmo, uAlpha, uDpr, uSizeK;
-out vec3 vCol; out float vA; out float vCore;
+uniform float uLim, uTwinkle, uTime, uGround, uAtmo, uAlpha, uDpr, uSizeK, uSpike;
+uniform vec4 uGone;         // the star being visited, and how much of its glint is left
+out vec3 vCol; out float vA, vCore, vHalf, vSoft, vLen; out vec3 vFlick;
 float h(float n) { return fract(sin(n) * 43758.5453); }
+float flick(float t, float id) { return mix(h(floor(t) + id * 1.7), h(floor(t) + 1.0 + id * 1.7), smoothstep(0.0, 1.0, fract(t))) - 0.5; }
 void main() {
   vec3 hd = uM * aPos;
-  if ((uGround > 0.5 && hd.z < -0.003) || uAlpha <= 0.0) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); gl_PointSize = 0.0; return; }
+  gl_Position = vec4(2.0, 2.0, 0.0, 1.0); gl_PointSize = 0.0;
+  if ((uGround > 0.5 && hd.z < -0.003) || uAlpha <= 0.0) return;
   float X = aMag;
   if (uAtmo > 0.5) X += 0.25 * (min(airmass(hd.z), 38.0) - 1.0);
+  float mine = distance(aPos, uGone.xyz) < 3e-6 ? uGone.w : 1.0;
+  if (mine <= 0.002) return;
   float rel = pow(10.0, -0.4 * (X - uLim));      // 1 at the limit
-  if (rel < 0.6) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); gl_PointSize = 0.0; return; }
-  // scintillation: stronger near the horizon, slow random flicker per star
-  float id = float(gl_VertexID);
-  float t = uTime * 7.0 + h(id) * 50.0;
-  float n = mix(h(floor(t) + id * 1.7), h(floor(t) + 1.0 + id * 1.7), smoothstep(0.0, 1.0, fract(t)));
-  float am = uAtmo > 0.5 ? min(airmass(hd.z), 12.0) : 1.0;
-  float tw = 1.0 + uTwinkle * 0.55 * pow(am, 0.6) * (n - 0.5);
-  float b = rel * tw * uGain;
+  if (rel < 0.6) return;
   vec3 p = proj(hd);
+  if (p.z < 0.0 || p.x < -180.0 || p.y < -180.0 || p.x > uSize.x + 180.0 || p.y > uSize.y + 180.0) return;
+  // Air bends each color by its own amount, at random: that is twinkling.
+  float id = h(aPos.x * 91.7 + aPos.y * 37.3 + aPos.z * 11.1) * 900.0, t = uTime * 7.0 + id;
+  float am = uAtmo > 0.5 ? min(airmass(hd.z), 12.0) : 1.0, k = uTwinkle * 0.55 * pow(am, 0.6);
+  vFlick = 1.0 + k * vec3(flick(t, id), flick(t + 0.6, id + 3.0), flick(t + 1.2, id + 7.0));
+  float b = rel * (1.0 + k * flick(t, id));
   gl_Position = clipOf(p.xy);
-  float sz = clamp(1.7 + 1.7 * pow(b, 0.32), 2.0, 18.0) * uSizeK;
-  gl_PointSize = sz * 2.6 * uDpr;
+  float sz = clamp(1.7 + 1.7 * pow(b, 0.32), 2.0, 15.0) * uSizeK;
+  vSoft = sz * 1.3;
+  vLen = b > 14.0 ? uSpike * clamp(7.0 * pow(b - 13.0, 0.25), 0.0, 84.0) : 0.0;
+  vHalf = max(vSoft, vLen * 2.1);
+  gl_PointSize = vHalf * 2.0 * uDpr;
   vA = clamp(0.42 + 0.34 * log(b) / 2.3, 0.32, 1.0) * uAlpha;
   vCore = clamp(b / 40.0, 0.0, 1.0);
+  vA *= mine;
   vCol = aCol;
 }`;
 
 const STAR_FS = `#version 300 es
 precision highp float;
-in vec3 vCol; in float vA; in float vCore;
+in vec3 vCol, vFlick; in float vA, vCore, vHalf, vSoft, vLen;
 out vec4 o;
 void main() {
-  vec2 q = gl_PointCoord * 2.0 - 1.0;
-  float r2 = dot(q, q);
-  if (r2 > 1.0) discard;
-  float core = exp(-r2 * 14.0);
-  float halo = exp(-r2 * 4.0) * (0.16 + 0.42 * vCore);
-  float a = (core + halo) * vA;
-  vec3 c = mix(vCol, vec3(1.0), core * 0.55);
-  o = vec4(c * a, a);
+  vec2 q = (gl_PointCoord * 2.0 - 1.0) * vHalf;
+  float r2 = dot(q, q) / (vSoft * vSoft);
+  float core = exp(-r2 * 14.0), halo = exp(-r2 * 4.0) * (0.16 + 0.42 * vCore);
+  vec3 c = (mix(vCol, vec3(1.0), core * 0.55) * core + vCol * halo) * vA;
+  if (vLen > 1.5) {
+    vec2 k = vec2(abs(q.x * 0.7986 - q.y * 0.6018), abs(q.y * 0.7986 + q.x * 0.6018));
+    float a = min(k.x, k.y), l = max(k.x, k.y);
+    float width = 0.55 + vLen * 0.006;
+    vec3 along = exp(-l / (vec3(0.5, 0.44, 0.38) * vLen * vFlick)) * smoothstep(1.0, 0.55, l / vHalf);
+    // Where the glint fades it breaks into short beads, one per ripple of the light.
+    along *= 0.86 + 0.14 * cos(l * vec3(0.83, 0.94, 1.08) + 1.0);
+    c += mix(vCol, vec3(1.0), 0.35) * along * exp(-a * a / (width * width)) * 0.85 * vA;
+    c += vCol * vA * 0.10 / (1.0 + dot(q, q) / (vSoft * vSoft * 0.6)) * smoothstep(1.0, 0.3, length(q) / vHalf);
+  }
+  float a = max(c.r, max(c.g, c.b));
+  if (a < 0.002) discard;
+  o = vec4(c, min(a, 1.0));
+}`;
+
+// Small, distant galaxies: real places, sizes and tilts, with a plain profile.
+const SMUDGE_VS = `#version 300 es
+precision highp float;
+${PROJ}
+in vec3 aPos; in float aMag; in vec3 aCol;     // aMag: radius in radians. aCol: axis ratio, angle, spiral?
+uniform float uGround, uDpr, uAlpha; uniform vec4 uGone;
+out vec3 vShape; out float vHalf, vA; out vec2 vNorth;
+void main() {
+  vec3 hd = uM * aPos;
+  gl_Position = vec4(2.0, 2.0, 0.0, 1.0); gl_PointSize = 0.0;
+  if (uGround > 0.5 && hd.z < 0.0 || dot(aPos, uGone.xyz) > uGone.w) return;
+  vec3 p = proj(hd); if (p.z < 0.0) return;
+  float half_ = aMag * uScale;
+  vHalf = min(max(half_ * 1.25, 1.6), 240.0); gl_PointSize = vHalf * 2.0 * uDpr; gl_Position = clipOf(p.xy);
+  vec2 n = proj(uM * normalize(aPos + vec3(0.0, 0.0, 1e-3))).xy - p.xy;
+  vNorth = normalize(n + vec2(0.0, -1e-9)); vShape = aCol;
+  vA = uAlpha * smoothstep(0.7, 2.5, half_);
+}`;
+const SMUDGE_FS = `#version 300 es
+precision highp float;
+in vec3 vShape; in float vHalf, vA; in vec2 vNorth; out vec4 o;
+void main() {
+  vec2 q = (gl_PointCoord * 2.0 - 1.0) * 1.25;
+  vec2 east = vec2(vNorth.y, -vNorth.x), m = vNorth * cos(vShape.y) + east * sin(vShape.y);
+  float along = dot(q, m), across = dot(q, vec2(-m.y, m.x)) / max(vShape.x, 0.16), r = length(vec2(along, across));
+  float disc = exp(-r * 3.4) * smoothstep(1.25, 0.75, r), heart = exp(-r * r * 60.0);
+  // Arms: a wound pattern that only shows once there are pixels enough.
+  float a = atan(across, along), arms = vShape.z * smoothstep(8.0, 22.0, vHalf) * smoothstep(0.08, 0.3, r);
+  disc *= 1.0 + arms * 0.65 * cos(2.0 * a - 5.5 * log(r + 0.05) + fract(vShape.y * 7.3) * 6.28);
+  vec3 c = (mix(vec3(1.0, 0.84, 0.64), vec3(0.78, 0.86, 1.0), vShape.z * smoothstep(0.05, 0.6, r)) * disc * 0.62 + vec3(1.0, 0.86, 0.68) * heart * 0.5) * vA;
+  o = vec4(c, max(c.r, max(c.g, c.b)));
+}`;
+
+const PLATE_VS = `#version 300 es
+precision highp float;
+${PROJ}
+in vec2 aCorner; uniform vec3 uAt, uRight, uUp; uniform float uSpread; out vec2 v;
+void main() { v = aCorner; vec3 p = proj(uM * normalize(uAt + (uRight * aCorner.x + uUp * aCorner.y) * uSpread)); gl_Position = clipOf(p.xy); }`;
+const PLATE_FS = `#version 300 es
+precision highp float;
+in vec2 v; uniform sampler2D uPlate; uniform float uShow; out vec4 o;
+void main() {
+  vec3 c = texture(uPlate, vec2(v.x, -v.y) * 0.5 + 0.5).rgb;
+  c = max(c - 0.012, 0.0) * smoothstep(1.0, 0.8, max(abs(v.x), abs(v.y))) * uShow;
+  o = vec4(c, max(c.r, max(c.g, c.b)));
 }`;
 
 const BODY_VS = `#version 300 es
@@ -282,39 +347,6 @@ export function bvToRgb(bv) {
   return [(y + (r - y) * s) / y * 0.92, (y + (g - y) * s) / y * 0.92, (y + (b - y) * s) / y * 0.92].map(v => Math.min(1.2, v));
 }
 
-/** Rasterise the Milky Way outline catalog into an equirectangular RA/Dec glow map. */
-function milkyWayTexture(levels, W = 2048, H = 1024) {
-  const cv = document.createElement('canvas');
-  cv.width = W; cv.height = H;
-  const g = cv.getContext('2d');
-  g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
-  g.globalCompositeOperation = 'lighter';
-  g.filter = 'blur(5px)';
-  const k = [0.12, 0.13, 0.15, 0.17, 0.2];
-  levels.forEach((polys, li) => {
-    const v = Math.round(255 * k[li] || 40);
-    g.fillStyle = `rgb(${v},${v},${v})`;
-    for (const poly of polys) {
-      for (const off of [-W, 0, W]) {
-        g.beginPath();
-        for (const ring of poly) {
-          let prev = null;
-          ring.forEach(([ra, dec], i) => {
-            let r = ra;
-            if (prev !== null) { while (r - prev > 180) r -= 360; while (prev - r > 180) r += 360; }
-            prev = r;
-            const x = r / 360 * W + off, y = (90 - dec) / 180 * H;
-            i ? g.lineTo(x, y) : g.moveTo(x, y);
-          });
-          g.closePath();
-        }
-        g.fill('evenodd');
-      }
-    }
-  });
-  return cv;
-}
-
 export class SkyGL {
   constructor(canvas) {
     const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, alpha: true, antialias: false, preserveDrawingBuffer: false });
@@ -323,6 +355,7 @@ export class SkyGL {
     this.bg = compile(gl, BG_VS, BG_FS);
     this.star = compile(gl, STAR_VS, STAR_FS);
     this.body = compile(gl, BODY_VS, BODY_FS);
+    this.smudge = compile(gl, SMUDGE_VS, SMUDGE_FS); this.plate = compile(gl, PLATE_VS, PLATE_FS);
     this.quad = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -339,6 +372,10 @@ export class SkyGL {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.corner);
     const lc = gl.getAttribLocation(this.body.p, 'aCorner');
     gl.enableVertexAttribArray(lc); gl.vertexAttribPointer(lc, 2, gl.FLOAT, false, 0, 0);
+    this.vaoPlate = gl.createVertexArray();
+    gl.bindVertexArray(this.vaoPlate);
+    const lp = gl.getAttribLocation(this.plate.p, 'aCorner');
+    gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
     this.moonTex = this.tex1x1([140, 140, 140]);
     this.mwTex = this.tex1x1([0, 0, 0]);
@@ -366,23 +403,26 @@ export class SkyGL {
   }
 
   setStars(cat) {
-    const gl = this.gl, n = cat.stars.length;
-    const col = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) col.set(bvToRgb(cat.starBV[i]), i * 3);
-    this.nStars = n;
-    this.vaoStar = gl.createVertexArray();
-    gl.bindVertexArray(this.vaoStar);
-    const attr = (name, data, size) => {
-      const b = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, b);
-      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-      const l = gl.getAttribLocation(this.star.p, name);
-      gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, 0, 0);
-    };
-    attr('aPos', cat.starPos, 3); attr('aMag', cat.starMag, 1); attr('aCol', col, 3);
-    gl.bindVertexArray(null);
+    this.drop(this.stars);
+    this.stars = this.place(cat.starPos, cat.starMag, cat.starBV, false);
   }
-  setMilkyWay(levels) { this.mwTex = this.texFrom(milkyWayTexture(levels), true); }
+  /** Points for the GPU: stars (extra = B−V) or galaxies (extra = axis ratio, angle, spiral?). */
+  place(pos, mag, extra, galaxies) {
+    const gl = this.gl, n = mag.length, prog = galaxies ? this.smudge : this.star, set = { n, galaxies, vao: gl.createVertexArray(), buffers: [], born: performance.now() };
+    let col = extra;
+    if (!galaxies) { col = new Float32Array(n * 3); for (let i = 0; i < n; i++) col.set(bvToRgb(extra[i]), i * 3); }
+    gl.bindVertexArray(set.vao);
+    for (const [name, data, size] of [['aPos', pos, 3], ['aMag', mag, 1], ['aCol', col, 3]]) {
+      const b = gl.createBuffer(); set.buffers.push(b);
+      gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      const l = gl.getAttribLocation(prog.p, name);
+      gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, 0, 0);
+    }
+    gl.bindVertexArray(null);
+    return set;
+  }
+  drop(set) { if (!set) return; set.buffers.forEach(b => this.gl.deleteBuffer(b)); this.gl.deleteVertexArray(set.vao); }
+  setMilkyWay(img) { this.mwTex = this.texFrom(img, true); }
   setMoonTexture(img) { this.moonTex = this.texFrom(img, true); }
 
   resize(W, H, dpr) {
@@ -411,25 +451,41 @@ export class SkyGL {
     const u = this.bg.u;
     gl.uniform3fv(u.uSun, p.sunHor); gl.uniform3fv(u.uMoon, p.moonHor);
     gl.uniform1f(u.uMoonLight, p.moonLight); gl.uniform1f(u.uAtmo, p.atmo ? 1 : 0);
-    gl.uniform1f(u.uGround, p.ground ? 1 : 0); gl.uniform1f(u.uLP, p.lp);
-    gl.uniform1f(u.uImg, p.img); gl.uniform1f(u.uMW, p.mw); gl.uniform1f(u.uSunVis, p.sunVis ?? 1);
+    gl.uniform1f(u.uGround, p.land ?? (p.ground ? 1 : 0)); gl.uniform1f(u.uAir, p.air ?? 1); gl.uniform1f(u.uLP, p.lp);
+    gl.uniform1f(u.uMW, p.mw); gl.uniform1f(u.uDim, p.dim); gl.uniform1f(u.uSunVis, p.sunVis ?? 1);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.mwTex); gl.uniform1i(u.uMWTex, 0);
     gl.bindVertexArray(this.vaoBg);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    // stars
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    if (this.vaoStar && p.starAlpha > 0) {
+    // Light adds up: galaxies and nebulae first, then every star.
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);
+    if (p.plates?.length && p.deep > 0.01) {
+      gl.useProgram(this.plate.p); this.common(this.plate, view, sky); gl.bindVertexArray(this.vaoPlate); gl.activeTexture(gl.TEXTURE0);
+      const u = this.plate.u; gl.uniform1i(u.uPlate, 0);
+      for (const s of p.plates) {
+        gl.bindTexture(gl.TEXTURE_2D, s.tex); gl.uniform3fv(u.uAt, s.v); gl.uniform3fv(u.uRight, s.right); gl.uniform3fv(u.uUp, s.up);
+        gl.uniform1f(u.uSpread, s.radius * s.half); gl.uniform1f(u.uShow, (s.fade ?? 1) * p.deep * Math.min(1, (s.px - 5) / 14) * Math.min(1, (performance.now() - s.born) / 700));
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+      }
+    }
+    const squares = p.squares ?? [], age = t => Math.min(1, (performance.now() - t.born) / 600);
+    if (squares.some(t => t.galaxies) && p.deep > 0.01) {
+      gl.useProgram(this.smudge.p); this.common(this.smudge, view, sky); gl.uniform1f(this.smudge.u.uGround, p.ground ? 1 : 0); gl.uniform4fv(this.smudge.u.uGone, p.goneArea ?? [0, 0, 0, 2]);
+      for (const t of squares) if (t.galaxies) { gl.uniform1f(this.smudge.u.uAlpha, p.deep * p.faint * age(t)); gl.bindVertexArray(t.set.vao); gl.drawArrays(gl.POINTS, 0, t.set.n); }
+    }
+    if (this.stars) {
       gl.useProgram(this.star.p);
       this.common(this.star, view, sky);
       const s = this.star.u;
-      gl.uniform1f(s.uLim, p.limMag); gl.uniform1f(s.uGain, p.gain); gl.uniform1f(s.uTwinkle, p.twinkle);
+      gl.uniform1f(s.uLim, p.limMag); gl.uniform1f(s.uTwinkle, p.twinkle); gl.uniform1f(s.uSpike, p.spike);
       gl.uniform1f(s.uTime, p.time); gl.uniform1f(s.uGround, p.ground ? 1 : 0); gl.uniform1f(s.uAtmo, p.atmo ? 1 : 0);
-      gl.uniform1f(s.uAlpha, p.starAlpha); gl.uniform1f(s.uSizeK, p.starSize);
-      gl.bindVertexArray(this.vaoStar);
-      gl.drawArrays(gl.POINTS, 0, this.nStars);
+      gl.uniform1f(s.uSizeK, p.starSize); gl.uniform4fv(s.uGone, p.gone ?? [0, 0, 0, 1]);
+      for (const t of squares) if (!t.galaxies) { gl.uniform1f(s.uAlpha, age(t)); gl.bindVertexArray(t.set.vao); gl.drawArrays(gl.POINTS, 0, t.set.n); }
+      gl.uniform1f(s.uAlpha, 1); gl.bindVertexArray(this.stars.vao);
+      gl.drawArrays(gl.POINTS, 0, this.stars.n);
     }
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
     // bodies, far to near
     gl.useProgram(this.body.p);

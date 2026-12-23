@@ -1,0 +1,157 @@
+// The far half of the zoom: a real journey from Earth to the thing itself, with one number (u) for
+// how much of it is done. Only the thing is drawn here; the live sky stays behind it untouched.
+import { Engine, cross, unit } from './engine.js?v=6b19234bb9';
+import { PC_KM } from './physics.js?v=430b849635';
+
+const SCENES = { star: () => import('./star.js?v=e346d15716'), hole: () => import('./hole.js?v=b07e9044e8'), galaxy: () => import('./galaxy.js?v=0e151ddf9a'), cloud: () => import('./cloud.js?v=2dd4b44257'), lens: () => import('./lens.js?v=01fe60bb44'), world: () => import('./worlds.js?v=af5b9d3f23') };
+const NAMES = { star: 'Star', hole: 'Hole', galaxy: 'Galaxy', cloud: 'Cloud', lens: 'Lens', world: 'World' };
+const FOLDS = 15, QUICK = 0.2, OPEN = 0.35;
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+/** Turn a view (look, up) part of the way to another, the short way round. */
+function blend(a, b, t) {
+  const c = clamp(dot(a, b), -1, 1), w = Math.acos(c); if (w < 1e-6) return b;
+  if (w > 3.1) return unit(a.map((v, i) => v * (1 - t) + b[i] * t + 1e-3 * (i + 1)));
+  const s = Math.sin(w), p = Math.sin((1 - t) * w) / s, q = Math.sin(t * w) / s; return unit(a.map((v, i) => v * p + b[i] * q));
+}
+const square = (up, n) => unit(up.map((v, i) => v - n[i] * dot(up, n)));
+
+export class Dive {
+  constructor(canvas) { this.canvas = canvas; this.scenes = {}; this.on = false; this.u = 0; this.goal = 0; }
+  prepare() {
+    return this.ready ??= (async () => {
+      const e = await Engine.create(this.canvas);
+      this.engine = e; if (this.size) e.resize(...this.size); else e.resize(innerWidth, innerHeight, 1);
+      return e;
+    })().catch(err => { this.ready = null; throw err; });
+  }
+  async build(kind) { const e = await this.prepare(); return (await SCENES[kind]())[NAMES[kind]].create(e); }
+  scene(kind) { return this.scenes[kind] ??= this.build(kind).catch(err => { delete this.scenes[kind]; throw err; }); }
+  resize(w, h, dpr) { this.size = [w, h, dpr]; this.engine?.resize(w, h, dpr); }
+  get focal() { return Math.min(...this.size.slice(0, 2)) / 2 / 0.41421; }
+
+  /** visit: from visit.js. frame: { toward, up } the way the sky is being held; perRad: its pixels per radian, so the first view is exactly as large as the last. */
+  async open(visit, { toward, up, perRad }) {
+    const turn = this.turn = (this.turn ?? 0) + 1, scene = await this.scene(visit.scene), n = toward.map(v => -v);
+    visit = { ...visit, start: Math.max(visit.arrive * 1.02, visit.start * this.focal / perRad) };
+    await scene.open({ ...visit.open, at: toward.map(v => v * visit.pc), facing: n, from: visit.start });
+    if (turn !== this.turn) return false;
+    up = square(up, n);
+    this.first = visit;
+    Object.assign(this, { visit, stage: scene, n, up, right: cross(up, n), u: 0, goal: 0, on: true, lean: 0, spin: [0, 0], flight: null, toward: [...toward], home: { n: [...n], up: [...up] }, held: null, hopped: false, look: null });
+    return true;
+  }
+  /** Leave for another member of the same family without going home first. */
+  async hop(visit, ms) {
+    const turn = this.turn = (this.turn ?? 0) + 1, scene = await this.scene(visit.scene), was = this.visit;
+    const e = this.eye(), P = was.open.body?.p ?? [0, 0, 0], Q = visit.open.body?.p ?? [0, 0, 0], eye = P.map((v, i) => v + e.n[i] * (this.alt + 1) * was.unit), d = eye.map((v, i) => v - Q[i]), far = Math.hypot(...d), n = d.map(v => v / far);
+    // Back at the first stop, the way home is the way we came.
+    const again = visit.scene === this.first.scene && visit.open.body === this.first.open.body;
+    visit = again ? this.first : { ...visit, start: Math.max(visit.arrive * 40, Math.min(visit.start, visit.arrive * 4000)) };
+    await scene.open({ ...visit.open, at: this.toward.map(v => v * visit.pc), facing: n, from: visit.start });
+    if (turn !== this.turn || !this.on) return false;
+    const from = { look: e.look, up: e.up, alt: Math.max(visit.near, far / visit.unit - 1) };
+    // Arrive over the lit side with the sun off to one side, so that the ground has shape.
+    const sun = visit.open.body ? unit(Q.map(v => -v)) : n, ang = Math.acos(clamp(dot(n, sun), -1, 1)), over = visit.open.body ? ang < 0.05 ? n : unit(blend(sun, n, clamp(ang, 0.7, 0.95) / ang)) : n;
+    const up = square(dot(e.up, over) ** 2 > 0.97 ? e.look : e.up, over);
+    Object.assign(this, { visit, stage: scene, n: over, up, right: cross(up, over), lean: 0, spin: [0, 0], hopped: !again, look: { ...from, n, t: 0, s: ms / 1000 }, flight: null });
+    this.u = this.goal = this.there;
+    return true;
+  }
+  /** Go on into something at the very middle of this, over a still picture of what is behind. */
+  async sink(visit, still, crowd) {
+    const turn = this.turn = (this.turn ?? 0) + 1, e = this.eye(), km = this.km, parent = { visit: this.visit, stage: this.stage, n: this.n, up: this.up, right: this.right }, scene = await this.scene(visit.scene);
+    visit = { ...visit, start: Math.max(visit.arrive * 30, km / visit.unit) };
+    await scene.open(visit.open);
+    if (turn !== this.turn || !this.on) return false;
+    this.engine.backdrop(still()); this.engine.backdrop(crowd, 'crowd');
+    Object.assign(this, { visit, stage: scene, n: e.n, up: e.up, right: e.right, u: 0, goal: 0, lean: 0, spin: [0, 0], flight: null, look: null, held: { parent, look: e.look, right: e.right, up: e.up } });
+    return true;
+  }
+  surface() {
+    const p = this.held.parent; Object.assign(this, { ...p, held: null, u: 0.97, goal: 0.94, flight: null, spin: [0, 0], lean: 0 });
+  }
+  close() { this.on = false; this.turn = (this.turn ?? 0) + 1; this.visit = this.stage = this.held = null; this.marks = []; }
+
+  /** Distance is spent evenly in powers of ten, hurrying through the empty stretch. */
+  toAlt(u) {
+    const { start, near, telescope, arrive } = this.visit;
+    if (telescope) return arrive * (u < 0.5 ? (start / arrive) ** (1 - u / 0.5) : (near / arrive) ** ((u - 0.5) / 0.5));
+    if (start < 90) return start * (near / start) ** u;
+    return u < QUICK ? start * (60 / start) ** (u / QUICK) : 60 * (near / 60) ** ((u - QUICK) / (1 - QUICK));
+  }
+  toU(alt) { let a = 0, b = 1; for (let i = 0; i < 40; i++) { const m = (a + b) / 2; this.toAlt(m) > alt ? a = m : b = m; } return a; }
+  get there() { return this.toU(this.visit.arrive * Math.max(1, Math.min(1.9, (this.size?.[1] ?? 1) / (this.size?.[0] ?? 1) * 0.8))); }
+  get alt() { const L = this.look; if (!L) return this.toAlt(this.u); return Math.exp(Math.log(L.alt) * (1 - L.k ?? 1) + Math.log(this.toAlt(this.u)) * (L.k ?? 0)); }
+  /** Kilometres to the thing (its surface, if it has one). */
+  get km() {
+    const v = this.visit;
+    if (v.telescope) return v.pc * PC_KM * (this.u < 0.5 ? 1 : (v.near * v.unit / (v.pc * PC_KM)) ** ((this.u - 0.5) / 0.5));
+    // The telescope brings things near before the journey does: the true distance catches up on the way.
+    const shown = this.alt * v.unit; if (!v.true || this.hopped || this.held) return shown;
+    return shown * (v.true / (v.start * v.unit)) ** clamp(1 - this.u / Math.max(0.05, this.there));
+  }
+  /** Share of the way still to go, for light that is stretched by the distance it crosses. */
+  get left() { return this.on ? clamp(this.km / (this.visit.pc * PC_KM)) : 1; }
+
+  zoom(folds) { this.flight = null; this.goal = clamp(this.goal + folds / FOLDS, -0.02, 1); if (folds > 0 && this.u > 0.985 && !this.look) this.onFloor?.(); }
+  jump(u) { this.flight = null; this.goal = clamp(u, 0, 1); }
+  fly(u, ms) { this.flight = { from: this.u, to: u, t: 0, s: ms / 1000 }; this.goal = u; }
+  drag(dx, dy, tip) {
+    const v = this.visit, px = 1 / this.focal;
+    if (tip) { this.lean = clamp(this.lean + dy * 0.004, -1.2, 1.2); return; }
+    const k = Math.min(0.0055, v.surface ? px * this.alt * 1.6 : 0.0055);
+    this.turnBy(dx * k, dy * k); this.spin = [dx * k, dy * k];
+  }
+  turnBy(x, y) {
+    if (!x && !y) return;
+    this.n = unit(this.n.map((v, i) => v - this.right[i] * x + this.up[i] * y));
+    this.up = square(this.up, this.n); this.right = cross(this.up, this.n);
+  }
+  step(dt, held) {
+    const f = this.flight, L = this.look;
+    if (L) { L.t += dt; const t = clamp(L.t / L.s); L.k = t * t * t * (t * (6 * t - 15) + 10); L.a = ease(0, 0.42, t); if (t >= 1) this.look = null; }
+    if (f) { f.t += dt; const t = clamp(f.t / f.s), e = t * t * t * (t * (6 * t - 15) + 10); this.u = f.from + (f.to - f.from) * e; if (t >= 1) this.flight = null; }
+    else this.u += (this.goal - this.u) * (1 - Math.exp(-dt * 9));
+    this.u = clamp(this.u, -0.01, 1);
+    if (!held) { const d = Math.exp(-dt * 4); this.spin = this.spin.map(v => Math.abs(v) < 1e-7 ? 0 : v * d); this.turnBy(...this.spin); }
+  }
+  /** Where the camera is and how it is held, for the thing and for the sky behind it alike. */
+  eye() {
+    const v = this.visit, alt = this.alt, L = this.look; let { n, up } = this;
+    // Going home, any turning round the thing is undone, so the sky closes up exactly as it was.
+    if (!this.held && !L) { const k = ease(0.14, 0.01, this.u); if (k > 0) { n = blend(n, this.home.n, k); up = square(blend(up, this.home.up, k), n); } }
+    if (L) { n = blend(L.n, n, L.k ?? 0); up = square(up, n); }
+    const pole = v.open.axis;
+    if (v.scene === 'galaxy' && pole) {      // the way in bends over the disc rather than skimming through it
+      const side = Math.sign(dot(n, pole)) || 1, k = 0.85 * ease(2.2, 0.5, alt);
+      n = unit(n.map((x, i) => x * (1 - k) + pole[i] * side * k)); up = square(up, n);
+    }
+    // Close to a surface the view tips up toward the horizon.
+    const edge = v.scene === 'hole' ? 0 : Math.asin(1 / (1 + alt));
+    const tip = clamp((v.surface ? (v.tip ?? 0.8) * edge * ease(1.3, 0.04, alt) : 0) + this.lean, -1.45, 1.45), c = Math.cos(tip), s = Math.sin(tip);
+    let look = n.map((x, i) => -x * c + up[i] * s), top = up.map((x, i) => x * c + n[i] * s);
+    if (L) { look = blend(L.look, look, L.a ?? 0); top = square(blend(L.up, top, L.a ?? 0), look); }
+    return { n, look, up: top, right: cross(look, top), alt };
+  }
+  /** How wide the lens behind stands. It opens as the camera turns away from Earth's line of sight, so the sky swings round without ever jumping. perRad: pixels per radian at the start. */
+  lens(perRad) {
+    const look = this.now?.look; if (!look || this.held) return perRad;
+    const a = Math.acos(clamp(dot(look, this.toward), -1, 1)), k = a < 1e-6 ? 0 : 1 - Math.exp(-a / OPEN);
+    return 1 / ((1 / perRad) * (1 - k) + (1 / Math.min(perRad, this.focal)) * k);
+  }
+  render(dt) {
+    const v = this.visit, cam = this.now = this.eye();
+    cam.far = this.km / PC_KM; cam.left = this.left; cam.stretch = v.telescope && this.u >= 0.5 ? this.left : 1;
+    cam.seen = this.hopped ? Math.max(ease(0.02, 0.12, this.u), this.look ? 1 : 0) : ease(0.02, 0.14, this.u);
+    if (this.held) { const h = this.held, t = this.engine.tan; cam.held = true; cam.grow = 1 + 6 * ease(0, QUICK * 0.9, this.u); cam.slide = [dot(cam.look, h.right) / t[0] / 2, dot(cam.look, h.up) / t[1] / 2]; }
+    const seen = this.engine.render(this.stage, cam, dt) ?? {};
+    this.marks = seen.marks ?? []; this.veil = seen.dim ?? 1; this.spark = seen.spark ?? 0; this.disc = (seen.disc ?? 0) / this.engine.dpr;
+  }
+}
+
+export function readStars(buf) {
+  const [n, j] = new Uint32Array(buf, 0, 2); let o = 8 + j;
+  const col = T => { const a = new T(buf, o, n); o += a.byteLength; return a; };
+  return { spectra: JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, j))), x: col(Float32Array), y: col(Float32Array), z: col(Float32Array), hip: col(Uint32Array), mag: col(Int16Array), bv: col(Int16Array), sp: col(Uint16Array) };
+}

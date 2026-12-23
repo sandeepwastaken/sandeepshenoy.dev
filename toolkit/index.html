@@ -4,14 +4,15 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Toolkit - Sandeep Shenoy</title>
-  <meta name="description" content="Free browser tools built by Sandeep Shenoy." />
+  <meta name="description" content="Convert, compress and edit PDFs, pictures, video, GIFs, sound and documents. Free, and nothing is uploaded." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600&display=swap" rel="stylesheet" />
   <link rel="icon" href="../logo.svg?v=56308f7f33" type="image/svg+xml" />
-  <link rel="stylesheet" href="../css/style.css?v=3472023e50" />
-  <link rel="stylesheet" href="toolkit.css?v=64c02b9ed4" />
+  <link rel="stylesheet" href="../css/style.css?v=d25c6a0f1b" />
+  <link rel="stylesheet" href="toolkit.css?v=9b69d95296" />
   <link rel="stylesheet" href="/css/transitions.css?v=69da448ce8" />
+  <script src="/js/pace.js?v=aa32714bb3"></script>
   <script src="/js/passage.js?v=b0f6fc5f67"></script>
 </head>
 <body>
@@ -29,28 +30,33 @@
     <section id="library">
       <div class="intro">
         <h1>Toolkit</h1>
-        <p>Free tools for everyday files. Nothing is uploaded: the work happens in this browser.</p>
-        <button id="drop">
-          <span class="stack" aria-hidden="true">
-            <i>JPG</i><i>GIF</i><i>
-              <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M7 3h12l6 6v20H7z M18 3v7h7 M11 16h10m-10 4h7"/></svg>
-              PDF
-            </i>
-          </span>
-          <strong>Drop files anywhere</strong>
-          <small>The right tool opens by itself</small>
-          <span class="primary">Choose files</span>
-        </button>
+        <p><b id="total"></b> free tools for everyday files. Nothing is uploaded: the work happens in this browser.</p>
+        <div id="drop">
+          <canvas id="mist" aria-hidden="true"></canvas>
+          <div id="prints" hidden></div>
+          <strong id="dropTitle">Drop files anywhere</strong>
+          <small id="dropNote">Then pick what to do with them</small>
+          <ul id="held" data-lenis-prevent hidden></ul>
+          <span class="row"><button id="choose" class="primary">Choose files</button><button id="forget" class="primary quiet" hidden>Start over</button></span>
+        </div>
       </div>
       <div class="index">
-        <input id="find" type="search" placeholder="Find a tool or a file type" aria-label="Find a tool" autocomplete="off" spellcheck="false">
+        <div id="sentence">
+          <p><label for="from">Turn</label> <span class="word"><b></b><svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1.5 1.7 6 6.2l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><select id="from"></select></span> <label for="to">into</label> <span class="word"><b></b><svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1.5 1.7 6 6.2l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><select id="to"></select></span></p>
+          <button id="turn" aria-label="Open this converter"><span id="swap" class="icon"></span></button>
+        </div>
+        <input id="find" type="search" placeholder="Find a tool, or type heic to jpg" aria-label="Find a tool" autocomplete="off" spellcheck="false">
+        <div id="found" hidden></div>
         <div id="tools"></div>
         <p id="nothing" hidden>Nothing here does that yet.</p>
       </div>
     </section>
     <section id="workspace" hidden>
       <button id="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>All tools</button>
-      <header><h1 id="title"></h1><p id="blurb"></p></header>
+      <header><span id="emblem" class="icon"></span><h1 id="title"></h1><p id="blurb"></p></header>
+      <div id="studio"></div>
+      <div id="bench" hidden>
+      <div id="ask" class="stage"></div>
       <fieldset id="controls">
         <section id="documents" class="split">
           <div class="desk">
@@ -72,9 +78,6 @@
             <label data-for="number">Style<span class="pick"><select id="style"><option value="n">1</option><option value="n / N">1 / 9</option><option value="Page n">Page 1</option><option value="Page n of N">Page 1 of 9</option></select></span></label>
             <label data-for="number">Position<span class="pick"><select id="place"><option>Bottom center</option><option>Bottom right</option><option>Bottom left</option><option>Top center</option><option>Top right</option><option>Top left</option></select></span></label>
             <label data-for="mark">Words<input id="words" type="text" maxlength="60" value="Draft"></label>
-            <label data-for="anim">Seconds per picture<input id="delay" type="number" min="0.02" max="60" step="any" value="0.5"></label>
-            <label data-for="subs">Shift by seconds<input id="shift" type="number" step="any" value="0"></label>
-            <label data-for="sound">Channels<span class="pick"><select id="channels"><option value="">Keep stereo</option><option value="1">Mix to mono</option></select></span></label>
             <label id="qualityLabel"><span class="pair">Quality <output id="percent">85%</output></span><input type="range" min="5" max="100" value="85" id="quality"></label>
             <p id="exportHint"></p>
             <button id="save" class="primary">Download</button>
@@ -101,6 +104,7 @@
           <div id="diff" hidden></div>
         </section>
       </fieldset>
+      </div>
     </section>
     <p role="status" aria-live="polite" id="status" hidden></p>
   </main>
@@ -111,11 +115,11 @@
     <a href="../">Home ↑</a>
   </footer>
 
-  <script src="/data.js?v=35a83b8747"></script>
+  <script src="/data.js?v=93796666a1"></script>
   <script src="/js/lenis.min.js?v=44dcd10f2a"></script>
   <script src="/js/smooth.js?v=4c620e57e4"></script>
   <script src="/js/site.js?v=9eca6608ea"></script>
   <script defer src="vendor/pdf-lib.min.js?v=0fe9d55504"></script>
-  <script type="module" src="toolkit.js?v=9457fdf8d3"></script>
+  <script type="module" src="toolkit.js?v=605e99988e"></script>
 </body>
 </html>

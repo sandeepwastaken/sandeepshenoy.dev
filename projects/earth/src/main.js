@@ -5,7 +5,7 @@ import { createStars } from './stars.js?v=b54adf3c7e';
 import { LENS_DIRT_FRAG } from './lensdirt.js?v=b43f97ca9b';
 import { DetailStreamer, SURFACE_WINDOW, CLOUD_WINDOW } from './detail.js?v=01de0cd8ed';
 import { createCloudNoise } from './noise3d.js?v=028e5e1109';
-import * as GLSL from './shaders.js?v=2e472b4778';
+import * as GLSL from './shaders.js?v=46ffee93f1';
 
 // Scene unit = one Earth radius; the planet shader works in km.
 const KM_PER_UNIT = 6371;
@@ -74,9 +74,9 @@ const weakGPU = /SwiftShader|llvmpipe|Mali|Adreno|PowerVR|Intel\(R\) (HD|UHD)/i.
 const highTier = renderer.capabilities.maxTextureSize >= 8192 && !mobile && !weakGPU
   && (navigator.deviceMemory ?? 8) >= 4;
 const MAX_DPR = Math.min(window.devicePixelRatio || 1, 2);
-// Start below full resolution on high-DPI screens (the volumetric clouds are per-pixel
-// raymarched); adaptResolution then settles where frames hold ~60 fps.
-let renderScale = highTier ? (MAX_DPR > 1.5 ? 0.7 : 1) : 0.6;
+// Start below full resolution on high-DPI screens; adaptResolution then settles where
+// frames keep up with the screen.
+let renderScale = highTier ? (MAX_DPR > 1.5 ? 0.75 : 1) : 0.6;
 
 const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.001, 100);
 const rig = new OrbitalCamera(camera, renderer.domElement);
@@ -126,6 +126,26 @@ function solidTexture(bytes, srgb = false) {
   return t;
 }
 
+// 32³ random lattice for the shaders' value noise.
+const lattice = (() => {
+  const bytes = new Uint8Array(32 ** 3);
+  for (let i = 0, a = 1779033703; i < bytes.length; i++) {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    bytes[i] = t >>> 14;
+  }
+  const t = new THREE.Data3DTexture(bytes, 32, 32, 32);
+  t.format = THREE.RedFormat;
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping;
+  t.unpackAlignment = 1;
+  t.needsUpdate = true;
+  return t;
+})();
+
+const skyRT = new THREE.WebGLRenderTarget(...GLSL.SKY_SIZE, { ...rtOpts, count: 4 });
+
 const planet = new Pass(GLSL.PLANET_FRAG, {
   uTransLUT: { value: transRT.texture }, uMSLUT: { value: msRT.texture }, uIrrLUT: { value: irrRT.texture },
   uCamPos: { value: new THREE.Vector3() }, uCamRot: { value: new THREE.Matrix3() },
@@ -145,12 +165,22 @@ const planet = new Pass(GLSL.PLANET_FRAG, {
   uCloudDet: { value: null }, uCloudDetWin: { value: new THREE.Vector4() },
   uNoise3: { value: createCloudNoise() },
   uCloudDetOk: { value: new Float32Array(CLOUD_WINDOW * CLOUD_WINDOW) },
+  uLattice: { value: lattice }, uFrame: { value: 0 },
+  uNadir: { value: new THREE.Vector3() }, uSunSide: { value: new THREE.Vector3() },
+  uSkyNearL: { value: skyRT.textures[0] }, uSkyNearT: { value: skyRT.textures[1] },
+  uSkyFullL: { value: skyRT.textures[2] }, uSkyFullT: { value: skyRT.textures[3] },
+  uClouds: { value: null }, uNow: { value: null }, uPast: { value: null },
+  uFullSize: { value: new THREE.Vector2() }, uHalfSize: { value: new THREE.Vector2() }, uJitter: { value: new THREE.Vector2() },
+  uPastView: { value: new THREE.Matrix4() }, uTurn: { value: new THREE.Vector2(1, 0) }, uKeep: { value: 0 },
 }, {
   // rgb: radiance in front of the background; a: background transmittance.
   blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
   blendSrc: THREE.OneFactor, blendDst: THREE.SrcAlphaFactor,
 });
 const pu = planet.uniforms;
+const skyPass = new Pass(GLSL.SKY_FRAG, pu, { glslVersion: THREE.GLSL3 });
+const cloudPass = new Pass(GLSL.CLOUD_FRAG, pu);
+const resolvePass = new Pass(GLSL.RESOLVE_FRAG, pu);
 
 const stars = new THREE.Points(createStars(), new THREE.ShaderMaterial({
   vertexShader: GLSL.STARS_VERT, fragmentShader: GLSL.STARS_FRAG,
@@ -179,9 +209,16 @@ const dirtRT = new THREE.WebGLRenderTarget(highTier ? 2048 : 1024, highTier ? 20
 });
 new Pass(LENS_DIRT_FRAG).render(dirtRT);
 
+// Sensor noise, likewise drawn once.
+const grainRT = new THREE.WebGLRenderTarget(1024, 1024, {
+  type: THREE.UnsignedByteType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+});
+new Pass(GLSL.GRAIN_FRAG).render(grainRT);
+
 const composite = new Pass(GLSL.COMPOSITE_FRAG, {
   uHDR: { value: null }, uBloom: { value: null }, uExposure: { value: null }, uDirt: { value: dirtRT.texture },
-  uBloomStrength: { value: BLOOM_STRENGTH }, uBloomNorm: { value: 1 }, uTime: { value: 0 },
+  uBloomStrength: { value: BLOOM_STRENGTH }, uBloomNorm: { value: 1 }, uFlareTex: { value: null },
+  uGrain: { value: grainRT.texture }, uGrainAt: { value: new THREE.Vector2() },
   uTanHalf: { value: new THREE.Vector2() }, uLook: { value: new THREE.Vector2(1.25, 1.35) },
   uDirtScale: { value: new THREE.Vector2(1, 1) }, uTexel: { value: new THREE.Vector2() },
   uSun: { value: new THREE.Vector3() }, uNoise: { value: new THREE.Vector2(DAY_EXPOSURE, 0.0004) },
@@ -190,14 +227,20 @@ const composite = new Pass(GLSL.COMPOSITE_FRAG, {
   uGrimeSun: { value: GRIME_SUN }, uGrimeScene: { value: GRIME_SCENE },
 });
 
-let hdrRT = null;
+const flarePass = new Pass(GLSL.FLARE_FRAG, composite.uniforms);
+
+let hdrRT = null, flareRT = null, cloudRT = null, cloudFull = [];
+let cloudIndex = 0, cloudFrame = 0, haveClouds = false;
 let bloomMips = [];
 function buildTargets() {
   const w = Math.max(2, Math.round(innerWidth * MAX_DPR * renderScale));
   const h = Math.max(2, Math.round(innerHeight * MAX_DPR * renderScale));
-  hdrRT?.dispose();
-  bloomMips.forEach(rt => rt.dispose());
+  for (const rt of [hdrRT, flareRT, cloudRT, ...cloudFull, ...bloomMips]) rt?.dispose();
   hdrRT = makeRT(w, h);
+  flareRT = makeRT(Math.max(2, w >> 1), Math.max(2, h >> 1));
+  cloudRT = makeRT(Math.ceil(w / 2), Math.ceil(h / 2));
+  cloudFull = [makeRT(w, h), makeRT(w, h)];
+  haveClouds = false;
   bloomMips = [];
   let mw = w, mh = h;
   while (bloomMips.length < 8) {
@@ -217,26 +260,53 @@ let resizePending = false;   // applied once per frame, so dragging a window edg
 addEventListener('resize', () => { resizePending = true; });
 
 // ── Textures ─────────────────────────────────────────────────────────────────
-const bitmapLoader = new THREE.ImageBitmapLoader();
-bitmapLoader.setOptions({ premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-
+// Decoded and cut into strips in a worker, then sent to the GPU a strip per frame: an 8k map
+// is 130 MB, and handing it over in one go would freeze the picture.
+const textureWorker = new Worker(new URL('./textureworker.js?v=031ac9a262', import.meta.url), { type: 'module' });
+const textureJobs = new Map(), strips = [];
+textureWorker.onmessage = ({ data }) => {
+  const job = textureJobs.get(data.id);
+  if (data.error) { textureJobs.delete(data.id); return job.reject(new Error(data.error)); }
+  strips.push({ job, ...data });
+};
 function loadTexture(url, { srgb = false, red = false, aniso = 1 } = {}) {
   return new Promise((resolve, reject) => {
-    bitmapLoader.load(url, bitmap => {
-      const t = new THREE.Texture(bitmap);
-      t.flipY = false;
-      t.premultiplyAlpha = false;
-      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      if (red) t.format = THREE.RedFormat;
-      t.wrapS = THREE.RepeatWrapping;
-      t.wrapT = THREE.ClampToEdgeWrapping;
-      t.minFilter = THREE.LinearMipmapLinearFilter;
-      t.magFilter = THREE.LinearFilter;
-      t.anisotropy = Math.min(aniso, maxAniso);
-      t.needsUpdate = true;
-      resolve(t);
-    }, undefined, reject);
+    const id = textureJobs.size + 1;
+    textureJobs.set(id, { resolve, reject, srgb, red, aniso });
+    textureWorker.postMessage({ id, url: new URL('../' + url, import.meta.url).href });
   });
+}
+function sendStrips(budget) {
+  while (budget > 0 && strips.length) {
+    const { job, bitmap, y, width, height, last } = strips.shift();
+    const target = gl.TEXTURE_2D;
+    if (!job.tex) {
+      const t = job.tex = new THREE.Texture({ width, height });
+      const handle = gl.createTexture();
+      const props = renderer.properties.get(t);
+      props.__webglTexture = handle;
+      props.__webglInit = true;
+      renderer.state.bindTexture(target, handle);
+      gl.texStorage2D(target, Math.floor(Math.log2(Math.max(width, height))) + 1,
+        job.red ? gl.R8 : job.srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, width, height);
+      gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+      if (aniso) gl.texParameterf(target, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(job.aniso, maxAniso));
+      t.addEventListener('dispose', () => gl.deleteTexture(handle));
+    }
+    renderer.state.bindTexture(target, renderer.properties.get(job.tex).__webglTexture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texSubImage2D(target, 0, 0, y, job.red ? gl.RED : gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+    budget -= bitmap.width * bitmap.height;
+    bitmap.close();
+    if (last) { gl.generateMipmap(target); job.resolve(job.tex); }
+  }
 }
 
 const TEXTURE_SETS = {
@@ -247,8 +317,7 @@ const TEXTURE_SETS = {
 function installTexture(uniform, tex) {
   const old = pu[uniform].value;
   pu[uniform].value = tex;
-  renderer.initTexture(tex);
-  if (old && old.image) old.dispose();
+  if (old) old.dispose();
   if (uniform === 'uAlbedo') pu.uAlbedoSize.value.set(tex.image.width, tex.image.height);
   if (uniform === 'uCloudTex') pu.uCloudSize.value.set(tex.image.width, tex.image.height);
   perf.cooldown = 1.5;
@@ -292,17 +361,74 @@ const fmtTime = ms => {
 };
 
 // ── Adaptive resolution ──────────────────────────────────────────────────────
-const perf = { acc: 0, frames: 0, timer: 0, cooldown: 3, holdUp: 0 };
+// Aim to keep up with the screen, whatever its rate, with a little of each frame to spare.
+// Where the browser can time the GPU the right size follows from one measurement. Elsewhere
+// step down when frames arrive late, and only now and then try a step up.
+const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+const perf = { cooldown: 2, gaps: [], gpu: [], queries: [], open: null, refresh: 1 / 60, retry: 6, wait: 6, tried: false };
+{
+  // The screen's own rate, read while the page is only loading.
+  let last = 0;
+  const gaps = [];
+  requestAnimationFrame(function look(now) {
+    if (last) gaps.push(now - last);
+    last = now;
+    if (gaps.length < 40 && !loadingEl.classList.contains('done')) return requestAnimationFrame(look);
+    gaps.sort((x, y) => x - y);
+    const typical = gaps[Math.floor(gaps.length * 0.3)];
+    if (typical) perf.refresh = Math.min(1 / 60, Math.max(1 / 120, typical / 1000));
+  });
+}
+function beginTimer() {
+  if (!timer || perf.queries.length > 4) return;
+  perf.open = gl.createQuery();
+  gl.beginQuery(timer.TIME_ELAPSED_EXT, perf.open);
+}
+function endTimer() {
+  if (!perf.open) return;
+  gl.endQuery(timer.TIME_ELAPSED_EXT);
+  perf.queries.push(perf.open);
+  perf.open = null;
+}
+function readTimers() {
+  while (perf.queries.length && gl.getQueryParameter(perf.queries[0], gl.QUERY_RESULT_AVAILABLE)) {
+    const q = perf.queries.shift();
+    if (!gl.getParameter(timer.GPU_DISJOINT_EXT)) perf.gpu.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e9);
+    gl.deleteQuery(q);
+  }
+}
+const middle = list => list.sort((x, y) => x - y)[list.length >> 1];
+function setScale(next) {
+  next = Math.max(0.4, Math.min(1, next));
+  if (Math.abs(next / renderScale - 1) < 0.07 && next !== 1 || next === renderScale) return false;
+  renderScale = next;
+  buildTargets();
+  return true;
+}
 function adaptResolution(dt) {
-  if (perf.cooldown > 0) { perf.cooldown -= dt; perf.acc = perf.frames = perf.timer = 0; return; }
-  perf.acc += dt; perf.frames++; perf.timer += dt; perf.holdUp = Math.max(0, perf.holdUp - dt);
-  if (perf.timer < 1.2) return;
-  const avg = perf.acc / perf.frames;
-  perf.acc = perf.frames = perf.timer = 0;
-  let next = renderScale;
-  if (avg > 1 / 52 && renderScale > 0.4) { next = Math.max(0.4, renderScale * 0.85); perf.holdUp = 12; }
-  else if (avg < 1 / 75 && renderScale < 1 && perf.holdUp <= 0) next = Math.min(1, renderScale * 1.1);
-  if (next !== renderScale) { renderScale = next; buildTargets(); perf.cooldown = 1; }
+  if (timer) readTimers();
+  if (perf.cooldown > 0) { perf.cooldown -= dt; perf.gaps.length = perf.gpu.length = 0; return; }
+  perf.gaps.push(dt);
+  if (perf.gaps.length < 60) return;
+  const gap = middle(perf.gaps), cost = perf.gpu.length > 20 ? middle(perf.gpu) : 0;
+  perf.gaps.length = perf.gpu.length = 0;
+  const late = gap > perf.refresh * 1.25;
+  if (cost > 0) {
+    // Cost follows the pixel count. Move only when well outside the goal, so it settles.
+    const goal = perf.refresh * 0.62;
+    // An idle GPU slows its own clock, so a high reading only counts when frames are late.
+    if (late ? cost > goal * 1.2 : cost < goal * 0.75) { if (setScale(renderScale * Math.sqrt(goal / cost))) perf.cooldown = 1.5; return; }
+    if (!late) return;
+  }
+  if (late) {
+    // A step up that didn't hold makes the next try wait twice as long.
+    if (perf.tried) perf.retry = Math.min(120, perf.retry * 2);
+    perf.tried = false; perf.wait = perf.retry;
+    if (setScale(renderScale * 0.85)) perf.cooldown = 1;
+  } else if (!cost && renderScale < 1 && (perf.wait -= 60 * dt) <= 0) {
+    perf.wait = perf.retry; perf.tried = true;
+    if (setScale(renderScale * 1.12)) perf.cooldown = 1;
+  }
 }
 
 // ── Frame ────────────────────────────────────────────────────────────────────
@@ -313,8 +439,8 @@ let forcedDt = 0;
 
 function frame() {
   if (resizePending) { resizePending = false; resize(); }
+  sendStrips(1);
   const dt = forcedDt || Math.min(clock.getDelta(), 0.1);
-  const t = clock.elapsedTime;
   simMs += dt * 1000 * timeScale;
   const ms = simMs + offsetHours * 3600e3;
 
@@ -351,7 +477,40 @@ function frame() {
   stars.material.uniforms.uExposure.value = expRT[expIndex].texture;     // last frame's metering
   pu.uExposure.value = expRT[expIndex].texture;
 
-  // 1. stars, 2. planet/atmosphere/Sun/Moon composited over them
+  beginTimer();
+  // 1. the sky table, and the clouds: a quarter of the pixels, then last frame's for the rest
+  pu.uNadir.value.copy(camera.position).negate().normalize();
+  const side = pu.uSunSide.value.copy(sunDir).addScaledVector(pu.uNadir.value, -sunDir.dot(pu.uNadir.value));
+  if (side.lengthSq() < 1e-8) side.set(-pu.uNadir.value.z, 0, pu.uNadir.value.x);
+  side.normalize();
+  skyPass.render(skyRT);
+
+  const order = [[0, 0], [1, 1], [1, 0], [0, 1]][cloudFrame++ & 3];
+  const layerRot = pu.uEarthRot.value + pu.uCloudRot.value;
+  const turn = layerRot - pastRot;
+  pu.uFrame.value = cloudFrame & 63;
+  pu.uJitter.value.set(...order);
+  pu.uFullSize.value.set(hdrRT.width, hdrRT.height);
+  pu.uHalfSize.value.set(cloudRT.width, cloudRT.height);
+  pu.uTurn.value.set(Math.cos(turn), -Math.sin(turn));
+  pu.uKeep.value = haveClouds && !debugView ? 1 : 0;
+  const cloudsNow = cloudFull[cloudIndex], cloudsPast = cloudFull[1 - cloudIndex];
+  if (pu.uCloudsOn.value) {
+    cloudPass.render(cloudRT, false);
+    pu.uNow.value = cloudRT.texture;
+    pu.uPast.value = cloudsPast.texture;
+    resolvePass.render(cloudsNow, false);
+    haveClouds = !debugView;
+  } else if (haveClouds !== null) {
+    renderer.setRenderTarget(cloudsNow); renderer.setClearAlpha(0); renderer.clear(); renderer.setClearAlpha(1);
+    haveClouds = false;
+  }
+  pu.uClouds.value = cloudsNow.texture;
+  cloudIndex = 1 - cloudIndex;
+  pastRot = layerRot;
+  pu.uPastView.value.multiplyMatrices(camera.projectionMatrix, _view.copy(camera.matrixWorldInverse).multiply(_km));
+
+  // 2. stars, then surface, Sun and Moon composited over them
   renderer.setRenderTarget(hdrRT);
   renderer.clear();
   renderer.render(starScene, camera);
@@ -391,13 +550,19 @@ function frame() {
   cu.uBloom.value = bloomMips[0].texture;
   cu.uBloomNorm.value = (1 - BLOOM_FALLOFF) / (1 - BLOOM_FALLOFF ** bloomMips.length);   // Σ falloff^i = 1
   cu.uExposure.value = next.texture;
-  cu.uTime.value = t;
+  cu.uGrainAt.value.set(Math.floor(Math.random() * 1024), Math.floor(Math.random() * 1024));
   cu.uTanHalf.value.set(tanY * aspect, tanY);
   if (aspect >= 1) cu.uDirtScale.value.set(1, 1 / aspect); else cu.uDirtScale.value.set(aspect, 1);
   cu.uTexel.value.set(1 / hdrRT.width, 1 / hdrRT.height);
   updateSunFlare(cu.uSun.value, tanY, aspect);
-  composite.render(null);
+  cu.uFlareTex.value = flareRT.texture;
+  flarePass.render(flareRT, false);
+  composite.render(null, false);
+  endTimer();
 }
+
+const _view = new THREE.Matrix4(), _km = new THREE.Matrix4().makeScale(1 / KM_PER_UNIT, 1 / KM_PER_UNIT, 1 / KM_PER_UNIT);
+let pastRot = 0;
 
 // Sun in screen space for the flare: projected position, and the illuminance reaching the
 // lens — cut by the planet (with a soft atmospheric edge) and by the lens hood off-axis.
@@ -458,6 +623,10 @@ function detailFocus(tanY) {
 let loaded = 0;
 const initial = TEXTURE_SETS.low;
 const total = Object.keys(initial).length;
+(function early() {                       // before the first frame there is nothing to hold up
+  sendStrips(4e6);
+  if (loaded < total) requestAnimationFrame(early);
+})();
 loadSet(initial, () => { progressFill.style.transform = `scaleX(${++loaded / total})`; })
   .then(() => {
     renderer.setAnimationLoop(frame);
@@ -501,6 +670,7 @@ window.__earth = {
   },
   step: (n = 1, dt = 1 / 60) => { forcedDt = dt; for (let i = 0; i < n; i++) frame(); forcedDt = 0; },
   // crop(x, y, w, h) in CSS px: magnify that part of the frame (exposure held); crop() resets.
+  fix: s => { renderScale = s; buildTargets(); perf.cooldown = 1e9; }, perf,
   crop: (x, y, w, h) => { debugView = x === undefined ? null : [innerWidth, innerHeight, x, y, w, h]; },
   exposure: () => {
     const b = new Uint16Array(4);

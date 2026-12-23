@@ -1,6 +1,6 @@
-import { CONFIG } from "./config.js?v=8bf2555fbb";
+import { CONFIG } from "./config.js?v=88eb474ca9";
 import { exportHistory, loadWorld, saveWorld } from "./persistence.js?v=329163d330";
-import { CHANNELS } from "./species.js?v=cbe26ac5fb";
+import { CHANNELS } from "./species.js?v=e1f8108eb9";
 import { formatInteger, formatSeconds } from "./utils.js?v=ef06dd50d1";
 
 /** Tool order in the panel, which is also the order of the 1-7 shortcuts. */
@@ -60,6 +60,23 @@ export class UI {
       this.renderer.highlightSpecies = null;
       this.invalidateSpeciesViews();
     });
+
+    const sizes = [...elements.sizeRow.querySelectorAll("button")];
+    this.syncSize = () => sizes.forEach((button) => {
+      const on = Number(button.dataset.size) === CONFIG.worldSize;
+      button.classList.toggle("is-active", on);
+      button.setAttribute("aria-checked", on);
+    });
+    this.syncSize();
+    for (const button of sizes) {
+      button.addEventListener("click", () => {
+        simulation.reset(undefined, Number(button.dataset.size));
+        this.renderer.resetCamera();
+        this.renderer.highlightSpecies = null;
+        this.invalidateSpeciesViews();
+        this.syncSize();
+      });
+    }
 
     elements.randomizeButton.addEventListener("click", () => {
       simulation.randomizeMatrix();
@@ -123,6 +140,7 @@ export class UI {
         this.followLive = true;
         this.invalidateSpeciesViews();
         this.syncControls();
+        this.syncSize();
         this.flash(`Loaded ${name}`);
       } catch (error) {
         this.flash(`Load failed: ${error.message}`, true);
@@ -898,7 +916,7 @@ function collectElements() {
     "noiseControl", "noiseValue",
     "densityControl", "densityValue",
     "nicheOverlapControl", "nicheOverlapValue",
-    "toolRow", "channelRow",
+    "toolRow", "channelRow", "sizeRow",
     "brushRadiusControl", "brushRadiusValue",
     "brushPowerControl", "brushPowerValue",
     "newSpeciesButton",

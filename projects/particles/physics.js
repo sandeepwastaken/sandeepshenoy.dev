@@ -1,16 +1,9 @@
-import { CONFIG } from './config.js?v=8bf2555fbb';
+import { CONFIG } from './config.js?v=88eb474ca9';
 import { random } from './utils.js?v=ef06dd50d1';
 
-// The grid is sorted once per tick. Read only the previous positions, then
-// integrate all velocities together. There are no links or persistent groups.
-export function stepPhysics(pool, grid, manager, settings, climate, dt) {
-  const { count, x, y, species } = pool;
-  const { cols, cellStart } = grid;
-  const { values, density, stride, reach } = manager;
-  const world = CONFIG.worldSize;
-  const contact = CONFIG.contactRadius;
-  const contact2 = contact * contact;
-  const competition2 = (contact * 3) ** 2;
+/** What a tick's forces depend on, as plain arrays and numbers. */
+export function forceInput(pool, grid, manager, settings) {
+  const { count } = pool;
   if (!pool.forces || pool.forces.x.length < count) {
     pool.forces = {
       x: new Float32Array(pool.capacity),
@@ -18,6 +11,41 @@ export function stepPhysics(pool, grid, manager, settings, climate, dt) {
       crowd: new Uint32Array(pool.capacity)
     };
   }
+  return {
+    input: {
+      x: pool.x.subarray(0, count),
+      y: pool.y.subarray(0, count),
+      species: pool.species.subarray(0, count),
+      start: grid.cellStart,
+      values: manager.values,
+      density: manager.density,
+      reach: manager.reach.subarray(0, manager.stride)
+    },
+    rules: {
+      count,
+      cols: grid.cols,
+      stride: manager.stride,
+      world: CONFIG.worldSize,
+      radius: settings.interactionRadius,
+      forceScale: CONFIG.forceScale,
+      core: CONFIG.coreRepulsion,
+      contact: CONFIG.contactRadius,
+      response: settings.densityResponse
+    }
+  };
+}
+
+// The grid is sorted once per tick. Read only the previous positions, then
+// integrate all velocities together. There are no links or persistent groups.
+// kernel.ts does the same sums four at a time; this is for browsers without it.
+export function solveForces(pool, grid, manager, settings) {
+  const { count, x, y, species } = pool;
+  const { cols, cellStart } = grid;
+  const { values, density, stride, reach } = manager;
+  const world = CONFIG.worldSize;
+  const contact = CONFIG.contactRadius;
+  const contact2 = contact * contact;
+  const competition2 = (contact * 3) ** 2;
   const out = pool.forces;
   for (let cell = 0; cell < cols * cols; cell++) {
     const cx = cell % cols, cy = (cell / cols) | 0;
@@ -64,10 +92,9 @@ export function stepPhysics(pool, grid, manager, settings, climate, dt) {
       out.crowd[i] = crowd;
     }
   }
-  return integrate(pool, settings, climate, dt);
 }
 
-function integrate(pool, settings, climate, dt) {
+export function integrate(pool, settings, climate, dt) {
   const count = pool.count;
   const worldSize = CONFIG.worldSize;
   const halfWorld = worldSize * 0.5;

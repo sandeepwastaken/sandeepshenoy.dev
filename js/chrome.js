@@ -26,10 +26,11 @@
     canvas.replaceWith(next);
     canvas = next;
     ready = false;
-    drawCubes = null;
+    drawCubes = drawSolid = null;
+    host.classList.remove("solid");
     canvas.style.scale = "";
     loadMark(360, function (alpha) {
-      import("/js/chrome-flat.js?v=a569256f50").then(function (m) {
+      import("/js/chrome-flat.js?v=f4d3b41f21").then(function (m) {
         var field = buildNormalField(alpha, m.size);
         var scratch = new Image();
         function finish(ok) {
@@ -51,7 +52,8 @@
       });
     });
   }
-  var paintFlat = null, drawCubes = null, ready = false;
+  var host = canvas.closest(".chrome") || canvas;
+  var paintFlat = null, drawCubes = null, drawSolid = null, ready = false;
 
   // Rasterize the silhouette once at the size the renderer wants.
   function loadMark(size, done) {
@@ -75,10 +77,11 @@
 
   // preserveDrawingBuffer: headline.js samples this canvas each frame
   // for the hover effects (the loop clears explicitly, so no ghosting)
-  var gl = canvas.getContext("webgl", {
-    premultipliedAlpha: true, antialias: !(pace && pace.level), alpha: true,
+  var asked = {
+    premultipliedAlpha: true, antialias: false, alpha: true,
     preserveDrawingBuffer: true, failIfMajorPerformanceCaveat: true
-  });
+  };
+  var gl = canvas.getContext("webgl2", asked) || canvas.getContext("webgl", asked);
   if (gl && pace && pace.slowContext(gl)) gl = null;
   if (gl) canvas.addEventListener("webglcontextlost", function () { goFlat(); });
 
@@ -97,15 +100,18 @@
     "varying float split, front;",
     "uniform float progress;",
     "#endif",
+    "#ifdef BODY",
+    "varying vec3 facet, across, along, ahead;",   // outward xy, inset
+    "varying float split, depth;",
+    "uniform float progress;",
+    "#endif",
     "uniform float uTime;",
     "uniform vec2 uTilt;",          // hover tilt: shifts the lighting slightly
     "float bar(float y,float c,float w){float d=(y-c)/w;return exp(-d*d);}",
     "",
     "// scene pass: monochrome chrome shading, premultiplied into the FBO.",
     "// Bloom + chromatic aberration happen in the post pass.",
-    "float shade(vec2 suv, out float covOut){",
-    "  vec4 s = texture2D(uNormal, suv);",
-    "  covOut = s.a;",
+    "float shade(vec2 suv, vec2 nxy){",
     "  // scratch.png is near-black with bright hairline streaks — any",
     "  // brightness IS a scratch. Two offset scales break up repetition.",
     "  vec2 suv1 = fract(suv*1.65 + vec2(0.13, 0.07));",
@@ -124,7 +130,6 @@
     "             + vec2(texture2D(uScratch, suv2 + vec2(e, 0.0)).r - s2,",
     "                    texture2D(uScratch, suv2 + vec2(0.0, e)).r - s2) * 0.6;",
     "  vec2 grain = slope * 0.12;",
-    "  vec2 nxy = s.rg*2.0-1.0;",
     "  float nz = sqrt(max(0.0, 1.0 - dot(nxy,nxy)));",
     "  vec3 n = normalize(vec3(nxy + grain + uTilt*0.16, max(nz, 0.08)));",
     "  float t = uTime;",
@@ -189,9 +194,32 @@
     "}",
     "",
     "void main(){",
-    "  float cov;",
-    "  float c = shade(uv, cov);",
-    `#ifdef SOLID
+    `#ifdef BODY
+      // Seen straight on this is the flat mark, pixel for pixel: uv is where
+      // each point of the solid lands on it. The sides only gain a tone of
+      // their own by as much as the lean has turned them into view.
+      vec4 field = texture2D(uNormal, uv);
+      float wall = 1. - smoothstep(.0325, .0355, facet.z);
+      vec2 rim = length(facet.xy) > .01 ? normalize(facet.xy) : vec2(0.);
+      vec3 own = vec3(rim*.788, .616*sign(depth+1e-4));
+      vec3 n = own.x*across + own.y*along + own.z*ahead;
+      float shown = wall*smoothstep(.0, .24, n.z - own.z);
+      float c = shade(uv, field.rg*2.-1.);
+      float sky = pow(max(0., dot(n, normalize(vec3(-.34,.86,.38)))), 2.6);
+      float side = pow(max(0., dot(n, normalize(vec3(.93,.1,.34)))), 4.);
+      float under = pow(max(0., dot(n, normalize(vec3(-.5,-.8,.3)))), 5.);
+      float tone = .022 + .11*sky + .085*side + .05*under;
+      tone *= .5 + .5*smoothstep(0., .03, facet.z);
+      c += shown*tone;
+      // The two edges of the side: the crease at the face and the sharp ridge.
+      c += shown*(exp(-pow((facet.z-.0335)/.0013, 2.))*(.07+.3*sky+.2*side) + exp(-pow(facet.z/.0012, 2.))*(.04+.16*sky+.12*side));
+      float cov = mix(field.a, 1., smoothstep(.0,.35,shown))*(1. - smoothstep(.16, .3, split));
+    #else
+      vec4 field = texture2D(uNormal, uv);
+      float cov = field.a;
+      float c = shade(uv, field.rg*2.-1.);
+    #endif
+    #ifdef SOLID
       vec3 n = normalize(viewNormal);
       vec3 d = 1. - abs(local);
       float edge = min(max(d.x,d.y),min(max(d.y,d.z),max(d.z,d.x)));
@@ -206,7 +234,7 @@
         cov=smoothstep(0.,.16,split);
       } else {
         c=mix(c, .44*c+metal, smoothstep(0.,.68,split));
-        cov=mix(cov,1.,smoothstep(.015,.3,split));
+        cov=mix(cov,1.,smoothstep(.05,.3,split))*smoothstep(.0,.16,split);
       }
     #endif`,
     "  if(cov < 0.004){ discard; }",
@@ -259,9 +287,9 @@
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || "link");
     return p;
   }
-  var prog, progPost, buf, uTime, uTilt, uTexelPost, sceneTex, sceneFbo, depthBuffer, texture, scratchTexture;
+  var prog, progPost, buf, uTime, uTilt, uTexelPost, sceneTex, sceneFbo, depthBuffer, samples = 0, smoothFbo, smoothColor, texture, scratchTexture;
   function setup() {
-  prog = makeProgram(FRAG);        // scene pass
+  prog = makeProgram(FRAG);        // scene pass, only where the solid cannot be built
   progPost = makeProgram(FRAG_POST); // bloom + CA pass
 
   buf = gl.createBuffer();
@@ -292,6 +320,11 @@
   sceneFbo = gl.createFramebuffer();
   depthBuffer = gl.createRenderbuffer();
   texture = gl.createTexture();
+  if (gl.renderbufferStorageMultisample) {
+    samples = Math.min(pace && pace.level ? 2 : 4, gl.getParameter(gl.MAX_SAMPLES));
+    smoothFbo = gl.createFramebuffer();
+    smoothColor = gl.createRenderbuffer();
+  }
   scratchTexture = gl.createTexture();
   }
   var fboW = 0, fboH = 0;
@@ -305,10 +338,17 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFbo);
-    gl.bindRenderbuffer(gl.RENDERBUFFER, depthBuffer);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthBuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sceneTex, 0);
+    if (samples) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, smoothFbo);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, smoothColor);
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, w, h);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, smoothColor);
+    }
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depthBuffer);
+    if (samples) gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT16, w, h);
+    else gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthBuffer);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
@@ -396,8 +436,16 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     // Cached homepages from before Craft was split out omit its script.
     if (!reduce && typeof chromeCubes === "function") drawCubes = chromeCubes(gl, alpha, TEX, makeProgram, FRAG);
-    normalReady = true;
-    markReady();
+    if (typeof chromeSolid !== "function") { normalReady = true; markReady(); return; }
+    fetch("/logo.svg?v=56308f7f33").then(function (r) { return r.text(); }).then(function (svg) {
+      if (flat) return;
+      drawSolid = chromeSolid(gl, svg, makeProgram, FRAG);
+      // The tilt is geometry from here on, so the page must not lean it too.
+      host.classList.add("solid");
+    }).catch(function (error) { console.warn(error); }).then(function () {
+      normalReady = true;
+      markReady();
+    });
   });
   scratchImg.onload = uploadScratch;
   scratchImg.onerror = uploadFallbackScratch;
@@ -451,8 +499,8 @@
      Tracked across the whole hero so the mark leans toward the cursor as
      it approaches, and the shifting light rakes across the scratch map —
      that's what makes the micro-cracks glint. */
+  var LEAN = 18;
   var targX = 0, targY = 0, tiltX = 0, tiltY = 0;
-  var host = canvas.closest(".chrome") || canvas;
   var arena = canvas.closest(".hero") || host;
   if (!reduce) {
     arena.addEventListener("mousemove", function (e) {
@@ -497,38 +545,64 @@
     // written as a variable on the host so the canvas and any headline.js
     // overlay share one transform — they can never disagree by a frame
     host.style.setProperty("--tilt",
-      "perspective(900px) rotateY(" + (tiltX * 13).toFixed(3) + "deg)" +
-      " rotateX(" + (-tiltY * 13).toFixed(3) + "deg)");
+      "perspective(900px) rotateY(" + (tiltX * LEAN).toFixed(3) + "deg)" +
+      " rotateX(" + (-tiltY * LEAN).toFixed(3) + "deg)");
     if (flat) {
       // The CPU has other work to do; the light moves slowly enough for 24fps.
       if (ready && (reduce || now - lastFlat > (phase > 0 ? 30 : 40))) {
         lastFlat = now;
-        paintFlat(reduce ? 6 : (now - start) * 0.001, tiltX * 0.85, -tiltY * 0.85, reduce ? 0 : phase);
+        paintFlat(reduce ? 6 : (now - start) * 0.001, tiltX * 0.85, -tiltY * 0.85, reduce ? 0 : phase,
+          [tiltX * LEAN * Math.PI / 180, -tiltY * LEAN * Math.PI / 180]);
       }
     } else if (ready) {
       allocScene(canvas.width, canvas.height);
 
       // pass 1: shade the mark into the offscreen scene texture
-      gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFbo);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, samples ? smoothFbo : sceneFbo);
       gl.viewport(0, 0, fboW, fboH);
       gl.disable(gl.BLEND);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.useProgram(prog);
-      gl.uniform1f(uTime, reduce ? 6.0 : (now - start) * 0.001);
-      gl.uniform2f(uTilt, tiltX * 0.85, -tiltY * 0.85);   // shader y is up
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, scratchTexture);
-      if (drawCubes && phase > 0) {
-        drawCubes((now-start)*.001, tiltX*.85, -tiltY*.85, phase);
+      var view = {
+        time: reduce ? 6.0 : (now - start) * 0.001,
+        tilt: [tiltX * 0.85, -tiltY * 0.85],               // shader y is up
+        lean: drawSolid ? [tiltX * LEAN * Math.PI / 180, -tiltY * LEAN * Math.PI / 180] : [0, 0],
+        eye: 900 / Math.max(1, canvas.clientWidth),
+        phase: phase
+      };
+      var apart = drawCubes && phase > 0;
+      if (drawSolid || apart) {
+        gl.enable(gl.DEPTH_TEST);
+        if (drawSolid) drawSolid(view);
+        if (apart) {
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+          gl.enable(gl.CULL_FACE);
+          drawCubes(view);
+          gl.disable(gl.CULL_FACE);
+          gl.disable(gl.BLEND);
+        }
+        gl.disable(gl.DEPTH_TEST);
         gl.bindBuffer(gl.ARRAY_BUFFER, buf);
         [prog, progPost].forEach(function (p) {
           var loc = gl.getAttribLocation(p, "p");
           gl.enableVertexAttribArray(loc);
           gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
         });
-      } else gl.drawArrays(gl.TRIANGLES, 0, 3);
+      } else {
+        gl.useProgram(prog);
+        gl.uniform1f(uTime, view.time);
+        gl.uniform2f(uTilt, view.tilt[0], view.tilt[1]);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+      if (samples) {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, smoothFbo);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, sceneFbo);
+        gl.blitFramebuffer(0, 0, fboW, fboH, 0, 0, fboW, fboH, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      }
 
       // pass 2: bloom + chromatic aberration onto the page
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);

@@ -1,9 +1,10 @@
-import { CONFIG } from "./config.js?v=8bf2555fbb";
-import { ParticlePool } from "./particle.js?v=9a982a5a66";
-import { stepPhysics } from "./physics.js?v=de5d925d67";
-import { CHANNELS, SpeciesManager } from "./species.js?v=cbe26ac5fb";
-import { SpatialGrid } from "./spatialGrid.js?v=f021fc0829";
-import { Chronicle } from "./chronicle.js?v=677b697671";
+import { CONFIG } from "./config.js?v=88eb474ca9";
+import { ParticlePool } from "./particle.js?v=c024acfa8b";
+import { forceInput, integrate, solveForces } from "./physics.js?v=429484e31e";
+import { CHANNELS, SpeciesManager } from "./species.js?v=e1f8108eb9";
+import { SpatialGrid } from "./spatialGrid.js?v=df5d656f2e";
+import { loadKernel } from "./kernel.js?v=e7d427004a";
+import { Chronicle } from "./chronicle.js?v=49659047bf";
 import { decodeTypedArray, encodeTypedArray, random, randomRange, randomState, rgbColor, seedRandom, setRandomState, wrap } from "./utils.js?v=ef06dd50d1";
 
 // Version 6 replaces bonds and stacked particles with local density sensing.
@@ -12,7 +13,7 @@ const SAVE_VERSION = 6;
 
 /** Resolution of the cached resource field. Hotspots are broad and slow, so a
  *  coarse grid is indistinguishable from evaluating them exactly. */
-const RICHNESS_COLS = 64;
+const RICHNESS_CELL = 25;
 
 function serializeSpecies(species) {
   return {
@@ -60,6 +61,15 @@ export class Simulation {
   constructor() {
     this.speciesManager = new SpeciesManager();
     this.grid = new SpatialGrid();
+    this.kernel = loadKernel();
+    /** Workers that share the force loop, once main.js hands them over. */
+    this.team = null;
+    /** Ticks owed to real time, including the fraction being drawn through. */
+    this.tickRemainder = 0;
+    this.spent = 0;
+    /** Goes up whenever the arrays the renderer uploads have changed. */
+    this.frame = 0;
+    this.prepared = -1;
     this.pool = new ParticlePool(8192);
     this.elapsedSeconds = 0;
     this.sampleAccumulator = 0;
@@ -121,7 +131,13 @@ export class Simulation {
     return CONFIG.statsSampleSeconds;
   }
 
-  reset(seed = (Math.random() * 0xffffffff) >>> 0) {
+  /** How far between the last tick and the next the picture should be. */
+  get blend() {
+    return Math.min(1, this.tickRemainder);
+  }
+
+  reset(seed = (Math.random() * 0xffffffff) >>> 0, worldSize = CONFIG.worldSize) {
+    CONFIG.worldSize = worldSize;
     // The one place Math.random is still used: choosing the seed for a brand
     // new world. Everything after this point draws from the seeded generator,
     // which is what makes a run reproducible and a save file exact.
@@ -141,7 +157,7 @@ export class Simulation {
     this.climate = this.createClimate();
 
     for (const species of this.speciesManager.species) {
-      this.scatterSpecies(species.id, CONFIG.founders[species.id].count);
+      this.scatterSpecies(species.id, Math.round(CONFIG.founders[species.id].count * CONFIG.worldScale));
     }
     this.speciesManager.recordPopulation(this.pool, 0);
   }
@@ -173,16 +189,18 @@ export class Simulation {
    */
   createClimate() {
     const world = CONFIG.worldSize;
+    const base = CONFIG.baseWorldSize;
+    const cols = Math.round(world / RICHNESS_CELL);
     const hotspots = [];
-    for (let index = 0; index < CONFIG.resourceHotspots; index++) {
+    for (let index = 0; index < Math.round(CONFIG.resourceHotspots * CONFIG.worldScale); index++) {
       hotspots.push({
         baseX: random() * world,
         baseY: random() * world,
         x: 0,
         y: 0,
         phase: randomRange(0, Math.PI * 2),
-        orbit: randomRange(world * 0.08, world * 0.22),
-        radiusSquared: randomRange(world * 0.07, world * 0.13) ** 2,
+        orbit: randomRange(base * 0.08, base * 0.22),
+        radiusSquared: randomRange(base * 0.07, base * 0.13) ** 2,
         strength: randomRange(0.5, 1) * CONFIG.hotspotRichness
       });
     }
@@ -197,14 +215,14 @@ export class Simulation {
       windY: 0,
       resourcePulse: 1,
       // The world's shared larder: starts full so the founders get a good run.
-      foodStock: CONFIG.foodStockMax,
+      foodStock: CONFIG.foodStockMax * CONFIG.worldScale,
       foodShare: 1,
       // The world's average mixedness, written by the physics pass and used as
       // the baseline that makes niche overlap zero-sum.
       meanForeignFraction: 0,
       speciesDemand: new Float32Array(64),
-      richnessField: new Float32Array(RICHNESS_COLS * RICHNESS_COLS).fill(1),
-      richnessCols: RICHNESS_COLS,
+      richnessField: new Float32Array(cols * cols).fill(1),
+      richnessCols: cols,
       richnessAge: RICHNESS_REFRESH_SECONDS
     };
   }
@@ -326,35 +344,29 @@ export class Simulation {
     const field = climate.richnessField;
     const cols = climate.richnessCols;
     const world = CONFIG.worldSize;
-    const halfWorld = world * 0.5;
     const cellSize = world / cols;
     const hotspots = climate.hotspots;
     const drops = climate.drops;
 
-    for (let row = 0; row < cols; row++) {
-      const y = (row + 0.5) * cellSize;
-      for (let column = 0; column < cols; column++) {
-        const x = (column + 0.5) * cellSize;
-        let richness = 1;
-        for (let index = 0; index < hotspots.length; index++) {
-          const hotspot = hotspots[index];
-          let dx = x - hotspot.x;
-          let dy = y - hotspot.y;
-          if (dx > halfWorld) dx -= world; else if (dx < -halfWorld) dx += world;
-          if (dy > halfWorld) dy -= world; else if (dy < -halfWorld) dy += world;
-          richness += hotspot.strength * Math.exp(-(dx * dx + dy * dy) / hotspot.radiusSquared);
+    field.fill(climate.resourcePulse);
+    // Each spot only touches the ground it reaches, so a large world with many
+    // of them costs no more per spot than a small one.
+    const add = (spot) => {
+      const span = Math.min(cols >> 1, Math.ceil((Math.sqrt(spot.radiusSquared) * 3) / cellSize));
+      const column0 = Math.floor(spot.x / cellSize);
+      const row0 = Math.floor(spot.y / cellSize);
+      const strength = spot.strength * climate.resourcePulse;
+      for (let b = -span; b < span; b++) {
+        const dy = (row0 + b + 0.5) * cellSize - spot.y;
+        const base = ((row0 + b + cols) % cols) * cols;
+        for (let a = -span; a < span; a++) {
+          const dx = (column0 + a + 0.5) * cellSize - spot.x;
+          field[base + ((column0 + a + cols) % cols)] += strength * Math.exp(-(dx * dx + dy * dy) / spot.radiusSquared);
         }
-        for (let index = 0; index < drops.length; index++) {
-          const drop = drops[index];
-          let dx = x - drop.x;
-          let dy = y - drop.y;
-          if (dx > halfWorld) dx -= world; else if (dx < -halfWorld) dx += world;
-          if (dy > halfWorld) dy -= world; else if (dy < -halfWorld) dy += world;
-          richness += drop.strength * Math.exp(-(dx * dx + dy * dy) / drop.radiusSquared);
-        }
-        field[row * cols + column] = richness * climate.resourcePulse;
       }
-    }
+    };
+    hotspots.forEach(add);
+    drops.forEach(add);
   }
 
   /**
@@ -380,7 +392,7 @@ export class Simulation {
     }
     const demand = climate.speciesDemand;
 
-    const scale = CONFIG.rareAdvantageScale;
+    const scale = CONFIG.rareAdvantageScale * CONFIG.worldScale;
     const strength = this.settings.rareAdvantage;
     const floor = CONFIG.rareAdvantageFloor;
     const now = this.elapsedSeconds;
@@ -401,7 +413,7 @@ export class Simulation {
     // the nominal bid; local variation is settled against the same stock. Niche
     // overlap needs no correction here because it is zero-sum — average grazing
     // efficiency is 1 by construction. See the note in physics.js.
-    const available = climate.foodStock + CONFIG.foodRegenPerSecond * this.settings.energyGain * dt;
+    const available = climate.foodStock + CONFIG.foodRegenPerSecond * CONFIG.worldScale * this.settings.energyGain * dt;
     const requested = totalDemand * dt;
     climate.foodShare = requested > 0 ? Math.min(1, available / requested) : 1;
   }
@@ -423,31 +435,49 @@ export class Simulation {
   }
 
   // Count fixed ticks so a 120 Hz monitor and a 60 Hz monitor run the same
-  // experiment. Keep the fraction for next frame and cap catch-up work.
+  // experiment. The fraction left over is what the renderer draws through.
   step(realDt) {
     if (this.isPaused) return;
     // Clamp the real frame time so a stalled tab cannot teleport particles.
     const simulated = Math.min(CONFIG.maxFrameSeconds, realDt) * this.settings.timeScale;
     if (simulated <= 0) return;
-
-    const ticks = this.tickRemainder + simulated / CONFIG.maxTimestep;
-    const whole = Math.floor(ticks + 1e-9);
-    this.tickRemainder = Math.max(0, ticks - whole);
-    const substeps = Math.min(whole, CONFIG.maxSubsteps);
-    for (let i = 0; i < substeps; i++) this.advance(CONFIG.maxTimestep);
+    // A world that cannot keep up runs slower. It never holds up the picture.
+    this.tickRemainder = Math.min(this.tickRemainder + simulated / CONFIG.maxTimestep, Math.min(CONFIG.maxSubsteps, (simulated / CONFIG.maxTimestep) * 2 + 1) + 0.999);
+    this.spent = 0;
+    // On a fast screen a tick spans several frames. Moving the particles and
+    // sorting them for the next tick are then done in different ones.
+    // Sped up, the world may take more of each frame, but never all of it.
+    this.budget = this.settings.timeScale > 1 ? Math.max(6, Math.min(11, realDt * 650)) : 6;
+    this.unhurried = simulated < CONFIG.maxTimestep * 0.7;
+    if (this.tickRemainder < 1 && this.team?.ready && !this.team.busy && !this.solved) this.prepare();
+    this.catchUp();
   }
 
-  advance(dt) {
-    this.elapsedSeconds += dt;
-    this.sampleAccumulator += dt;
-
-    this.driftAccumulator += dt;
-    if (this.driftAccumulator >= CONFIG.driftIntervalSeconds) {
-      this.speciesManager.driftTraits(this.driftAccumulator, this.settings.traitDrift);
-      this.driftAccumulator = 0;
+  /** Run every tick that is due and whose forces are in, within a time limit. */
+  catchUp() {
+    const began = performance.now();
+    while (!this.isPaused && this.tickRemainder >= 1 - 1e-9) {
+      const mine = this.pool.revision === this.prepared;
+      if (this.team?.busy) break;
+      if (!mine || !this.solved) {
+        this.prepare();
+        if (!this.solved) break;
+      }
+      this.tickRemainder = Math.max(0, this.tickRemainder - 1);
+      this.advance(CONFIG.maxTimestep);
+      this.frame++;
+      if (this.team?.ready) {
+        // Give the next tick to the workers now, so it is waiting when due.
+        if (this.unhurried && this.tickRemainder < 0.5) break;
+        this.prepare();
+        if (this.spent + performance.now() - began > this.budget) break;
+      }
     }
+    this.spent += performance.now() - began;
+  }
 
-    this.updateClimate(dt);
+  /** Sort the world into cells and get its forces, here or from the workers. */
+  prepare() {
     // Cell size is the full interaction radius, which is the widest any species
     // can reach: `reach` only ever scales it *down* (CONFIG.reachMax is 1). If
     // that ever stops being true the grid has to be configured against the
@@ -455,19 +485,53 @@ export class Simulation {
     // missing neighbours that sit two cells away.
     this.grid.configure(this.settings.interactionRadius);
     this.grid.rebuild(this.pool);
+    const { input, rules } = forceInput(this.pool, this.grid, this.speciesManager, this.settings);
+    this.prepared = this.pool.revision;
+    this.frame++;
+    this.solved = false;
+    if (this.team?.ready && rules.count) {
+      this.team.start(input, rules, this.pool.forces);
+      return;
+    }
+    if (this.kernel) {
+      const { x, y, crowd } = this.kernel.solve(input, rules, 0, rules.cols * rules.cols);
+      this.pool.forces.x.set(x);
+      this.pool.forces.y.set(y);
+      this.pool.forces.crowd.set(crowd);
+    } else solveForces(this.pool, this.grid, this.speciesManager, this.settings);
+    this.solved = true;
+  }
 
-    const consumed = stepPhysics(this.pool, this.grid, this.speciesManager, this.settings, this.climate, dt);
+  /** The workers are done. Use their answer at once if a tick is overdue. */
+  arrived() {
+    this.solved = this.pool.revision === this.prepared && !this.team.failed;
+    if (this.team.failed) this.team = null;
+    if (this.tickRemainder >= 1 && this.spent < this.budget) this.catchUp();
+  }
+
+  advance(dt) {
+    this.solved = false;
+    this.elapsedSeconds += dt;
+    this.sampleAccumulator += dt;
+    this.driftAccumulator += dt;
+    this.updateClimate(dt);
+    const consumed = integrate(this.pool, this.settings, this.climate, dt);
 
     // Settle the larder: refill, then debit what was actually eaten.
     const climate = this.climate;
+    const scale = CONFIG.worldScale;
     climate.foodStock = Math.min(
-      CONFIG.foodStockMax,
-      Math.max(0, climate.foodStock + CONFIG.foodRegenPerSecond * this.settings.energyGain * dt - consumed)
+      CONFIG.foodStockMax * scale,
+      Math.max(0, climate.foodStock + CONFIG.foodRegenPerSecond * scale * this.settings.energyGain * dt - consumed)
     );
 
     this.applyBrush(dt);
     this.updateLifeCycle(dt);
 
+    if (this.driftAccumulator >= CONFIG.driftIntervalSeconds) {
+      this.speciesManager.driftTraits(this.driftAccumulator, this.settings.traitDrift);
+      this.driftAccumulator = 0;
+    }
     if (this.sampleAccumulator >= CONFIG.statsSampleSeconds) {
       this.sampleAccumulator = 0;
       this.speciesManager.recordPopulation(this.pool, this.elapsedSeconds);
@@ -496,6 +560,7 @@ export class Simulation {
 
     const ids = this.pool.species;
     for (let i = 0; i < this.pool.count; i++) ids[i] = remap[ids[i]];
+    this.pool.revision++;
   }
 
   /**
@@ -603,7 +668,8 @@ export class Simulation {
     // world time stops a high birth rate founding dozens of species a second,
     // and a ceiling on living species keeps the matrix small enough to stay in
     // cache. Both only bind when the world is churning; normally neither does.
-    if (random() < this.settings.mutationRate && this.canSpeciate()) {
+    // A bigger world has more births, not more species: each gets more room.
+    if (random() < this.settings.mutationRate / CONFIG.worldScale && this.canSpeciate()) {
       this.lastSpeciationAt = this.elapsedSeconds;
       this.foundNewSpecies(parentIndex, parentSpeciesId);
       return;
@@ -676,6 +742,7 @@ export class Simulation {
       version: SAVE_VERSION,
       savedAt: new Date().toISOString(),
       seed: this.seed,
+      worldSize: CONFIG.worldSize,
       tickRemainder: this.tickRemainder,
       rngState: randomState(),
       elapsedSeconds: this.elapsedSeconds,
@@ -743,6 +810,7 @@ export class Simulation {
       throw new Error(`Unsupported save format (expected version ${SAVE_VERSION}, got ${data && data.version})`);
     }
 
+    CONFIG.worldSize = data.worldSize || CONFIG.baseWorldSize;
     this.seed = data.seed >>> 0;
     this.tickRemainder = data.tickRemainder ?? 0;
     this.elapsedSeconds = data.elapsedSeconds;
@@ -771,6 +839,8 @@ export class Simulation {
     pool.species.set(decodeTypedArray(data.particles.species, Int32Array));
     pool.generation.set(decodeTypedArray(data.particles.generation, Int32Array));
     pool.count = count;
+    pool.revision++;
+    this.frame++;
 
     const manager = this.speciesManager;
     manager.stride = data.species.stride;
@@ -799,6 +869,7 @@ export class Simulation {
     this.climate.richnessAge = data.climate.richnessAge;
     this.climate.resourcePulse = data.climate.resourcePulse;
     this.climate.richnessField = decodeTypedArray(data.climate.richnessField, Float32Array);
+    this.climate.richnessCols = Math.sqrt(this.climate.richnessField.length);
 
     this.chronicle.clear();
     this.chronicle.events = data.chronicle ? data.chronicle.slice() : [];

@@ -1,4 +1,4 @@
-import { CONFIG } from "./config.js?v=8bf2555fbb";
+import { CONFIG } from "./config.js?v=88eb474ca9";
 import { randomRange } from "./utils.js?v=ef06dd50d1";
 
 /**
@@ -16,6 +16,9 @@ export class ParticlePool {
   constructor(capacity = 8192) {
     this.count = 0;
     this.capacity = 0;
+    // Counts every arrival and removal, so work begun on an older arrangement
+    // of the pool can be recognized and thrown away.
+    this.revision = 0;
     this.allocate(capacity);
   }
 
@@ -63,6 +66,7 @@ export class ParticlePool {
   }
 
   clear() {
+    this.revision++;
     this.count = 0;
   }
 
@@ -71,6 +75,7 @@ export class ParticlePool {
     if (this.count >= CONFIG.maxParticles) return -1;
     this.ensureCapacity(this.count + 1);
     const index = this.count++;
+    this.revision++;
     this.x[index] = x;
     this.y[index] = y;
     this.vx[index] = vx;
@@ -140,6 +145,7 @@ export class ParticlePool {
 
   /** Remove by swapping the tail into the hole. Invalidates the last index. */
   remove(index) {
+    this.revision++;
     const last = --this.count;
     if (index === last) return;
     this.x[index] = this.x[last];

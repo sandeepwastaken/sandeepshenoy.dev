@@ -10,7 +10,56 @@ const step = (a, b, x) => {
 };
 export const size = N;
 
+// The thickness, as slices of the solid from its back face up to the ridge and
+// on to the front. Each one is lit by the facet it cuts through.
+const RISE = 0.046,
+  SLOPE = 0.036;
+function slices(field) {
+  const reach = Math.ceil(SLOPE * N) + 2,
+    inset = new Float32Array(N * N).fill(reach),
+    ox = new Float32Array(N * N),
+    oy = new Float32Array(N * N);
+  const solid = (x, y) => x >= 0 && y >= 0 && x < N && y < N && field[4 * (y * N + x) + 3] > 127;
+  const rim = [];
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) if (!solid(x, y) && (solid(x + 1, y) || solid(x - 1, y) || solid(x, y + 1) || solid(x, y - 1))) rim.push([x, y]);
+  for (const [a, b] of rim)
+    for (let y = Math.max(0, b - reach); y <= Math.min(N - 1, b + reach); y++)
+      for (let x = Math.max(0, a - reach); x <= Math.min(N - 1, a + reach); x++) {
+        const d = Math.hypot(x - a, y - b),
+          k = y * N + x;
+        if (d < inset[k]) [inset[k], ox[k], oy[k]] = [d, a - x, b - y];
+      }
+  const count = 22;
+  return Array.from({ length: count }, (_, i) => {
+    const z = -0.5 + (i / (count - 1)) * 1.5,
+      start = Math.abs(z) * SLOPE * N;
+    const c = document.createElement("canvas");
+    c.width = c.height = N;
+    const g = c.getContext("2d"),
+      image = g.createImageData(N, N);
+    for (let k = 0; k < N * N; k++) {
+      const alpha = field[4 * k + 3];
+      if (!alpha) continue;
+      const d = Math.hypot(ox[k], oy[k]) || 1,
+        nx = ox[k] / d,
+        ny = -oy[k] / d;
+      const sky = Math.max(0, -0.34 * nx + 0.86 * ny + 0.14) ** 2.6,
+        side = Math.max(0, 0.86 * nx + 0.1 * ny + 0.13) ** 5,
+        under = Math.max(0, -0.46 * nx - 0.74 * ny + 0.11) ** 6;
+      const tone = 255 * Math.min(1, (0.03 + 0.34 * sky + 0.2 * side + 0.1 * under) * (0.6 + 0.4 * Math.max(0, z))) ** 0.8;
+      image.data[4 * k] = image.data[4 * k + 1] = image.data[4 * k + 2] = tone;
+      image.data[4 * k + 3] = 255 * Math.min(1, Math.max(0, (inset[k] - start) / 1.6));
+    }
+    g.putImageData(image, 0, 0);
+    return { z: z * RISE, c };
+  });
+}
 export function painter(canvas, field, scratch) {
+  const stack = slices(field);
+  const top = document.createElement("canvas");
+  top.width = top.height = N;
+  const face = top.getContext("2d");
   canvas.width = canvas.height = N;
   const ctx = canvas.getContext("2d");
   const sheet = document.createElement("canvas");
@@ -207,16 +256,47 @@ export function painter(canvas, field, scratch) {
     }
     ctx.globalAlpha = 1;
   }
-  return (t, tx, ty, phase) => {
+  return (t, tx, ty, phase, lean = [0, 0]) => {
     shade(t, tx, ty);
     ctx.clearRect(0, 0, N, N);
-    if (phase > 0) return scatter(t, phase);
-    ctx.drawImage(sheet, 0, 0);
-    // Bloom: the bright rim alone survives being multiplied by itself.
-    ctx.globalCompositeOperation = "lighter";
-    ctx.globalAlpha = 0.16;
-    for (const r of [3, 6]) ctx.drawImage(sheet, -r, -r, N + 2 * r, N + 2 * r);
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = "source-over";
+    if (phase < 0.2) {
+      // The page tilts this canvas, so depth is a slide against that tilt.
+      const sx = Math.tan(lean[0]) * N,
+        sy = -Math.tan(lean[1]) * N,
+        slant = Math.min(1, Math.hypot(sx, sy) / (0.2 * N)),
+        fit = 1 / (1 + 0.62 * phase);
+      ctx.save();
+      ctx.translate(N / 2, N / 2);
+      ctx.scale(fit, fit);
+      ctx.translate(-N / 2, -N / 2);
+      ctx.globalAlpha = 1 - phase / 0.2;
+      if (slant < 0.03) ctx.drawImage(sheet, 0, 0);
+      else
+        stack.forEach(({ z, c }, i) => {
+          if (z < 0) return ctx.drawImage(c, z * sx, z * sy);
+          // Each slice carries its own ring of the flat mark up the side.
+          face.globalAlpha = 1;
+          face.globalCompositeOperation = "copy";
+          face.drawImage(sheet, 0, 0);
+          if (i < stack.length - 1) {
+            face.globalCompositeOperation = "lighter";
+            face.globalAlpha = slant * 0.5;
+            face.drawImage(c, 0, 0);
+            face.globalAlpha = 1;
+          }
+          if (z > 0) {
+            face.globalCompositeOperation = "destination-in";
+            face.drawImage(c, 0, 0);
+          }
+          ctx.drawImage(top, z * sx, z * sy);
+        });
+      // Bloom: the bright rim alone survives being multiplied by itself.
+      const lift = slant < 0.03 ? sheet : top;
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha *= 0.16;
+      for (const r of [3, 6]) ctx.drawImage(lift, RISE * sx - r, RISE * sy - r, N + 2 * r, N + 2 * r);
+      ctx.restore();
+    }
+    if (phase > 0) scatter(t, phase);
   };
 }

@@ -1,0 +1,14 @@
+transformers.min.js            Transformers.js 4.3.2, Hugging Face, Apache-2.0. Not kept here:
+                               the browser fetches it from cdn.jsdelivr.net when a tool needs it
+ort-*                          ONNX Runtime Web 1.31.0-dev, Microsoft, MIT
+kokoro.js                      kokoro-js 1.2.1, hexgrad and Xenova, Apache-2.0 (import paths changed)
+phonemizer.js                  phonemizer.js 1.2.1, Xenova, Apache-2.0. It contains a build of eSpeak NG,
+                               which is under GPL-3.0. Source: https://github.com/xenova/phonemizer.js
+                               and https://github.com/espeak-ng/espeak-ng
+
+Models, downloaded by the visitor's browser from huggingface.co when a tool first needs them:
+onnx-community/ormbg-ONNX                  Apache-2.0   background removal
+Xenova/slimsam-77-uniform                  Apache-2.0   click to select
+onnx-community/depth-anything-v2-small     Apache-2.0   depth
+onnx-community/whisper-*_timestamped       Apache-2.0   speech recognition (OpenAI Whisper)
+onnx-community/Kokoro-82M-v1.0-ONNX        Apache-2.0   speech

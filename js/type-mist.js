@@ -42,10 +42,8 @@
     const transform = getComputedStyle(chrome).transform;
     const pose = new DOMMatrix(transform === "none" ? undefined : transform);
     pose.m41 = pose.m42 = 0;
-    // The renderer may swap its canvas, so look the mark up each time.
-    const mark = chrome.querySelector(".chrome__canvas");
-    const tilt = getComputedStyle(mark).transform;
-    if (tilt !== "none") pose.multiplySelf(new DOMMatrix(tilt));
+    const tilt = chrome.style.getPropertyValue("--tilt");
+    if (tilt) pose.multiplySelf(new DOMMatrix(tilt));
     const scale = resolution / (size * 0.84);
     const inv = pose.inverse();
     // Intersect each screen ray with local z=0. Remove its unknown depth

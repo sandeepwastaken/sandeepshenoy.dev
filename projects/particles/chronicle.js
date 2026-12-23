@@ -1,4 +1,4 @@
-import { CONFIG } from "./config.js?v=8bf2555fbb";
+import { CONFIG } from "./config.js?v=88eb474ca9";
 
 /**
  * The world's event log.

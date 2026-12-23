@@ -1,4 +1,4 @@
-import { CONFIG } from "./config.js?v=8bf2555fbb";
+import { CONFIG } from "./config.js?v=88eb474ca9";
 import { clamp, random, randomRange, randomSigned, randomSparse, rgbColor, wrapHue } from "./utils.js?v=ef06dd50d1";
 
 /**
@@ -600,7 +600,7 @@ export class SpeciesManager {
       grown.set(series.history);
       series.history = grown;
     }
-    series.history[series.historyCount++] = population;
+    series.history[series.historyCount++] = Math.min(65535, population);
   }
 
   recordPopulation(pool, elapsedSeconds) {

@@ -12,6 +12,7 @@ export const DSO_TYPES = {
   i: 'Irregular galaxy', e: 'Elliptical galaxy', oc: 'Open cluster', gc: 'Globular cluster', dn: 'Dark nebula',
   bn: 'Bright nebula', sfr: 'Star-forming region', rn: 'Reflection nebula', en: 'Emission nebula',
   pn: 'Planetary nebula', snr: 'Supernova remnant', pos: 'Reference direction', ds: 'Double star', as: 'Asterism', '**': 'Double star', '*': 'Star',
+  bh: 'Black hole', qso: 'Quasar', lens: 'Gravitational lens',
 };
 const BODY_KIND = { Sun: 'Star · our Sun', Moon: 'Natural satellite', Mercury: 'Planet', Venus: 'Planet', Mars: 'Planet', Jupiter: 'Planet', Saturn: 'Planet', Uranus: 'Planet', Neptune: 'Planet' };
 
@@ -21,6 +22,44 @@ const norm = s => s.normalize('NFKD').toLowerCase()
   .replace(/[^a-z0-9+\-. ]/g, ' ').replace(/\s+/g, ' ').trim();
 
 export class Catalog {
+  /** The 61,816 stars of HYG 4.1 to magnitude 8.5, with distances and spectra. */
+  addDepth(s) {
+    const known = new Map(this.stars.map(o => [o.hip, o]));
+    for (let i = 0; i < s.x.length; i++) {
+      const d = Math.hypot(s.x[i], s.y[i], s.z[i]), hip = s.hip[i], old = hip && known.get(hip);
+      if (old) { old.dist = d; old.spect = s.spectra[s.sp[i]]; continue; }
+      const v = [s.x[i] / d, s.y[i] / d, s.z[i] / d];
+      if (s.mag[i] < 605 && this.stars.some(o => Math.abs(o.mag - s.mag[i] / 100) < 0.6 && this.near(o.i, v))) continue;    // the second star of a pair drawn as one
+      this.extra.push({ kind: 'star', i: this.stars.length + this.extra.length, hip, ra: 0, dec: 0, mag: s.mag[i] / 100, bv: s.bv[i] / 1000, name: '', desig: '', dist: d, spect: s.spectra[s.sp[i]], v });
+    }
+    const all = this.stars.concat(this.extra).sort((a, b) => a.mag - b.mag), n = all.length;
+    const pos = new Float32Array(n * 3), mag = new Float32Array(n), bv = new Float32Array(n);
+    all.forEach((o, i) => { pos.set(o.v ?? this.starPos.subarray(o.i * 3, o.i * 3 + 3), i * 3); mag[i] = o.mag; bv[i] = o.bv; });
+    all.forEach((o, i) => { o.i = i; if (o.v) { o.ra = (Math.atan2(o.v[1], o.v[0]) * 180 / Math.PI + 360) % 360; o.dec = Math.asin(o.v[2]) * 180 / Math.PI; } delete o.v; });
+    Object.assign(this, { stars: all, starPos: pos, starMag: mag, starBV: bv, extra: [] });
+    this.byHip = new Map(all.filter(o => o.hip).map(o => [o.hip, o]));
+  }
+  near(i, v) { return this.starPos[i * 3] * v[0] + this.starPos[i * 3 + 1] * v[1] + this.starPos[i * 3 + 2] * v[2] > 0.9999985; }
+  addDeep({ more, facts }) {
+    for (const [id, name, type, ra, dec, mag, dim, alt] of more) this.dsos.push({ kind: 'dso', id, name, type, typeName: DSO_TYPES[type], ra, dec, mag: mag > 90 ? null : mag, dim, alt, v: vecFromRaDec(ra, dec), extra: true });
+    for (const d of this.dsos) d.deep = facts[d.id] ?? null;
+    this.dsos = this.dsos.filter(d => d.id !== 'GC');
+    this.buildIndex();
+  }
+  /** Stars known to have planets. The faint ones join the sky, so that they can be found and visited. */
+  addHosts({ methods, hosts }) {
+    this.methods = methods; this.hosts = new Map(); this.faint = [];
+    for (const h of hosts) {
+      if (h.n === 'KOI-351') h.n = 'Kepler-90';
+      if (h.h) this.hosts.set('h' + h.h, h); if (h.g) this.hosts.set('g' + h.g, h);
+      const own = h.h && this.byHip.get(h.h);
+      if (own) { own.host = h; if (!own.name && !own.desig) own.label = h.n; this.index.push({ k: norm(h.n), obj: own, label: this.starLabel(own), w: 5 }); continue; }
+      const T = h.s[0] ?? 5000, mag = h.m ?? 14, o = { kind: 'star', i: 'host' + h.n, hip: 0, gaia: h.g, name: '', desig: '', label: h.n, ra: h.p[0], dec: h.p[1], mag, bv: Math.max(-0.2, Math.min(1.9, 8600 / T - 0.85)), teff: h.s[0], dist: h.d ?? 1e5, spect: '', v: vecFromRaDec(...h.p), host: h, found: 'NASA Exoplanet Archive' };
+      this.faint.push(o); this.index.push({ k: norm(h.n), obj: o, label: h.n, w: 5 });
+    }
+  }
+  extra = [];
+
   async load(url, onProgress) {
     const res = await fetch(url, { cache: 'force-cache' });
     if (!res.ok) throw new Error(`Star catalog request failed (HTTP ${res.status}).`);
@@ -39,6 +78,13 @@ export class Catalog {
       return { kind: 'constellation', id, name, gen, ra, dec, rank, lines, v: vecFromRaDec(ra, dec) };
     });
     this.conNames = conNames;
+    // Figures end exactly on their stars.
+    const spots = data.stars.map(s => [s[0], s[1], s[2]]).filter(s => s[2] < 6.6);
+    for (const c of this.constellations) c.lines = c.lines.map(seg => seg.map(([ra, dec]) => {
+      const k = Math.cos(dec * Math.PI / 180); let best = null, near = 0.3 * 0.3;
+      for (const s of spots) { const y = s[1] - dec; if (y > 0.3 || y < -0.3) continue; const x = (((s[0] - ra + 540) % 360) - 180) * k, d = x * x + y * y + s[2] * 1e-4; if (d < near) { near = d; best = s; } }
+      return best ? [best[0], best[1]] : [ra, dec];
+    }));
 
     const n = data.stars.length;
     this.starPos = new Float32Array(n * 3);
@@ -92,24 +138,35 @@ export class Catalog {
 
   genOf(con) { const c = this.constellations.find(x => x.id === con); return c ? c.gen : con; }
 
+  /** Worlds are found by their star's name and their letter, moons and Earth by their own. */
   search(q, limit = 9) {
+    const n = norm(q), found = this.find(q, limit), at = n.match(/^(.{3,}?) ?([b-n])$/), own = this.worlds?.(n);
+    if (own) return [{ obj: own, label: own.name, score: 100 }, ...found].slice(0, limit);
+    if (at && this.familyOf && !found.some(r => norm(r.label) === n)) {
+      const host = this.index.find(e => e.k === at[1] && e.obj.kind === 'star'), world = host && this.familyOf(host.obj, at[2]); if (world) return [{ obj: world, label: world.name, score: 100 }, ...found].slice(0, limit);
+    }
+    return found;
+  }
+  find(q, limit) {
     const n = norm(q);
     if (!n) return [];
-    const out = new Map();
+    const out = new Map(), hip = n.match(/^hip ?(\d+)$/);
+    if (hip && this.byHip?.has(+hip[1])) { const s = this.byHip.get(+hip[1]); return [{ obj: s, label: this.starLabel(s), score: 100 }]; }
     for (const e of this.index) {
       let score = -1;
       if (e.k === n) score = 100;
-      else if (e.k.startsWith(n)) score = 70 - (e.k.length - n.length) * 0.5;
+      else if (e.k.startsWith(n)) score = (/\d$/.test(n) && /^\d/.test(e.k.slice(n.length)) ? 40 : 70) - (e.k.length - n.length) * 0.5;
       else if (n.length >= 3 && e.k.includes(' ' + n)) score = 45;
       else if (n.length >= 3 && e.k.includes(n)) score = 30;
       if (score < 0) continue;
       score += e.w;
+      if (e.obj.extra && e.obj.id.toLowerCase() === q.trim().toLowerCase()) score += 60;      // M87* is not M87
       const prev = out.get(e.obj);
       if (!prev || prev.score < score) out.set(e.obj, { obj: e.obj, label: e.label, score });
     }
     return [...out.values()].sort((a, b) => b.score - a.score).slice(0, limit);
   }
 
-  starLabel(s) { return s.name || (s.desig ? this.prettyDesig(s.desig) : `HIP ${s.hip}`); }
+  starLabel(s) { return s.name || s.label || (s.desig ? this.prettyDesig(s.desig) : s.hip ? `HIP ${s.hip}` : 'Unnamed star'); }
   prettyDesig(desig) { const [sym, con] = desig.split(' '); return con ? `${sym} ${this.genOf(con)}` : desig; }
 }

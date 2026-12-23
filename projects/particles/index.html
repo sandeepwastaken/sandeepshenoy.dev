@@ -5,8 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Particle Life</title>
   <link rel="icon" href="../../logo.svg?v=56308f7f33" type="image/svg+xml" />
-    <link rel="stylesheet" href="./styles.css?v=0183ae07eb">
+    <link rel="stylesheet" href="./styles.css?v=25472985e3">
   <link rel="stylesheet" href="/css/transitions.css?v=69da448ce8" />
+  <script src="/js/pace.js?v=aa32714bb3"></script>
   <script src="/js/passage.js?v=b0f6fc5f67"></script>
 </head>
   <body>
@@ -210,6 +211,16 @@
 
           <section class="tab-panel" data-panel="world" role="tabpanel">
             <div class="group">
+              <div class="section-title">Size</div>
+              <div id="sizeRow" class="segmented" role="radiogroup" aria-label="World size">
+                <button type="button" role="radio" data-size="1600">4,000</button>
+                <button type="button" role="radio" data-size="3200">18,000</button>
+                <button type="button" role="radio" data-size="4800">40,000</button>
+                <button type="button" role="radio" data-size="6400">70,000</button>
+              </div>
+              <p class="section-note">Particles in the world, at the same density. Picking a size starts a new one.</p>
+            </div>
+            <div class="group">
               <div class="section-title">Save</div>
               <div class="button-row">
                 <button id="saveButton" type="button">Save world</button>
@@ -241,6 +252,6 @@
       </aside>
     </main>
 
-    <script type="module" src="./main.js?v=bf3774627a"></script>
+    <script type="module" src="./main.js?v=ae96953503"></script>
   </body>
 </html>

@@ -10,7 +10,11 @@ export const CONFIG = {
   // Sized against the equilibrium population set by the food economy below, so
   // that roughly half the world is empty space at any moment: too sparse and
   // colonies never meet, too dense and everything jams into uniform grain.
+  // Everything below is tuned for a world this wide. A larger one is the same
+  // world with more of it: food, founders and hotspots grow with its area.
+  baseWorldSize: 1600,
   worldSize: 1600,
+  get worldScale() { return (this.worldSize / this.baseWorldSize) ** 2; },
 
   // All six colors start independently and uniformly scattered.
   founders: [
@@ -231,7 +235,7 @@ export const CONFIG = {
    * them rather than a handful, so this ceiling is about frame time and not
    * about memory.
    */
-  maxParticles: 100000,
+  maxParticles: 160000,
   // If the world ever does empty completely, it is reseeded from the fossil
   // record — but never more than once per this many seconds, so a dying world
   // cannot strobe.

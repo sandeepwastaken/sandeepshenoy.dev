@@ -6,14 +6,14 @@ const C = {
   cname: 'rgba(160, 182, 216, 0.62)',
   star: 'rgba(236, 230, 218, 0.78)',
   dso: 'rgba(170, 200, 190, 0.72)',
-  planet: 'rgba(241, 197, 138, 0.95)',
-  az: 'rgba(216, 162, 94, 0.2)',
-  azLab: 'rgba(216, 162, 94, 0.7)',
+  planet: 'rgba(238, 226, 204, 0.95)',
+  az: 'rgba(196, 206, 224, 0.2)',
+  azLab: 'rgba(196, 206, 224, 0.7)',
   eq: 'rgba(120, 165, 225, 0.2)',
   eqLab: 'rgba(140, 180, 235, 0.75)',
   horizon: 'rgba(236, 222, 196, 0.32)',
-  cardinal: 'rgba(241, 197, 138, 0.9)',
-  target: '#f1c58a',
+  cardinal: 'rgba(238, 226, 204, 0.9)',
+  target: '#fff4df',
 };
 
 export class Overlay {
@@ -75,7 +75,8 @@ export class Overlay {
     const g = this.g, W = this.W, H = this.H;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.clearRect(0, 0, W, H);
-    this.boxes = (st.reserved || []).slice(); this.hits = [];
+    this.boxes = (st.reserved || []).slice(); this.hits = []; this.cover = st.cover;
+    if (st.cover) this.boxes.push([st.cover[0] - st.cover[2], st.cover[1] - st.cover[2], st.cover[2] * 2, st.cover[2] * 2]);
     this.ground = st.layers.ground;
     const fov = view.fov, reach = view.reach();
     const dayDim = st.dayDim; // 0 at night .. 1 bright day (labels fade a little in daylight)
@@ -87,11 +88,11 @@ export class Overlay {
 
     if (st.layers.azgrid) this.azGrid(view, fov);
     if (st.layers.eqgrid) this.eqGrid(view, sky, fov);
-    if (st.layers.lines) this.figures(view, sky, cat, fov);
+    if (st.layers.lines && st.dayDim < 0.7) this.figures(view, sky, cat, fov);
     if (st.layers.ground) this.horizon(view);
 
     // Solar System labels and hit targets
-    for (const b of cat.bodies) {
+    if (!st.away) for (const b of cat.bodies) {
       const d = sky.bodies[b.name];
       const s = this.eq(view, sky, d.eqj, 20);
       if (!s) continue;
@@ -99,12 +100,12 @@ export class Overlay {
       this.hits.push([s[0], s[1], rpx + 8, b, -100]);
       if (b === sel) continue;
       const off = Math.max(8, d.radiusDeg * view.pxPerDeg());
-      this.label(b.name, s[0] + off * 0.7, s[1] - off * 0.3, '500 12.5px Barlow, sans-serif', C.planet, { dx: 6, dy: 4 });
+      this.label(b.name, s[0] + off * 0.7, s[1] - off * 0.3, '500 12.5px Inter, sans-serif', C.planet, { dx: 6, dy: 4 });
     }
-    if (fov < 0.35 && sky.bodies.Jupiter) this.jupiterMoons(view, sky, sel);
+    if (!st.away && fov < 1.7 && sky.bodies.Jupiter) this.jupiterMoons(view, sky, sel);
 
     // constellation names
-    if (st.layers.cnames && fov > 8) {
+    if (st.layers.cnames && dayDim < 0.7 && fov > 8) {
       const a = fov > 140 ? 0.55 : 1;
       g.globalAlpha = a * (1 - dayDim * 0.5);
       for (const c of cat.constellations) {
@@ -112,37 +113,37 @@ export class Overlay {
         const s = this.eq(view, sky, c.v, 0);
         if (!s) continue;
         const name = fov < 30 ? c.name.toUpperCase().split('').join(' ') : c.name;
-        this.label(name, s[0], s[1], fov < 30 ? '500 11px "Barlow Semi Condensed", sans-serif' : 'italic 400 14px Spectral, serif', C.cname, { align: 'center', dy: 0 });
+        this.label(name, s[0], s[1], fov < 30 ? '500 11px Inter, sans-serif' : 'italic 16px "Instrument Serif", serif', C.cname, { align: 'center', dy: 0 });
         this.hits.push([s[0], s[1], 26, c, 5]);
       }
       g.globalAlpha = 1;
     }
 
     // deep-sky objects
-    if (st.layers.dsos) {
+    if (st.layers.dsos && dayDim < 0.7) {
       const magLim = fov > 100 ? 4.5 : fov > 50 ? 6 : fov > 20 ? 8 : 12;
       for (const d of cat.dsos) {
-        if ((d.mag ?? 9) > magLim && fov > 20) continue;
+        if (d.extra ? fov > 75 && !/^(Sgr|M87|Cygnus)/.test(d.id) : (d.mag ?? 9) > magLim && fov > 20) continue;
         const s = this.eq(view, sky, d.v, 10);
         if (!s) continue;
         const size = this.dsoSize(d, view);
         // Let survey photographs breathe: large symbols fade once imagery is showing.
         g.globalAlpha = st.img > 0.5 && size > 30 ? 0.3 : 1;
-        this.dsoSymbol(s[0], s[1], d, size);
+        if (!(st.img > 0.3 && d.deep?.r && size > 12)) this.dsoSymbol(s[0], s[1], d, size);
         g.globalAlpha = 1;
         this.hits.push([s[0], s[1], Math.max(10, size), d, 2]);
         if (d === sel) continue;
-        if (fov < 70 || (d.mag ?? 9) < 4.6) {
+        if (fov < 70 || d.extra || (d.mag ?? 9) < 4.6) {
           const messier = d.id.startsWith('M ');
-          const text = !d.name ? d.id : messier ? (fov < 40 ? `${d.id} ${d.name}` : d.id) : d.name;
-          this.label(text, s[0] + size * 0.75, s[1] - size * 0.2, '500 11.5px Barlow, sans-serif', C.dso, { dx: 5, dy: 4 });
+          const text = d.extra || !d.name ? d.id : messier ? (fov < 40 ? `${d.id} ${d.name}` : d.id) : d.name;
+          this.label(text, s[0] + size * 0.75, s[1] - size * 0.2, '500 11.5px Inter, sans-serif', C.dso, { dx: 5, dy: 4 });
         }
       }
     }
 
     // star labels and hit targets (named, bright enough for this field)
     const labelMag = Math.min(6.2, 1.6 + 2.4 * Math.log10(120 / Math.max(fov, 1)));
-    const hitMag = Math.min(6.5, 3 + 2.8 * Math.log10(120 / Math.max(fov, 1)));
+    const hitMag = Math.min(8.6, 3 + 2.8 * Math.log10(120 / Math.max(fov, 1)));
     for (const s of cat.stars) {
       if (s.mag > hitMag) break; // sorted by magnitude
       if (s.mag > st.limMag + 0.3) break;
@@ -154,12 +155,30 @@ export class Overlay {
       if (!st.layers.snames || s === sel || s.mag > labelMag || !(s.name || (fov < 40 && s.desig))) continue;
       const text = s.name || cat.prettyDesig(s.desig).split(' ')[0];
       g.globalAlpha = s.mag < 1 ? 1 : 0.85;
-      this.label(text, p[0], p[1], s.name ? '400 12.5px Barlow, sans-serif' : '400 12px Spectral, serif', C.star);
+      this.label(text, p[0], p[1], s.name ? '400 12.5px Inter, sans-serif' : '14px "Instrument Serif", serif', C.star);
       g.globalAlpha = 1;
     }
 
-    if (st.focus) this.focusMarker(view, sky, st.focus);
-    if (sel && selPos) this.targetMarker(selPos, sel, cat);
+    if (st.focus && !st.away) this.focusMarker(view, sky, st.focus);
+    if (st.cover) this.hits = this.hits.filter(h => Math.hypot(h[0] - st.cover[0], h[1] - st.cover[1]) > st.cover[2]);
+    for (const m of st.marks ?? []) this.worldMark(m);
+    if (st.lock) this.lockMark(st.lock);
+    if (st.away) return;
+    if (sel && selPos) { this.hits.push([selPos.x, selPos.y, Math.max(12, selPos.r), sel, 3]); this.targetMarker(selPos, sel, cat); }
+  }
+
+  /** A neighbor of the world being visited. */
+  worldMark(m) {
+    const x = m.x * this.W, y = m.y * this.H, g = this.g;
+    this.hits.push([x, y, Math.max(16, m.r), m.obj, 60]);
+    if (m.r < 5) { g.strokeStyle = 'rgba(200, 214, 240, 0.4)'; g.lineWidth = 1; g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.stroke(); }
+    this.label(m.name, x + Math.max(9, Math.min(m.r, 200) * 0.72), y - Math.max(3, Math.min(m.r, 200) * 0.72), '500 12.5px Inter, sans-serif', 'rgba(226, 233, 248, 0.92)', { dx: 5, dy: -2, force: true });
+  }
+  /** What further zooming will head for. */
+  lockMark(l) {
+    const g = this.g, a = Math.min(1, (performance.now() - l.at) / 260), r = 15 + 14 * (1 - a) ** 2; g.strokeStyle = `rgba(238, 226, 204, ${(0.75 * a).toFixed(3)})`; g.lineWidth = 1.2; g.beginPath();
+    for (let i = 0; i < 4; i++) { const t = i * Math.PI / 2 + Math.PI / 4; g.moveTo(l.x + Math.cos(t - 0.32) * r, l.y + Math.sin(t - 0.32) * r); g.arc(l.x, l.y, r, t - 0.32, t + 0.32); }
+    g.stroke();
   }
 
   objScreen(view, sky, cat, o) {
@@ -174,6 +193,7 @@ export class Overlay {
     return { x: s[0], y: s[1], r, below: s[2] < 0 };
   }
   dirOf(sky, cat, o) {
+    if (o.kind === 'star' && o.v) return o.v;
     if (o.kind === 'star') return [cat.starPos[o.i * 3], cat.starPos[o.i * 3 + 1], cat.starPos[o.i * 3 + 2]];
     if (o.kind === 'dso' || o.kind === 'constellation' || o.kind === 'point') return o.v;
     if (sky.bodies[o.name]) return sky.bodies[o.name].eqj;
@@ -190,7 +210,9 @@ export class Overlay {
     g.strokeStyle = C.dso; g.lineWidth = 1;
     g.beginPath();
     const t = d.type;
-    if (t === 'oc' || t === 'as') { g.setLineDash([2, 2.5]); g.arc(x, y, r, 0, Math.PI * 2); }
+    if (t === 'bh' || t === 'qso') { r = 6; g.strokeStyle = 'rgba(255, 214, 160, 0.95)'; g.arc(x, y, r * 0.55, 0, Math.PI * 2); g.moveTo(x - r * 1.5, y + r * 0.5); g.quadraticCurveTo(x, y + r * 1.1, x + r * 1.5, y - r * 0.5); }
+    else if (t === 'lens') { r = Math.max(7, r); g.strokeStyle = 'rgba(170, 196, 255, 0.95)'; g.arc(x, y, r, -0.5, 1.4); g.moveTo(x + Math.cos(2.4) * r, y + Math.sin(2.4) * r); g.arc(x, y, r, 2.4, 4.6); g.moveTo(x + 1.5, y); g.arc(x, y, 1.5, 0, Math.PI * 2); }
+    else if (t === 'oc' || t === 'as') { g.setLineDash([2, 2.5]); g.arc(x, y, r, 0, Math.PI * 2); }
     else if (t === 'gc') { g.arc(x, y, r, 0, Math.PI * 2); g.moveTo(x - r, y); g.lineTo(x + r, y); g.moveTo(x, y - r); g.lineTo(x, y + r); }
     else if (['s', 'e', 'g', 'i', 's0', 'sd', 'gg'].includes(t)) { g.setLineDash([5, 3]); g.arc(x, y, r, 0, Math.PI * 2); } // no position angles in the catalog, so no implied orientation
     else if (t === 'pn') { g.arc(x, y, r * 0.6, 0, Math.PI * 2); g.moveTo(x + r, y); g.lineTo(x + r * 0.6, y); g.moveTo(x - r, y); g.lineTo(x - r * 0.6, y); }
@@ -214,7 +236,7 @@ export class Overlay {
           vecFromRaDec(seg[i][0], seg[i][1], a); vecFromRaDec(seg[i + 1][0], seg[i + 1][1], b);
           const ang = Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
           // shorten each end so lines do not run through the stars themselves
-          const gap = Math.min(0.32, (fov > 60 ? 0.9 : fov > 20 ? 0.5 : 0.18) * DEG / Math.max(ang, 1e-6));
+          const gap = Math.min(0.32, 9 / view.pxPerDeg() * DEG / Math.max(ang, 1e-6));
           const steps = Math.max(1, Math.ceil(ang * RAD / 3));
           pts.length = 0;
           for (let k = 0; k <= steps; k++) {
@@ -242,7 +264,7 @@ export class Overlay {
       const p = view.project(horFromAzAlt(az, 0), this.p);
       if (p[2] < -0.3 || p[0] < -20 || p[0] > this.W + 20 || p[1] < -20 || p[1] > this.H + 20) continue;
       g.strokeStyle = C.horizon; g.beginPath(); g.moveTo(p[0], p[1] - (major ? 7 : 4)); g.lineTo(p[0], p[1]); g.stroke();
-      this.label(COMPASS[i], p[0], p[1] + (major ? 18 : 15), major ? '600 13px "Barlow Semi Condensed", sans-serif' : '600 11px "Barlow Semi Condensed", sans-serif', major ? C.cardinal : 'rgba(216,162,94,0.6)', { align: 'center', dy: 0, force: true });
+      this.label(COMPASS[i], p[0], p[1] + (major ? 18 : 15), major ? '600 13px Inter, sans-serif' : '600 11px Inter, sans-serif', major ? C.cardinal : 'rgba(196,206,224,0.6)', { align: 'center', dy: 0, force: true });
     }
   }
 
@@ -278,7 +300,7 @@ export class Overlay {
     for (let alt = Math.ceil(lo / step) * step; alt <= hi; alt += step) {
       const p = view.project(horFromAzAlt(view.az, alt), this.p);
       if (p[2] < 0 || p[1] < 30 || p[1] > this.H - 30) continue;
-      this.label(`${fmtNum(alt)}°`, p[0], p[1], '500 11px Barlow, sans-serif', C.azLab, { dx: 4, dy: -3 });
+      this.label(`${fmtNum(alt)}°`, p[0], p[1], '500 11px Inter, sans-serif', C.azLab, { dx: 4, dy: -3 });
     }
   }
 
@@ -313,12 +335,12 @@ export class Overlay {
       if (!s) continue;
       const h = (((ra % 360) + 360) % 360) / 15;
       const txt = Math.abs(h - Math.round(h)) < 1e-6 ? `${Math.round(h) % 24}h` : `${Math.floor(h)}h${String(Math.round((h % 1) * 60)).padStart(2, '0')}m`;
-      this.label(txt, s[0], s[1], '500 11px Barlow, sans-serif', C.eqLab, { dx: 4, dy: 12 });
+      this.label(txt, s[0], s[1], '500 11px Inter, sans-serif', C.eqLab, { dx: 4, dy: 12 });
     }
     for (let dec = Math.ceil(lo / step) * step; dec <= hi; dec += step) {
       const s = this.eq(view, sky, vecFromRaDec(cRa, dec), -20, false);
       if (!s) continue;
-      this.label(`${dec > 0 ? '+' : dec < 0 ? '−' : ''}${fmtNum(Math.abs(dec))}°`, s[0], s[1], '500 11px Barlow, sans-serif', C.eqLab, { dx: 4, dy: -3 });
+      this.label(`${dec > 0 ? '+' : dec < 0 ? '−' : ''}${fmtNum(Math.abs(dec))}°`, s[0], s[1], '500 11px Inter, sans-serif', C.eqLab, { dx: 4, dy: -3 });
     }
   }
 
@@ -329,7 +351,7 @@ export class Overlay {
       if (!s) continue;
       g.fillStyle = m.farSide ? 'rgba(236,230,218,0.55)' : 'rgba(236,230,218,0.95)';
       g.beginPath(); g.arc(s[0], s[1], 1.8, 0, Math.PI * 2); g.fill();
-      this.label(m.name, s[0], s[1], '500 11px Barlow, sans-serif', 'rgba(236,230,218,0.75)', { dx: 5, dy: -5 });
+      this.label(m.name, s[0], s[1], '500 11px Inter, sans-serif', 'rgba(236,230,218,0.75)', { dx: 5, dy: -5 });
     }
   }
 
@@ -345,8 +367,8 @@ export class Overlay {
       g.stroke();
     }
     const name = o.kind === 'star' ? cat.starLabel(o) : o.kind === 'dso' ? (o.name || o.id) : o.name;
-    this.label(name, p.x, p.y + Math.max(r, 6) + 16, 'italic 500 15px Spectral, serif', C.target, { align: 'center', dy: 0, force: true });
-    if (p.below) this.label('below the horizon', p.x, p.y + Math.max(r, 6) + 31, '500 11px Barlow, sans-serif', 'rgba(241,197,138,0.75)', { align: 'center', dy: 0, force: true });
+    this.label(name, p.x, p.y + Math.max(r, 6) + 16, '19px "Instrument Serif", serif', C.target, { align: 'center', dy: 0, force: true });
+    if (p.below) this.label('below the horizon', p.x, p.y + Math.max(r, 6) + 31, '500 11px Inter, sans-serif', 'rgba(238,226,204,0.75)', { align: 'center', dy: 0, force: true });
   }
 
   focusMarker(view, sky, f) {
@@ -354,12 +376,12 @@ export class Overlay {
     const s = this.eq(view, sky, f.v, 0, false);
     if (!s) return;
     const g = this.g;
-    g.strokeStyle = 'rgba(241,197,138,0.8)'; g.lineWidth = 1;
+    g.strokeStyle = 'rgba(238,226,204,0.8)'; g.lineWidth = 1;
     for (let i = 0; i < 12; i++) {
       const a = i / 12 * Math.PI * 2;
       g.beginPath(); g.moveTo(s[0] + Math.cos(a) * 10, s[1] + Math.sin(a) * 10); g.lineTo(s[0] + Math.cos(a) * (i % 3 ? 22 : 30), s[1] + Math.sin(a) * (i % 3 ? 22 : 30)); g.stroke();
     }
-    this.label(f.label, s[0], s[1] + 46, '500 12px Barlow, sans-serif', C.target, { align: 'center', dy: 0, force: true });
+    this.label(f.label, s[0], s[1] + 46, '500 12px Inter, sans-serif', C.target, { align: 'center', dy: 0, force: true });
   }
 
   /** Nearest pickable object to a screen point. */

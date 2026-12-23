@@ -1,0 +1,139 @@
+// What a thing is, in plain words and numbers, and how to get to it.
+import { describe, blackbody, PC_KM, PC_LY } from './physics.js?v=430b849635';
+import { poleOf } from './galaxy.js?v=0e151ddf9a';
+import { solarSystem, otherSystem, drawFamily } from './system.js?v=b937a0aa7f';
+import { seedOf } from './identify.js?v=2a23b575a2';
+
+const AU = 1.495979e8, LY = 9.4607e12;
+const big = (v, d = 3) => v >= 1e12 ? `${+(v / 1e12).toPrecision(d)} trillion` : v >= 1e9 ? `${+(v / 1e9).toPrecision(d)} billion` : v >= 1e6 ? `${+(v / 1e6).toPrecision(d)} million` : (+v.toPrecision(d)).toLocaleString('en-US', { maximumFractionDigits: v < 10 ? 2 : v < 100 ? 1 : 0 });
+export const distance = km => km > LY * 0.4 ? `${big(km / LY)} light‑years` : km > AU * 0.2 ? `${big(km / AU)} AU` : km >= 1 ? `${big(km)} km` : `${big(km * 1000)} m`;
+export const lightYears = pc => `${big(pc * PC_LY)} light‑years`;
+const hue = T => T < 3900 ? 'red' : T < 5300 ? 'orange' : T < 6000 ? 'yellow' : T < 7400 ? 'yellow-white' : T < 10000 ? 'white' : 'blue-white';
+const cap = s => s[0].toUpperCase() + s.slice(1);
+export const css = T => { const c = blackbody(T).map(v => Math.round(255 * Math.pow(v, 1 / 2.2))); return `rgb(${c})`; };
+
+function starKind(f) {
+  if (/^D/.test(f.spect)) return 'White dwarf, the ember of a dead star';
+  if (f.R > 100 && f.L > 8000) return cap(hue(f.T)) + ' supergiant';
+  if (f.R > 6 && f.T < 7000) return cap(hue(f.T)) + ' giant';
+  if (f.L > 5e4) return cap(hue(f.T)) + ' supergiant';
+  if (f.T < 3950) return 'Red dwarf';
+  if (f.T < 5250) return 'Orange dwarf';
+  if (f.T < 6050 && f.R < 1.5) return 'Sun-like star';
+  return cap(hue(f.T)) + ' star, burning hydrogen';
+}
+function eraOf(pc, year) {
+  const ly = pc * PC_LY;
+  if (ly > 20000) return `The light arriving tonight set out ${big(ly, 2)} years ago.`;
+  const y = Math.round(year - ly);
+  return y > 0 ? `The light arriving tonight set out around the year ${y}.` : `The light arriving tonight set out around ${1 - y} BC.`;
+}
+/** Two discs at the same scale. */
+function besideSun(f) {
+  if (f.R < 1.02 && f.R > 0.98) return '';
+  const c = css(f.T), s = '#ffe9c4', W = 268, H = 74, bigger = f.R > 1;
+  const R = bigger ? Math.min(29, 0) || (f.R > 8 ? 120 : 29) : 29 * f.R, S = bigger ? R / f.R : 29, x = f.R > 8 ? W - R + 74 : W - 60, y = H / 2;
+  return `<svg class="beside" viewBox="0 0 ${W} ${H}" role="img" aria-label="Size next to the Sun"><circle cx="34" cy="${y}" r="${Math.max(0.6, S)}" fill="${s}"/><circle cx="${x}" cy="${y}" r="${Math.max(0.6, R)}" fill="${c}"/>
+    <text x="${Math.max(34 + S, 34) + 10}" y="${y + 4}">the Sun</text>${S < 0.6 ? `<text x="44" y="${y + 19}">enlarged</text>` : ''}</svg>`;
+}
+
+/** How fast a horizon spins: c³/(2GM) · a/(1+√(1−a²)) turns, said in a way that means something. */
+function turns(a, mass) {
+  const hz = a / (2 * (1 + Math.sqrt(1 - a * a))) / (4.925e-6 * mass) / (2 * Math.PI), s = 1 / hz;
+  return hz >= 1 ? `${big(hz, 2)} times a second` : s < 5400 ? `once every ${big(s / 60, 2)} minutes` : s < 172800 ? `once every ${big(s / 3600, 2)} hours` : `once every ${big(s / 86400, 2)} days`;
+}
+export function axisOf(toward, tilt, turned) {
+  const n = Math.hypot(toward[0], toward[1]), north = [-toward[2] * toward[0] / n, -toward[2] * toward[1] / n, n], east = [-toward[1] / n, toward[0] / n, 0], a = turned * Math.PI / 180, i = tilt * Math.PI / 180;
+  return toward.map((v, k) => -v * Math.cos(i) + (north[k] * Math.cos(a) + east[k] * Math.sin(a)) * Math.sin(i));
+}
+
+/** The black holes in the middles of galaxies: millions of Suns, measured from how fast stars and gas circle them
+ * (Kormendy & Ho 2013; Saglia+ 2016; M 32 van den Bosch & de Zeeuw 2010; M 106 Humphreys+ 2013). 0: looked for, and not there. */
+const HEARTS = { 'M 31': 140, 'M 32': 2.5, 'M 33': 0, 'M 110': 0, 'M 49': 2400, 'M 58': 70, 'M 59': 390, 'M 60': 4700, 'M 61': 5, 'M 64': 1.6, 'M 66': 8, 'M 77': 8, 'M 81': 65, 'M 82': 30, 'M 84': 930, 'M 88': 15, 'M 89': 500, 'M 94': 6.8, 'M 96': 77, 'M 104': 660, 'M 105': 420, 'M 106': 38, 'NGC 5128': 57, 'NGC 1300': 76, 'NGC 1365': 4.5 };
+const BRIGHT = { 'M 77': 0.9, 'NGC 1365': 0.8, 'NGC 5128': 0.4, 'M 106': 0.3, 'M 51': 0.4, 'M 88': 0.4 }, JETS = { 'NGC 5128': 0.8, 'M 84': 0.7, 'M 106': 0.3 };
+export function heartOf(o) {
+  const d = o.deep; if (o.kind !== 'dso' || !d?.r || !/^(s|e|i|sd|s0|g)$/.test(o.type)) return null;
+  if (o.id === 'M 87') return { known: 'M87*' };
+  const seed = seedOf(o.id), said = HEARTS[o.id];
+  if (said === 0 || (said === undefined && (o.type === 'sd' || o.type === 'i' || d.r < 2500))) return { none: said === 0 ? 'Astronomers looked for a black hole in its middle and found none.' : 'No black hole is known in its middle; galaxies this small often have none.' };
+  if (o.heart) return o.heart;
+  const mass = 1e6 * (said ?? Math.max(0.3, o.type === 'e' || o.type === 's0' ? 180 * (d.r / 12000) ** 1.8 : 22 * (d.r / 15000) ** 1.6 * (d.bulge ?? 0.06) / 0.07) * (0.7 + 0.6 * (seed % 100) / 100)), feed = BRIGHT[o.id] ?? 0;
+  return o.heart = { kind: 'dso', id: `Heart of ${o.name || o.id}`, name: 'The black hole at its center', type: 'bh', typeName: 'Black hole', extra: true, ra: o.ra, dec: o.dec, mag: null, dim: '', alt: '', v: o.v, inside: o,
+    deep: { pc: d.pc, z: d.z || undefined, mass, guess: said === undefined, puffy: feed ? 0 : 0.045, thin: feed, jet: JETS[o.id] ?? 0, hot: 9500, spin: 0.3 + (seed % 60) / 100, tilt: 20 + (seed >> 3) % 60, turned: (seed >> 5) % 360, feed: feed ? 'gas pouring in from its galaxy' : 'the little thin gas that reaches it',
+      known: `${said === undefined ? 'Its mass is estimated from the size of its galaxy.' : 'Its mass is measured from the stars and gas circling it.'} Its spin and tilt are unknown; those here are guesses.` } };
+}
+
+/** The worlds circling a star: ours, measured ones, or a family drawn from the statistics. */
+function familyOf(o, cat, facts, seed) {
+  if (o.system) return o.system;
+  const host = cat.hosts?.get(o.hip ? 'h' + o.hip : 'g' + o.gaia) ?? o.host;
+  const name = o.name || (o.desig && cat.prettyDesig(o.desig)) || o.label || (o.hip ? `HIP ${o.hip}` : 'This star');
+  return otherSystem(host ?? drawFamily(name, facts, seed), o, [...(o.v ?? cat.starPos.subarray(o.i * 3, o.i * 3 + 3))], cat.methods);
+}
+const count = n => ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'][n] ?? n;
+/** A planet or moon as something that can be chosen. */
+export function worldOf(system, body, star) {
+  return body.obj ??= star.kind === 'sun' && /^(Moon|Mercury|Venus|Mars|Jupiter|Saturn|Uranus|Neptune)$/.test(body.name) ? null : { kind: 'world', id: body.name, name: body.name, star, system, body, typeName: body.of ? 'Moon' : 'Planet' };
+}
+const span = d => d < 2 ? `${big(d * 24, 2)} hours` : d < 900 ? `${big(d, 3)} days` : `${big(d / 365.25, 3)} years`;
+function ground(b, system, ctx) {
+  const km = b.km, sun = system.star.name === 'Sun', across = `${big(km * 2)} km`;
+  const base = { scene: 'world', surface: 1, over: b.kind === 'air' && b.name !== 'Earth' ? 'above the clouds' : 'above the ground', tip: b.kind === 'air' ? 0.82 : 0.72, unit: km, arrive: b.rings ? 5.2 : 2.6, near: b.deep ? 0.2 : b.kind === 'air' ? 0.09 : 0.004, open: { system, body: b }, tint: b.bands ? `rgb(${b.bands[1].map(v => Math.round(110 + 145 * Math.pow(v, 1 / 2.2)))})` : { mars: '#ffc3a0', earth: '#bcd8ff', neptune: '#a8c4ff', uranus: '#c4eef4', io: '#f4e3a0', venus: '#ffe9bd', jupiter: '#ffdcb4', saturn: '#ffe7b8' }[b.map] ?? '#e6e2da' };
+  if (sun) return { ...base, kind: b.of ? b.of === 'Earth' ? 'Our moon' : `Moon of ${b.of}` : b.kind === 'air' && b.deep ? (km > 4e4 ? 'Gas giant' : 'Ice giant') : 'Rocky planet', stats: [['Across', across, b.name === 'Earth' ? '' : `${big(km / 6371, 2)} × Earth`], ...b.stats],
+    made: { moon: 'Color from NASA’s Lunar Reconnaissance Orbiter, relief from its laser altimeter. Craters smaller than about 4 km are simulated.', mars: 'Relief from the laser altimeter of Mars Global Surveyor. Craters finer than the map are simulated.', io: 'Mosaic from Galileo and Voyager (USGS).', europa: 'Mosaic from Galileo and Voyager (USGS). A patch near each pole was never photographed and is filled in.', ganymede: 'Mosaic from Galileo and Voyager (USGS). Patches near the poles were never photographed and are filled in.', callisto: 'Mosaic from Galileo and Voyager (USGS). Patches near the poles were never photographed and are filled in.', earth: 'Map from NASA imagery, with a typical day’s clouds.' }[b.map] ?? `Map by Solar System Scope from spacecraft images.${b.deep ? ' The finest wisps are simulated.' : ' The smallest craters are simulated.'}` };
+  if (b.crust) base.tint = `rgb(${(b.crust.sea > 0.4 ? b.crust.shelf : b.crust.tone).map(v => Math.round(110 + 145 * Math.pow(v, 1 / 2.2)))})`;
+  return { ...base, kind: system.drawn ? 'Imagined planet' : 'Planet of another star', lead: system.drawn ? 'Nobody has searched this star well enough to know. This is one family the statistics allow.' : `Found in ${b.year}${b.how ? ` by ${{ Transit: 'watching its star dim as it passed', 'Radial Velocity': 'the way it tugs its star', Imaging: 'photographing it beside its star', Microlensing: 'the way its gravity bent a farther star’s light', Astrometry: 'the way its star sways' }[b.how] ?? b.how.toLowerCase()}` : ''}.`,
+    stats: [['Size', `${b.guess ? '≈ ' : ''}${big(b.R, 2)} × Earth`, b.guess && !system.drawn ? 'estimated from its mass' : ''], ...(b.mass ? [['Weighs', `${system.drawn ? '≈ ' : ''}${big(b.mass, 2)} ${b.mass > 0.99 && b.mass < 1.01 ? 'Earth' : 'Earths'}`]] : []), ['Year', span(b.P)], ['Orbit', distance(b.a * AU), b.a < 0.38 ? 'inside where Mercury would be' : ''], ['Warmth', `≈ ${big(b.T - 273, 2).replace('-', '−')} °C`, b.T > 1300 ? 'hot enough to melt rock' : b.T > 240 && b.T < 320 ? 'water could be liquid, given the right air' : 'if it had no air']],
+    made: `${system.drawn ? 'Drawn from how often surveys find planets of each size, spacing and order around stars like this one' : 'Its orbit is measured, though not how it is turned on the sky'}. It is ${b.say}; its face is simulated.` };
+}
+
+/** Returns null for things that cannot be flown to. */
+export function visitOf(o, { cat, sky, time }) {
+  const year = new Date(time).getUTCFullYear(), seed = seedOf(o.id ?? o.i ?? o.name) % 99991 + 1;
+  if (o.kind === 'sun') {
+    const f = describe({ kind: 'sun' }), system = solarSystem(sky);
+    return { scene: 'star', surface: 1, unit: f.km, pc: sky.bodies.Sun.distKm / PC_KM, start: sky.bodies.Sun.distKm / f.km, arrive: 2.15, near: 4.5 / f.perRadius, tip: 0.4, system, open: { facts: f, seed: 11, system }, tint: css(f.T), kind: 'Our star', lead: 'Everything else here is measured against it.',
+      stats: [['Across', '1.39 million km', '109 Earths side by side'], ['Surface', '5,772 K', 'hot enough to boil any metal'], ['Granules', '1,400 km wide', 'each lives about ten minutes'], ['Light takes', '8.3 minutes', 'to reach you']], made: 'The surface is simulated: rising, crowding, splitting cells of hot gas at their measured size. It is not a photograph.' };
+  }
+  if (o.kind === 'star') {
+    const f = describe(o), system = familyOf(o, cat, f, seed), n = system.bodies.length, known = !f.far, about = f.measured ? '' : '≈ ';
+    return { scene: 'star', surface: 1, unit: f.km, pc: known ? o.dist : 500, start: (known ? o.dist : 500) * PC_KM / f.km, arrive: 2.15, near: 4.5 / f.perRadius, tip: 0.4, system, open: { facts: f, seed, system }, tint: css(f.T), kind: starKind(f),
+      lead: known ? eraOf(o.dist, year) : 'Nobody has measured how far away it is, so its size here is a guess from its color.', compare: besideSun(f),
+      stats: [['Distance', known ? lightYears(o.dist) : 'unknown'], ['Size', `${about}${big(f.R, 2)} × the Sun`, f.R > 215 ? 'it would swallow Earth’s orbit' : f.R > 83 ? 'it would swallow Mercury’s orbit' : `${big(f.km * 2)} km across`], ['Surface', `${about}${big(Math.round(f.T / 10) * 10, 4)} K`, `${hue(f.T)}${f.spect ? `, type ${f.spect}` : ''}`],
+        ['Gives off', `${about}${f.L < 0.01 ? +f.L.toPrecision(1) : big(f.L, 2)} × the Sun’s light`], ['Mass', `≈ ${big(f.M, 2)} × the Sun`], ['Cells', `≈ ${big(f.cellKm, 2)} km wide`, f.perRadius < 40 ? 'only a few cover the whole star' : 'boiling at the surface'], ['Planets', system.drawn ? n ? `${count(n)}, imagined` : 'none, in this draw' : `${count(n)} known`, system.drawn ? 'nobody has found any yet' : '']],
+      made: `The surface is simulated from the star’s ${f.measured ? 'measured' : 'estimated'} size, temperature and gravity. Nobody has photographed it this close.${system.drawn && n ? ' Its planets are drawn from how often surveys find each kind around stars like it.' : ''}` };
+  }
+  if (o.kind === 'world') {
+    const s = o.star.kind === 'sun', v = ground(o.body, o.system), pc = s ? Math.max(1e-9, Math.hypot(...o.body.p.map((x, i) => x - o.system.by.Earth.p[i])) / PC_KM) : describe(o.star).far ? 500 : o.star.dist;
+    return { ...v, system: o.system, pc, start: Math.max(v.arrive * 40, Math.min(1e9, pc * PC_KM / v.unit)) };
+  }
+  if (o.kind === 'planet' || o.kind === 'moon') {
+    const system = solarSystem(sky), b = system.by[o.name], far = sky.bodies[o.name].distKm; system.update(time);
+    return { ...ground(b, system), lead: b.name === 'Moon' ? 'The light you see left it 1.3 seconds ago.' : `Its light takes ${far / 299792 < 5400 ? `${big(far / 299792 / 60, 2)} minutes` : `${big(far / 299792 / 3600, 2)} hours`} to reach you.`, system, true: far, pc: far / PC_KM, start: far / b.km };
+  }
+  const d = o.deep; if (o.kind !== 'dso' || !d) return null;
+  const from = [['Distance', lightYears(d.pc)]], shift = d.z !== undefined && [[d.z < 0 ? 'Blueshift' : 'Redshift', `z = ${d.z < 0 ? '−' : ''}${Math.abs(d.z).toPrecision(3)}`, d.z < 0 ? `coming toward us at ${big(-d.z * 299792)} km/s` : d.z < 0.05 ? `moving away at ${big(d.z * 299792)} km/s` : `its light arrives stretched ${(1 + d.z).toFixed(2)} times`]];
+  const toward = [...o.v];
+  if (o.type === 'bh' || o.type === 'qso') {
+    const mass = d.mass ?? 5e8, km = 2.95325 * mass, spin = d.dark ? 0 : d.spin ?? 0.5 + (seed % 45) / 100, tilt = d.tilt ?? 15 + seed % 45;
+    // The axis: tilted from our line of sight, its near end pointing where the jet does. Past 90° it points away, and the gas turns clockwise.
+    const axis = axisOf(toward, tilt, d.turned ?? seed % 360), known = d.known ?? 'Its spin and tilt are unknown; those here are guesses.';
+    return { scene: 'hole', surface: 0.5, unit: km, pc: d.pc, start: d.pc * PC_KM / km, arrive: d.dark ? 11 : 27, near: 0.32, open: { spin, thin: d.dark ? 0 : d.thin ?? (d.puffy ? 0 : 1), puffy: d.puffy ?? 0, jet: d.jet ?? 0, radio: !!d.radio, hot: d.hot ?? 9000, gap: d.gap, outer: d.outer ?? 34, axis }, tint: d.dark ? '#cfd8ea' : css(Math.min(9000, d.hot ?? 9000)), kind: o.type === 'qso' ? 'Quasar: a feeding giant black hole' : d.dark ? 'Black hole, not feeding' : 'Black hole',
+      lead: d.dark ? 'Nothing glows here. You find it by the way it bends the stars behind it.' : o.type === 'qso' ? eraOf(d.pc, year).replace('set out', 'left the disc around it') : `Lit by ${d.feed}, heated as it spirals in.`,
+      stats: [...from, ['Mass', `${d.mass && !d.guess ? '' : '≈ '}${big(mass)} Suns`, d.guess ? 'estimated from its galaxy' : d.mass ? '' : 'typical for a quasar; not measured'], ['Horizon', `${distance(km * 2)} across`, km > AU * 30 ? 'wider than Neptune’s orbit' : km > 1e7 && km < 3e7 ? 'would fit inside Mercury’s orbit' : ''], ...(shift || []), ['Spin', d.dark ? 'not measured' : `${d.known && !/spin is a guess|unknown/.test(d.known) ? '' : '≈ '}${spin.toFixed(2)} of the limit`, d.dark ? '' : `its horizon turns ${turns(spin, mass)}`], ...(d.dark ? [] : [['Tilt', `${Math.round(tilt > 90 ? 180 - tilt : tilt)}° to our view`, tilt > 90 ? 'gas turns clockwise' : 'gas turns anticlockwise']])],
+      made: `Every ray is followed through curved, turning space (Kerr’s equations). ${known} ${d.radio ? 'It glows in radio waves, shown in the orange the Event Horizon Telescope uses; to your eye it would be faint. ' : ''}${d.dark ? 'The stars behind it are real.' : 'The pattern in the gas is simulated.'}` };
+  }
+  if (o.type === 'lens') {
+    const unit = d.r * 3.0857e13;
+    return { scene: 'lens', telescope: true, unit, pc: d.pc, start: d.seen / d.r, arrive: d.count === 1 ? 1.7 : 2.1, near: 0.95, open: { object: d, seed, z: d.z }, tint: '#ffdca8', kind: d.count ? 'Gravitational lens' : 'Galaxy cluster bending light', lead: 'Its gravity bends the light of galaxies far behind it into arcs. Fly toward it and watch the arcs shrink: the bend stays the same while the cluster grows.',
+      stats: [...from, ...(shift || []), ['Bends light by', `${(d.einstein * d.r / d.seen * 206265).toFixed(d.count === 1 ? 1 : 0)}″`, 'radius of its Einstein ring'], ['Drawn region', `${lightYears(d.r * 2)} across`]], made: 'The bending is calculated from the cluster’s measured strength. Which galaxies sit where, in front and behind, is simulated.' };
+  }
+  const unit = d.r * PC_KM, start = d.pc / d.r;
+  if (/^(s|e|i|sd|s0|g)$/.test(o.type)) return { scene: 'galaxy', unit, pc: d.pc, start, arrive: 2.7, near: 0.62, open: { object: { ...d, type: o.type }, seed, axis: poleOf(toward, d.ratio ?? 0.7, d.angle ?? 0), z: d.z ?? 0 }, tint: '#ffe2bb', kind: o.typeName, lead: d.unsure ? 'Its distance has not been measured; the one used here is a guess.' : eraOf(d.pc, year), hole: heartOf(o)?.none ? null : heartOf(o),
+    stats: [...from, ['Across', lightYears(d.r * 2), d.r > 20000 ? 'larger than the Milky Way' : ''], ...(d.z ? shift : []), ...(d.hubble ? [['Hubble type', d.hubble]] : []), ...(d.stars ? [['Stars weigh', `${big(d.stars * 1e10)} Suns`]] : [])],
+    made: `Its distance, size and tilt are ${d.guessed ? 'from the catalogue; its shape is a guess' : 'measured'}. ${/^(e|sd|s0)$/.test(o.type) ? 'Its individual stars are simulated.' : 'The arms are grown by a star-formation simulation, so individual stars and lanes are not the real ones.'} ${heartOf(o)?.none ?? ''}` };
+  const cluster = /^(gc|oc)$/.test(o.type);
+  return { scene: 'cloud', unit, pc: d.pc, start, arrive: o.type === 'gc' ? 1.5 : 2.3, near: 0.04, open: { object: { ...d, type: o.type }, seed, axis: poleOf(toward, 0.6, seed % 180) }, tint: cluster ? (o.type === 'gc' ? '#ffd9a8' : '#cfdcff') : '#ffb9b0', kind: o.typeName, lead: eraOf(d.pc, year),
+    stats: [...from, ['Across', lightYears(d.r * 2)], ...(d.age ? [['Age', d.age < 1 ? `${big(d.age * 1000, 2)} million years` : `${big(d.age, 2)} billion years`, d.age < 0.1 ? 'its hottest stars are still alive' : d.age > 5 ? 'only small, old stars are left' : '']] : [])],
+    made: cluster ? 'The real distance, size and age, filled with a simulated population of stars of that age.' : 'The real distance and size. The gas is simulated: oxygen glows teal nearest the hot stars, hydrogen and nitrogen red farther out.' };
+}

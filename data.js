@@ -28,7 +28,7 @@ window.SITE = {
       title: "Particle Life",
       blurb: "Dot-based simulation",
       role: "HTML + CSS + JS",
-      href: "/projects/particles/?v=7e09d9d7fc",
+      href: "/projects/particles/?v=d4f3e940e0",
       thumb: "/images/thumbnails/particle.png?v=7217b3649a",
       accent: "#6d5cff",
       date: "2026-07-25",
@@ -48,7 +48,7 @@ window.SITE = {
       title: "Cud",
       blurb: "Transformer model built within the restrictions of block-coding",
       role: "Scratch",
-      href: "https://scratch.mit.edu/projects/1362191743/",
+      href: "https://scratch.mit.edu/projects/1386471146/",
       thumb: "/images/thumbnails/cud.png?v=07676e8ff5",
       accent: "#e7b53a",
       date: "2026-06-05",
@@ -76,10 +76,10 @@ window.SITE = {
     },
     {
       title: "Orbitarium",
-      blurb: "Real-sky observatory & telescope",
-      role: "WebGL + Aladin Lite",
-      href: "/projects/orbitarium/?v=cafde7bd48",
-      thumb: "/images/thumbnails/orbitarium.webp?v=ff05ef641e",
+      blurb: "One zoom, from the night sky to any star, planet or black hole",
+      role: "WebGL2 · Simulation",
+      href: "/projects/orbitarium/?v=8fdc2fb37a",
+      thumb: "/images/thumbnails/orbitarium.webp?v=eb0ab79c15",
       accent: "#0b1424",
       date: "2026-11-04",
       tags: ["Astronomy", "Real data"]
@@ -117,65 +117,5 @@ window.SITE = {
 
   // Add { youtube: "<link>", title: "", year: "" } entries here and the
   // cassette shelf comes back by itself. Empty means no shelf.
-  theater: [],
-
-  // The toolkit's categories, in order. Each opens to show its tools. The ids
-  // are wired up in toolkit/toolkit.js.
-  tools: [
-    {
-      title: "PDF",
-      desc: "Merge, split, number, compress",
-      tools: [
-        { id: "pdf", title: "Organize pages", desc: "Merge files, reorder, rotate or remove pages." },
-        { id: "split", title: "Split", desc: "Save a range or break it into separate files." },
-        { id: "compress", title: "Compress", desc: "Shrink scans and photo-heavy PDFs." },
-        { id: "number", title: "Page numbers", desc: "Add numbers to any corner." },
-        { id: "mark", title: "Watermark", desc: "Set words across every page." },
-        { id: "render", title: "PDF to images", desc: "Save pages as PNG, JPEG or WebP." },
-        { id: "pdfword", title: "PDF to Word", desc: "Pull the text into an editable document." },
-        { id: "pdftext", title: "PDF to text", desc: "Copy out everything selectable." },
-        { id: "book", title: "Images to PDF", desc: "Bind photos and scans into one file." }
-      ]
-    },
-    {
-      title: "Convert files",
-      desc: "Word, Excel, CSV, Markdown, audio",
-      tools: [
-        { id: "doc", title: "Documents", desc: "Word, PDF, Markdown, HTML and text, any to any." },
-        { id: "sheet", title: "Spreadsheets", desc: "Excel, CSV, TSV and JSON, any to any." },
-        { id: "sound", title: "Audio to WAV", desc: "From MP3, M4A, OGG, FLAC or a video." },
-        { id: "subs", title: "Subtitles", desc: "SRT and WebVTT, with a time shift." }
-      ]
-    },
-    {
-      title: "Images",
-      desc: "Convert, resize, animate, sample",
-      tools: [
-        { id: "image", title: "Convert images", desc: "PNG, JPEG, WebP, GIF, BMP, ICO, from SVG too." },
-        { id: "shrink", title: "Resize & compress", desc: "Set a width and quality for a whole batch." },
-        { id: "anim", title: "Make a GIF", desc: "Turn a row of stills into an animation." },
-        { id: "icon", title: "Favicon", desc: "One .ico with every size a site needs." },
-        { id: "colors", title: "Color picker", desc: "Magnify a pixel, copy HEX, RGB or HSL." }
-      ]
-    },
-    {
-      title: "Text & data",
-      desc: "Count, clean, compare, encode",
-      tools: [
-        { id: "text", title: "Word count", desc: "Words, sentences and reading time." },
-        { id: "clean", title: "Clean up text", desc: "Change case, sort lines, drop duplicates." },
-        { id: "compare", title: "Compare text", desc: "See what changed between two versions." },
-        { id: "json", title: "JSON formatter", desc: "Validate, indent or minify." },
-        { id: "encode", title: "Encode & decode", desc: "Base64 and URL, both ways." }
-      ]
-    },
-    {
-      title: "Archives",
-      desc: "Pack and unpack ZIP files",
-      tools: [
-        { id: "zip", title: "Create ZIP", desc: "Pack any files into one." },
-        { id: "unzip", title: "Open ZIP", desc: "Look inside and take only what you need." }
-      ]
-    }
-  ]
+  theater: []
 };

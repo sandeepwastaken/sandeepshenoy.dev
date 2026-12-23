@@ -50,7 +50,7 @@ export const NOTES = {
   'NGC 104': '47 Tucanae: a brilliant southern globular cluster beside the Small Magellanic Cloud.',
   'PGC 17223': 'Large Magellanic Cloud: a satellite galaxy of the Milky Way about 160,000 light-years away.',
   'NGC 292': 'Small Magellanic Cloud: a dwarf galaxy about 200,000 light-years away.',
-  GC: 'The direction of the Milky Way’s centre, about 26,000 light-years away, hidden behind dust at visible wavelengths. Try the infrared or radio surveys here.',
+  GC: 'The direction of the Milky Way’s centre, about 26,000 light-years away, hidden behind dust at visible wavelengths.',
   'NGC 3372': 'Carina Nebula: a vast star-forming region containing the unstable star Eta Carinae.',
   'NGC 869': 'h Persei, half of the Double Cluster: two young open clusters about 7,500 light-years away.',
   'NGC 884': 'χ Persei, half of the Double Cluster in Perseus.',

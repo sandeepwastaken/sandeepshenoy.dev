@@ -1,0 +1,20 @@
+// The workshop: galaxies, clusters and nebulae are grown here, off the page's own thread.
+import { rng } from './engine.js?v=6b19234bb9';
+import { cluster, nebula } from './cloud.js?v=2dd4b44257';
+import { forgeGalaxy } from './galaxy.js?v=0e151ddf9a';
+
+import { scars, weather, crust } from './ground.js?v=c472a65266';
+
+onmessage = ({ data: { id, kind, object, seed, light } }) => {
+  let out;
+  if (kind === 'scars') out = { bytes: scars(rng(seed)) };
+  else if (kind === 'weather') out = { bytes: weather(object, rng(seed * 911 + 3)) };
+  else if (kind === 'crust') out = crust(object, rng(seed * 733 + 5));
+  else if (kind === 'galaxy') out = forgeGalaxy(object, rng(seed * 104729 + 7), light);
+  else {
+    const made = /^(gc|oc|as)$/.test(object.type) ? cluster(object, rng(seed * 7919 + 3)) : nebula(object, rng(seed * 7919 + 3));
+    out = { lights: made.lights.pack(), dark: made.dark?.n ? made.dark.pack() : null };
+  }
+  const move = [out.bytes?.buffer, out.slopes?.buffer, ...[out.lights, out.dark].flatMap(s => s ? [s.p.buffer, s.c.buffer, s.s.buffer] : [])].filter(Boolean);
+  postMessage({ id, ...out }, move);
+};
