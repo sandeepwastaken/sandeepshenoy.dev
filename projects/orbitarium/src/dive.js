@@ -1,9 +1,9 @@
 // The far half of the zoom: a real journey from Earth to the thing itself, with one number (u) for
 // how much of it is done. Only the thing is drawn here; the live sky stays behind it untouched.
-import { Engine, cross, unit } from './engine.js?v=f01916226a';
-import { PC_KM } from './physics.js?v=430b849635';
+import { Engine, cross, unit } from './engine.js?v=cd27b04083';
+import { PC_KM } from './physics.js?v=67a626209c';
 
-const SCENES = { star: () => import('./star.js?v=9b8731bb02'), hole: () => import('./hole.js?v=0c0312710e'), galaxy: () => import('./galaxy.js?v=6e4d66aced'), cloud: () => import('./cloud.js?v=2dd4b44257'), lens: () => import('./lens.js?v=fd37dd1f82'), world: () => import('./worlds.js?v=3e03d79196'), neutron: () => import('./neutron.js?v=8459b1935d') };
+const SCENES = { star: () => import('./star.js?v=d32b55f061'), hole: () => import('./hole.js?v=310f3dcb7f'), galaxy: () => import('./galaxy.js?v=6e4d66aced'), cloud: () => import('./cloud.js?v=2dd4b44257'), lens: () => import('./lens.js?v=dfd98dd8fb'), world: () => import('./worlds.js?v=366afecba1'), neutron: () => import('./neutron.js?v=e0691714a5') };
 const NAMES = { star: 'Star', hole: 'Hole', galaxy: 'Galaxy', cloud: 'Cloud', lens: 'Lens', world: 'World', neutron: 'Neutron' };
 const FOLDS = 15, QUICK = 0.2, OPEN = 0.35;
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
@@ -37,10 +37,32 @@ export class Dive {
     await scene.open({ ...visit.open, at: toward.map(v => v * visit.pc), facing: n, from: visit.start });
     if (turn !== this.turn) return false;
     up = square(up, n);
-    this.first = visit;
-    Object.assign(this, { visit, stage: scene, n, up, right: cross(up, n), u: 0, goal: 0, on: true, lean: 0, spin: [0, 0], flight: null, toward: [...toward], home: { n: [...n], up: [...up] }, held: null, hopped: false, look: null });
+    this.first = visit; this.bend = null;
+    // Straight to a planet: on the way in the path bends round to its lit side, before it comes near the star.
+    if (visit.sunny && (visit.open.body || visit.system?.mates)) { const Q = this.beside(visit) ?? visit.open.body.p, a = Math.hypot(...Q), hi = Math.min(60 * a, 0.3 * visit.start * visit.unit); const to = this.litSide(n, Q, visit); this.bend = { to, up: this.holeUp(to, Q, visit), hi: Math.log(hi), lo: Math.log(Math.min(2.5 * a, hi / 20)) }; }
+    Object.assign(this, { visit, stage: scene, n, up, right: cross(up, n), u: 0, goal: 0, on: true, lean: 0, spin: [0, 0], flight: null, toward: [...toward], home: { n: [...n], up: [...up] }, held: null, hopped: false, look: null, turnedBy: 0 });
     return true;
   }
+  /** Of the other suns of a system, the one nearest to the one being visited. */
+  partner(v) {
+    const m = v?.scene === 'star' && v.system?.mates; if (!m) return null; const own = v.open.body, P = own?.p ?? [0, 0, 0], here = own ? own.orbit : null;
+    const all = m.stars.filter(s => s !== own).map(s => ({ s, d: Math.hypot(...s.p.map((x, i) => x - P[i])) })); if (own) all.push({ s: null, d: Math.hypot(...P) }); all.sort((a, b) => a.d - b.d);
+    const x = all[0]; return { p: x.s?.p ?? [0, 0, 0], orbit: (x.s ?? own).orbit };
+  }
+  /** From that neighbor to the sun being visited. */
+  beside(v) { const p = this.partner(v)?.p, P = v?.open.body?.p ?? [0, 0, 0]; return p ? P.map((x, i) => x - p[i]) : null; }
+  /** Over the day side, with the sun off to one side so that the ground has shape. */
+  litSide(n, Q, v = this.visit) {
+    if (this.beside(v)) {      // one sun of several: seen from where the nearest of the others stands beside it in the sky
+      const d = Math.hypot(...Q) / v.unit, w = unit(Q.map(x => -x)), z = this.partner(v).orbit.z, side = unit(cross(z, w)), far = v.arrive + 1, want = this.size[1] > this.size[0] ? 0.5 : 0.47; let t = 0.4; while (t < 1.5 && Math.atan2(d * Math.sin(t), d * Math.cos(t) + far) < want) t += 0.02;
+      return unit(w.map((x, i) => -x * Math.cos(t) - side[i] * Math.sin(t) + z[i] * 0.07));
+    }
+    if (v?.open.hole) {      // over a blanet's thin crescent, with its black hole beside it in the sky
+      const s = unit(Q.map(x => -x)), z = v.open.body.pole, side = unit(cross(z, s)), a = 0.42, tip = 0.12; return unit(s.map((x, i) => -x * Math.cos(a) - side[i] * Math.sin(a) + z[i] * tip));
+    }
+    const sun = unit(Q.map(v => -v)), ang = Math.acos(clamp(dot(n, sun), -1, 1)); return ang < 0.05 ? n : unit(blend(sun, n, clamp(ang, 0.7, 0.95) / ang)); }
+  /** Held so that a blanet's black hole stands to the right, clear of the card (above, on a tall screen). */
+  holeUp(n, Q, v) { const s = square(Q.map(x => -x), n); return !v.open.hole && !this.beside(v) ? null : this.size && this.size[1] > this.size[0] ? s : cross(n, s); }
   /** Leave for another member of the same family without going home first. */
   async hop(visit, ms) {
     const turn = this.turn = (this.turn ?? 0) + 1, scene = await this.scene(visit.scene), was = this.visit;
@@ -51,9 +73,8 @@ export class Dive {
     await scene.open({ ...visit.open, at: this.toward.map(v => v * visit.pc), facing: n, from: visit.start });
     if (turn !== this.turn || !this.on) return false;
     const from = { look: e.look, up: e.up, alt: Math.max(visit.near, far / visit.unit - 1) };
-    // Arrive over the lit side with the sun off to one side, so that the ground has shape.
-    const sun = visit.open.body ? unit(Q.map(v => -v)) : n, ang = Math.acos(clamp(dot(n, sun), -1, 1)), over = visit.open.body ? ang < 0.05 ? n : unit(blend(sun, n, clamp(ang, 0.7, 0.95) / ang)) : n;
-    const up = square(dot(e.up, over) ** 2 > 0.97 ? e.look : e.up, over);
+    const near = this.beside(visit), over = near || visit.open.body ? this.litSide(n, near ?? Q, visit) : n;
+    const up = (near || visit.open.body) && this.holeUp(over, near ?? Q, visit) || square(dot(e.up, over) ** 2 > 0.97 ? e.look : e.up, over);
     Object.assign(this, { visit, stage: scene, n: over, up, right: cross(up, over), lean: 0, spin: [0, 0], hopped: !again, look: { ...from, n, t: 0, s: ms / 1000 }, flight: null });
     this.u = this.goal = this.there;
     return true;
@@ -114,6 +135,7 @@ export class Dive {
     if (f) { f.t += dt; const t = clamp(f.t / f.s), e = t * t * t * (t * (6 * t - 15) + 10); this.u = f.from + (f.to - f.from) * e; if (t >= 1) this.flight = null; }
     else this.u += (this.goal - this.u) * (1 - Math.exp(-dt * 9));
     this.u = clamp(this.u, -0.01, 1);
+    if (f && f.to > f.from && this.bend && !this.hopped && !L) { const B = this.bend, k = ease(B.hi, B.lo, Math.log(this.km)); if (k > 0) { const way = this.turnedBy ?? 0; if (k > way) { const n = blend(this.n, B.to, clamp((k - way) / Math.max(1e-6, 1 - way))); this.up = square(B.up ? blend(this.up, B.up, clamp((k - way) / Math.max(1e-6, 1 - way))) : this.up, n); this.n = n; this.right = cross(this.up, n); this.turnedBy = k; } } }
     // Jets and beams stand upright: on the way in, and ever after, the view rolls until the axis does.
     const v = this.visit, pole = v?.open.axis;
     if (pole && !this.held && !L && /^(hole|neutron)$/.test(v.scene) && this.u > 0.14) {

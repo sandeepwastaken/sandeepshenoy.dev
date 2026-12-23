@@ -2,9 +2,10 @@
 // other stars, placed by their measured orbits. Everything is in kilometers from the star,
 // along the sky's own axes (J2000), so one camera can fly between any two of them.
 import { AE, RADIUS_KM } from './astro.js?v=8054998e71';
-import { rng, cross, unit } from './engine.js?v=f01916226a';
-import { realRings, maybeRings } from './rings.js?v=dfac6583e9';
-import { describe, blackbody } from './physics.js?v=430b849635';
+import { rng, cross, unit } from './engine.js?v=cd27b04083';
+import { realRings, maybeRings } from './rings.js?v=8fc8dcf9a2';
+import { moonsOf } from './moons.js?v=43705c6b92';
+import { describe, blackbody } from './physics.js?v=67a626209c';
 
 export const AU = 149597870.7, EARTH_KM = 6371;
 const T0 = Date.UTC(2000, 0, 1, 12), DAY = 86400e3;
@@ -14,7 +15,7 @@ const color = hex => [0, 2, 4].map(i => Math.pow(parseInt(hex.slice(i, i + 2), 1
 const OURS = [
   { name: 'Mercury', kind: 'rock', craters: 1, tint: [0.62, 0.56, 0.5], map: 'mercury', stats: [['Day', '176 Earth days', 'sunrise to sunrise'], ['Year', '88 days'], ['Ground', '−170 to 430 °C', 'no air to even it out'], ['Gravity', '0.38 × Earth’s']] },
   { name: 'Venus', kind: 'air', tint: [0.98, 0.93, 0.8], map: 'venus', sky: [1, 0.9, 0.62, 0.008], stats: [['Day', '117 Earth days', 'sunrise to sunrise, and it turns backwards'], ['Year', '225 days'], ['Ground', '465 °C', 'under clouds of sulfuric acid'], ['Gravity', '0.91 × Earth’s']] },
-  { name: 'Earth', kind: 'air', tint: [1.6, 1.5, 1.42], map: 'earth', sky: [0.32, 0.56, 1, 0.012], stats: [['Day', '24 hours'], ['Year', '365.26 days'], ['Ground', '15 °C on average'], ['People', 'about 8 billion', 'you are one of them']] },
+  { name: 'Earth', kind: 'air', tint: [1, 1, 1], map: 'earth', slopes: 'earth-slopes', cloud: [1, 0, 1, 1], mist: [0.97, 0.97, 0.97], haze: [0.052, 0.112, 0.26, 0.0016], sky: [0.32, 0.56, 1, 0.012], stats: [['Day', '24 hours'], ['Year', '365.26 days'], ['Ground', '15 °C on average'], ['People', 'about 8 billion', 'you are one of them']] },
   { name: 'Mars', kind: 'rock', craters: 0.4, tint: [0.92, 0.72, 0.56], map: 'mars', slopes: 'mars-slopes', sky: [0.95, 0.7, 0.5, 0.006], stats: [['Day', '24 h 40 min'], ['Year', '687 days'], ['Ground', '−63 °C on average'], ['Gravity', '0.38 × Earth’s']] },
   { name: 'Jupiter', kind: 'air', deep: 1, tint: [1, 0.95, 0.88], map: 'jupiter', sky: [0.8, 0.72, 0.6, 0.004], stats: [['Day', '9 h 56 min', 'the shortest of all'], ['Year', '11.9 years'], ['Cloud tops', '−110 °C'], ['Weighs', '318 Earths'], ['Rings', 'faint dust', 'knocked off its small inner moons']] },
   { name: 'Saturn', kind: 'air', deep: 1, tint: [1, 0.96, 0.86], map: 'saturn', sky: [0.9, 0.82, 0.62, 0.004], rings: [1.239, 2.27], stats: [['Day', '10 h 33 min'], ['Year', '29.4 years'], ['Cloud tops', '−140 °C'], ['Rings', '280,000 km across', 'and about ten meters thick']] },
@@ -69,28 +70,28 @@ function turned(name, t) {
 const pick = (next, list) => { let t = next() * list.reduce((a, x) => a + x[0], 0); for (const x of list) if ((t -= x[0]) <= 0) return x; return list.at(-1); };
 // Seas: [how likely, what to say, deep water, shallows]. Water takes the color of whatever is dissolved, floating or living in it.
 const WATER = [
-  [3, 'blue seas', '0b2748', '2f7f94'], [2, 'green seas, full of dissolved iron, like the young Earth’s', '0c3a2c', '4f9a6c'], [1.6, 'turquoise seas, milky with rock flour', '1f6d78', '8fd0c4'],
-  [1.4, 'purple seas, colored by microbes that catch light with retinal', '2e1740', '8a4f8e'], [1.4, 'rust-red seas, thick with iron oxide', '3d120c', 'a04a2a'], [1.4, 'black seas, dark with tar', '08090c', '2c2a28'], [1, 'olive seas, crowded with something like algae', '23300e', '7d8a35']];
+  [3, 'blue seas', '0b2748', '2f7f94'], [2, 'green seas, full of dissolved iron, like the young Earth’s', '0f4d37', '55a874'], [1.6, 'turquoise seas, milky with rock flour', '1f6d78', '8fd0c4'],
+  [1.4, 'purple seas, colored by microbes that catch light with retinal', '4a1f68', '9d55a4'], [1.4, 'rust-red seas, thick with iron oxide', '66200f', 'b0522c'], [1.4, 'black seas, dark with tar', '08090c', '2c2a28'], [1, 'olive seas, crowded with something like algae', '44591a', '8d9c3a']];
 // Bare ground: basalt, rust, ochre, pale salt and clay, ash, olivine, wine-dark oxide.
 const SOIL = ['3a3a3d', '9a5233', 'b98a4e', 'd6cdbb', '6b655f', '7b7f55', '6d3b3a', 'c79c86', '54606b'];
 // Whatever catches a star's light for a living, if anything does. Under a red dwarf it would have to be nearly black (Kiang et al. 2007).
 const LEAVES = { red: ['14100f', '2a1420', '1c2018'], sun: ['3c4a1e', '7a3b1c', '5b2a4a', '8a7a2a', '2c4a3a'] };
 const SKIES = { thin: ['6ea0ff', 'a8c4ff'], wet: ['6b9dff', '8fc0ff', 'b7c9e6', '9fd6cf', 'c9b3e6'], haze: ['ffb765', 'e8a27a', 'd9c08a'] };
-function rocky(R, T, next, star) {
-  const one = list => color(list[Math.floor(next() * list.length)]), soil = one(SOIL), other = one(SOIL), tone = soil.map((v, i) => v * 0.75 + other[i] * 0.25), other2 = other.map((v, i) => v * 0.7 + soil[i] * 0.3), heavy = R > 0.7, sky = (list, thick) => [...one(list), thick];
+function rocky(R, T, next, star, wet) {
+  const one = list => color(list[Math.floor(next() * list.length)]), soil = one(SOIL), other = one(SOIL), tone = soil.map((v, i) => v * 0.75 + other[i] * 0.25), other2 = other.map((v, i) => v * 0.7 + soil[i] * 0.3), heavy = R > 0.7 || wet, sky = (list, thick) => [...one(list), thick];
   const base = { kind: 'rock', tint: [1, 1, 1], craters: 0.75, sky: null }, land = { tone, other: other2, grain: 0.45 + 1.1 * next() }, clouds = (much, c) => ({ cloud: [much, next(), next() < 0.5 ? -1 : 1, next() < 0.5 ? -1 : 1], mist: c });
   // Titan's weather: methane rains, runs and pools under orange smog.
   if (T > 78 && T < 128 && heavy && next() < 0.55) return { ...base, kind: 'ice', say: 'drawn here like a great Titan, with seas of liquid methane', craters: 0.1, crust: { ...land, tone: color('a8743a'), other: color('6e4a28'), sea: 0.1 + 0.55 * next(), deep: color('120c08'), shelf: color('4a3018'), rain: 1, ice: 0 }, sky: sky(SKIES.haze, 0.022), ...clouds(0.25 + 0.4 * next(), color('e8b878')) };
   if (T < 190) { const stain = pick(next, [[2, 'cd'], [1.5, 'c9a78c'], [1, 'a9bccb'], [1, 'b9776a']])[1]; return { ...base, kind: 'ice', say: 'probably rock under ice', craters: 0.55, crust: { ...land, tone: color(stain === 'cd' ? 'd3d9dd' : stain), other: color('8d8f96') } }; }
   // Sulfur melts at 115 °C and boils at 445 °C: a dry, hot world can have seas of it.
   if (T > 390 && T < 700 && next() < 0.45) return { ...base, say: 'drawn here with seas of molten sulfur', craters: 0.25, crust: { ...land, tone: color('c7a63c'), other: color('6a4a22'), sea: 0.08 + 0.4 * next(), deep: color('5a1408'), shelf: color('d8781c'), rain: 0.35, ice: 0 }, sky: sky(['e6cf7a', 'f0b060'], 0.011), ...clouds(0.15 + 0.6 * next(), color('efe0a0')) };
-  if (T > 345 || T < 205 || !heavy || next() < 0.22) return { ...base, say: 'probably bare rock', crust: land };
-  if (next() < 0.26) return { ...base, say: 'drawn here dry, under thin air', craters: 0.3, crust: { ...land, rain: 0.5, ice: Math.max(0, Math.min(0.6, (300 - T) / 110 * next())) }, sky: sky(next() < 0.5 ? SKIES.haze : SKIES.thin, 0.006), ...clouds(0.3 * next(), color('e8dccb')) };
+  if (T > 345 || T < 205 || !heavy || !wet && next() < 0.22) return { ...base, say: 'probably bare rock', crust: land };
+  if (!wet && next() < 0.26) return { ...base, say: 'drawn here dry, under thin air', craters: 0.3, crust: { ...land, rain: 0.5, ice: Math.max(0, Math.min(0.6, (300 - T) / 110 * next())) }, sky: sky(next() < 0.5 ? SKIES.haze : SKIES.thin, 0.006), ...clouds(0.3 * next(), color('e8dccb')) };
   // Heavy enough to hold air and neither too hot nor too cold: water may lie on it, in any amount and color.
-  const [, words, deep, shelf] = pick(next, WATER), kind = next(), sea = kind < 0.2 ? 0.985 : kind < 0.45 ? 0.05 + 0.2 * next() : 0.35 + 0.5 * next(), alive = next() < 0.3, eye = star.locked && T < 290 && next() < 0.7;
-  return { ...base, say: `drawn here with ${sea > 0.95 ? 'an ocean over everything: ' : ''}${sea > 0.95 ? words.replace('seas', 'water') : words}${alive ? ', and land dark with something like plants' : ''}${eye ? '. One side always faces its star, so only a round eye has thawed' : ''}`, craters: sea > 0.95 ? 0 : 0.1,
+  const [, words, deep, shelf] = pick(next, WATER), kind = next(), sea = kind < 0.25 ? 1 : kind < 0.45 ? 0.05 + 0.2 * next() : 0.35 + 0.5 * next(), alive = next() < 0.3, eye = star.locked && T < 290 && next() < 0.7;
+  return { ...base, sort: sea > 0.95 ? 'ocean' : 'earth', say: `drawn here with ${sea > 0.95 ? 'an ocean over everything: ' : ''}${sea > 0.95 ? words.replace('seas', 'water') : words}${alive && sea <= 0.95 ? ', and land dark with something like plants' : ''}${eye ? '. One side always faces its star, so only a round eye has thawed' : ''}${wet && R >= 1.75 ? `. At this size it is ${R < 2.5 ? 'as likely' : 'far more likely'} to be wrapped in deep gas; solid ground is the hopeful guess` : ''}`, craters: sea > 0.95 ? 0 : 0.1,
     crust: { ...land, grain: kind > 0.8 ? 0.35 : land.grain, sea, deep: color(deep), shelf: color(shelf), leaf: alive ? one(star.T < 4000 ? LEAVES.red : LEAVES.sun) : null, rain: 0.6 + 0.4 * next(), eye: eye ? 0.02 + 0.4 * next() : 0, ice: Math.max(0, Math.min(0.72, (292 - T) / 95 * (0.5 + 0.7 * next()))) },
-    sky: sky(next() < 0.2 ? SKIES.haze : SKIES.wet, 0.007 + 0.006 * next()), ...clouds(0.35 + 0.65 * next() ** 0.7, next() < 0.7 ? [0.82, 0.82, 0.82] : one(['ecd9c2', 'e3c9d8', 'cfe0d6', 'e6d9a8'])) };
+    sky: sky(next() < 0.2 ? SKIES.haze : SKIES.wet, 0.007 + 0.006 * next()), ...clouds(0.4 + 0.6 * next() ** 0.7, next() < 0.7 ? [0.82, 0.82, 0.82] : one(['ecd9c2', 'e3c9d8', 'cfe0d6', 'e6d9a8'])) };
 }
 // Clouds a giant can wear, by how warm they are. First the pale zones, then the dark belts, then what shows in the storms and gaps.
 const VEILS = {
@@ -111,9 +112,21 @@ function giant(R, T, next, star) {
     glow: name === 'vapor' ? Math.min(1, (T - 1200) / 1300) : 0,
     sky: { neptune: [0.6, 0.75, 0.9, 0.012], ammonia: [0.9, 0.8, 0.62, 0.004], water: [0.75, 0.86, 1, 0.005], clear: [...bands[2], 0.008], alkali: [0.6, 0.5, 0.5, 0.008], vapor: [1, 0.62, 0.42, 0.012] }[name] };
 }
-function looks(R, T, next, name, star) {
+/** What a world of some size and warmth looks like. Some that hold water are still young enough inside for lava as well. */
+export function looks(R, T, next, name, star) {
+  const luck = rng([...name].reduce((h, c) => (Math.imul(h, 37) + c.charCodeAt(0)) | 0, 9) >>> 1); luck();
+  // Under heavy air water stays liquid far above 100 °C.
+  const steamy = R > 0.6 && R < 1.9 && T >= 345 && T < 640 && luck() < 0.2, face = steamy ? rocky(R, 330, next, star, true) : faceOf(R, T, next, name, star);
+  if (steamy ? !face.crust?.sea : face.sort !== 'earth' || luck() > 0.16) return face;
+  if (face.sort === 'ocean') { face.sort = 'earth'; face.crust.sea = 0.6; }
+  face.crust.molten = 0.05 + 0.12 * luck(); face.lava = 0.7; face.crust.ice = Math.min(face.crust.ice ?? 0, 0.2); face.say = `${face.say.replace('an ocean over everything: ', '').replace(/ water$/, ' seas')}, and lava running down to them${steamy ? '. Heavy air keeps the water from boiling' : ''}`;
+  return face;
+}
+function faceOf(R, T, next, name, star) {
   // Hubble saw this one's color: deep blue, from glassy rain (Evans et al. 2013).
   if (name === 'HD 189733 b') return { kind: 'air', say: 'deep blue: Hubble measured its color', deep: 1, bands: ['2c4f9a', '4a74bd', '1b356f'].map(color), air: { jets: 7, reach: 0.08, rough: 0.5, storms: 2, streaks: 0.4 }, sky: [0.35, 0.55, 1, 0.008] };
+  // Land and sea can turn up on fairly large worlds, if the warmth is right. The larger, the longer the odds; past four Earths there is always deep gas.
+  if (T > 205 && T < 345) { const luck = rng([...name].reduce((h, c) => (Math.imul(h, 33) + c.charCodeAt(0)) | 0, 5) >>> 1), odds = R <= 0.7 ? 0.35 : R < 1.75 ? 0 : R < 2.5 ? 0.4 : R < 4 ? 0.12 : 0; luck(); if (luck() < odds) return rocky(R, T, next, star, true); }
   if (R < 1.75) {
     if (T > 1000) return { kind: 'rock', say: 'rock, hot enough to melt in places', craters: 0.5, tint: [1, 1, 1], crust: { tone: [0.10 + 0.05 * next(), 0.08, 0.072], other: [0.05, 0.045, 0.045], grain: 0.4 + next(), molten: 0.04 + 0.5 * Math.min(1, (T - 1000) / 1300) * (0.5 + next()) }, lava: Math.min(1, (T - 900) / 900) };
     return rocky(R, T, next, star);
@@ -152,28 +165,36 @@ export function drawFamily(name, facts, seed) {
   kept.forEach((p, i) => (p[0] = 'bcdefghijklmnop'[i]));
   return { n: name, s: [facts.T, facts.R, facts.M], w: kept, drawn: true };
 }
-/** host: a row of planets.json. o: the star it belongs to. toward: the way to it from here. */
-export function otherSystem(host, o, toward, methods) {
+/** host: a row of planets.json. o: the star it belongs to. toward: the way to it from here. heart: { facts, axis } when it is a black hole they circle. */
+export function otherSystem(host, o, toward, methods, heart, mates) {
   if (o.system) return o.system;
-  const seed = [...host.n].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7), next = rng(seed), facts = describe(o), M = host.s[2] ?? facts.M;
+  const seed = [...host.n].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7), next = rng(seed), facts = heart?.facts ?? describe(o), M = host.s[2] ?? facts.M;
   // How the orbits are turned on the sky is unknown; how far they tip toward us often is.
   const spin = next() * 6.283, north = unit([-toward[2] * toward[0], -toward[2] * toward[1], 1 - toward[2] ** 2]), east = cross(north, toward), across = north.map((v, i) => v * Math.cos(spin) + east[i] * Math.sin(spin)), tipped = host.w.find(p => p[6])?.[6] ?? 55 + 30 * next();
-  const bodies = host.w.map(([name, R, mass, P, a, e, incl, teq, year, how], k) => {
+  // Beside another star only some orbits last. Known planets are where they are; imagined ones keep to those.
+  const rows = mates && host.drawn ? host.w.filter(p => mates.holds(p[4])).map((p, i) => ['bcdefghijklmnop'[i], ...p.slice(1)]) : host.w;
+  const bodies = rows.map(([name, R, mass, P, a, e, incl, teq, year, how], k) => {
     a ??= P ? Math.cbrt(M * (P / 365.25) ** 2) : 1; P ??= 365.25 * Math.sqrt(a ** 3 / M); e ??= 0;
     const guess = !R || host.drawn; R ??= mass ? (mass < 2 ? mass ** 0.28 : mass < 130 ? 0.81 * mass ** 0.59 : 12.5) : 2;
     const T = teq ?? 278.5 * Math.pow(facts.L, 0.25) / Math.sqrt(a) * 0.93, i = (incl ?? tipped) * Math.PI / 180;
-    const z = unit(toward.map((v, j) => -v * Math.cos(i) + cross(across, toward)[j] * Math.sin(i))), x = across, y = cross(z, x), turn = next() * 6.283, start = next();
-    name = name.replace(`${host.n} `, ''); const own = Math.abs(seed) % 9973 + k * 17, hoop = maybeRings(`${host.n} ${name}`, R, T, P, own), side = hoop && x.map((v, j) => v * Math.cos(hoop.leanTo) + y[j] * Math.sin(hoop.leanTo)); return { name: `${host.n} ${name}`, short: name, km: R * EARTH_KM, R, mass, P, a, e, T, year, how: methods?.[how], guess, est: !teq, x, y, z, turn, start, seed: Math.abs(seed) % 9973 + k * 17, ...looks(R, T, next, `${host.n} ${name}`, { T: facts.T, locked: P < 40 }), p: [0, 0, 0], frame: ID9, ...hoop, pole: hoop ? unit(z.map((v, j) => v * Math.cos(hoop.lean) + side[j] * Math.sin(hoop.lean))) : z };       // rings lie over its equator, which leans
+    // Round a black hole they keep to the plane its gas turns in, near enough.
+    let z = unit(toward.map((v, j) => -v * Math.cos(i) + cross(across, toward)[j] * Math.sin(i))), x = across; if (heart) { const side = unit(cross(heart.axis, across)), front = cross(side, heart.axis), t = next() * 6.283; z = unit(heart.axis.map((v, j) => v + 0.05 * (side[j] * Math.cos(t) + front[j] * Math.sin(t)))); x = unit(cross(side, z)); }
+    const y = cross(z, x), turn = next() * 6.283, start = next();
+    name = name.replace(`${host.n} `, '').replace(/^.+ (?=[b-p]$)/, ''); const own = Math.abs(seed) % 9973 + k * 17, face = looks(R, T, next, `${host.n} ${name}`, { T: facts.T, locked: P < 40 }), hoop = maybeRings(`${host.n} ${name}`, R, T, heart ? 99 : P, own, face.sort === 'earth'), side = hoop && x.map((v, j) => v * Math.cos(hoop.leanTo) + y[j] * Math.sin(hoop.leanTo)); return { name: `${host.n} ${name}`, short: name, km: R * EARTH_KM, R, mass, P, a, e, T, year, how: methods?.[how], guess, est: !teq, x, y, z, turn, start, seed: Math.abs(seed) % 9973 + k * 17, ...face, p: [0, 0, 0], frame: ID9, ...hoop, pole: hoop ? unit(z.map((v, j) => v * Math.cos(hoop.lean) + side[j] * Math.sin(hoop.lean))) : z };       // rings lie over its equator, which leans
   });
+  for (const b of bodies.slice()) bodies.push(...moonsOf(b, M, { T: facts.T, locked: false }, looks));
   const at = (b, m) => { let E = m; for (let i = 0; i < 9; i++) E -= (E - b.e * Math.sin(E) - m) / (1 - b.e * Math.cos(E)); const u = b.a * AU * (Math.cos(E) - b.e), v = b.a * AU * Math.sqrt(1 - b.e * b.e) * Math.sin(E), c = Math.cos(b.turn), s = Math.sin(b.turn); return [0, 1, 2].map(i => b.x[i] * (u * c - v * s) + b.y[i] * (u * s + v * c)); };
-  return o.system = { owner: o, name: host.n, drawn: host.drawn,  star: { name: host.n, km: facts.km, facts, T: facts.T }, bodies, by: Object.fromEntries(bodies.map(b => [b.name, b])), ms: NaN,
+  const past = (b, ms) => ((ms - T0) / DAY / b.P + b.start) % 1 * 6.28318530718;
+  return o.system = { owner: o, name: host.n, drawn: host.drawn,  hole: heart ? { ...heart } : null, mates, star: { name: mates && mates.count > 1 && !/ [A-D][a-z]?\d?$/.test(host.n) ? `${host.n} ${mates.label}` : host.n, km: facts.km, facts, T: facts.T, glow: facts.glow }, bodies, by: Object.fromEntries(bodies.map(b => [b.name, b])), ms: NaN,
     update(ms) {
-      if (Math.abs(ms - this.ms) < 400) return; this.ms = ms;
+      if (Math.abs(ms - this.ms) < 400) return; this.ms = ms; mates?.move(ms);
       for (const b of bodies) {
-        b.p = at(b, ((ms - T0) / DAY / b.P + b.start) % 1 * 6.28318530718);
+        b.p = at(b, past(b, ms)); const pair = !b.parent && mates && (b.round ??= mates.round(b.a) ?? 0); if (pair) b.p = b.p.map((v, i) => v + pair.c[i]); if (b.parent) b.p = b.p.map((v, i) => v + b.parent.p[i]);
+        // Moons turn one face to their planet; those caught far out tumble as they please.
+        if (b.parent && !b.wild) { b.frame = facing(b.pole, unit(b.parent.p.map((v, i) => v - b.p[i]))); continue; }
         const sunward = unit(b.p.map(v => -v));      // close in, one side always faces the star
         if (b.P < 40) b.frame = facing(b.pole, sunward); else { const w = (ms / DAY * (24 / (10 + b.seed % 18))) % 1 * 6.283, y = cross(b.z, b.x); b.frame = facing(b.pole, b.x.map((v, i) => v * Math.cos(w) + y[i] * Math.sin(w))); }
       }
     },
-    path(b) { return b.way ??= Array.from({ length: 161 }, (_, i) => at(b, i / 160 * 6.28318530718)); } };
+    path(b) { b.way ??= Array.from({ length: 161 }, (_, i) => at(b, i / 160 * 6.28318530718)); const c = b.parent?.p ?? (b.round ? b.round.c : null); return c ? b.way.map(p => [p[0] + c[0], p[1] + c[1], p[2] + c[2]]) : b.way; } };
 }

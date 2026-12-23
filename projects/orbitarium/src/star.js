@@ -2,9 +2,9 @@
 // and the stars behind all come from its position. Lengths are in stellar radii.
 import { ACROSS } from './convection.js?v=0649119364';
 import { compileAll, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
-import { Worlds } from './worlds.js?v=3e03d79196';
-import { rng, cross, unit, wrap } from './engine.js?v=f01916226a';
-import { blackbody } from './physics.js?v=430b849635';
+import { Worlds } from './worlds.js?v=366afecba1';
+import { rng, cross, unit, wrap } from './engine.js?v=cd27b04083';
+import { blackbody } from './physics.js?v=67a626209c';
 
 const SPOTS = 22, LOOPS = 9;
 // How finely each use of the maps repeats, as multiples of the convection tile.
@@ -31,12 +31,12 @@ vec3 turn(vec3 p, int f) { return f == 0 ? p.yzx : f == 1 ? p.zxy : p; }      //
 // pattern stays sharp however close the camera gets.
 vec2 place(vec3 p, vec3 dn, int f, int s) {
   vec3 a = turn(p, f), b = turn(uN, f), d = turn(dn, f);
-  float k = uTile * SC[s];
+  float k = uTile * SC[s]; vec2 apart = vec2(43.381, 17.617) * float(f);      // or a corner would show one patch three times, turned
   if (dot(dn, dn) < 0.01 && abs(b.z) > 0.35) {
     vec2 q = (d.xy * b.z - b.xy * d.z) / (b.z * (b.z + d.z)), q0 = b.xy / b.z;
-    return uBase[s * 3 + f] + atan(q / (1.0 + q0 * (q0 + q))) * k;
+    return uBase[s * 3 + f] + atan(q / (1.0 + q0 * (q0 + q))) * k + apart;
   }
-  return atan(a.xy / a.z) * k;
+  return atan(a.xy / a.z) * k + apart;
 }
 float lodFor(float foot, int s, float size) { return log2(max(foot * uTile * SC[s] * size, 1e-6)); }
 
@@ -102,9 +102,8 @@ void main() {
     vec3 dn = uAlt * uN + rd * t, p = uN + dn;
     vec3 w = abs(p);
     int f = w.x > w.y && w.x > w.z ? 0 : w.y > w.z ? 1 : 2;
-    float first = max(w.x, max(w.y, w.z)), second = max(min(w.x, w.y), max(min(w.x, w.z), min(w.y, w.z)));
-    int g = f == 0 ? (w.y > w.z ? 1 : 2) : f == 1 ? (w.x > w.z ? 0 : 2) : (w.x > w.y ? 0 : 1);
-    float seam = 0.5 + 0.5 * smoothstep(0.0, 0.07, first - second);
+    // Near an edge of the cube two faces share the gas, near a corner all three: each fades out before another takes over.
+    float first = max(w.x, max(w.y, w.z)); vec3 share = smoothstep(vec3(first - 0.13 - 0.34 * uSoft), vec3(first), w); share /= share.x + share.y + share.z; float keep = 1.0 / sqrt(dot(share, share));
     float mu = max(-dot(normalize(p), rd), 0.02), foot = t * uPixel / sqrt(mu);
     vec4 sp = spots(p, dn, f, foot);
     hit = true;
@@ -130,19 +129,20 @@ void main() {
     } else if (d1 > 0.0) { dn = uAlt * uN + rd * t1; p = uN + dn; }
     else hit = false;
     if (hit) {
-      G = gas(p, dn, f, foot);
-      if (seam < 1.0) { Gas H = gas(p, dn, g, foot); G = Gas(mix(H.edge, G.edge, seam), mix(H.heat, G.heat, seam), mix(H.warm, G.warm, seam)); }
-      vec3 n = normalize(p);
-      if (bump > 0.0) {
-        // Lean the surface by the slope of the gas.
-        vec3 e1 = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0, 1, 0) : vec3(1, 0, 0))), e2 = cross(n, e1);
-        float h = max(foot * 1.5, 0.035 / uCells), h0 = rise(G);
-        float hx = rise(gas(p + e1 * h, dn + e1 * h, f, foot)) - h0, hy = rise(gas(p + e2 * h, dn + e2 * h, f, foot)) - h0;
-        n = normalize(n - (e1 * hx + e2 * hy) * bump / h * 0.9);
+      vec3 n = normalize(p), e1 = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0, 1, 0) : vec3(1, 0, 0))), e2 = cross(n, e1), all = vec3(0.0), net = vec3(0.0), meso = vec3(0.0);
+      float fine = 0.0, h = max(foot * 1.5, 0.035 / uCells); vec2 slope = vec2(0.0);
+      for (int k = 0; k < 3; k++) {
+        float part = share[k]; if (part < 0.002) continue;
+        Gas H = gas(p, dn, k, foot); all += part * vec3(H.edge, H.heat, H.warm);
+        if (bump > 0.0) { float h0 = rise(H); slope += part * vec2(rise(gas(p + e1 * h, dn + e1 * h, k, foot)) - h0, rise(gas(p + e2 * h, dn + e2 * h, k, foot)) - h0); }
+        fine += part * ((textureLod(uHeat, place(p, dn, k, 2), lodFor(foot, 2, float(textureSize(uHeat, 0).x))).r - 0.5) * 0.5 + (textureLod(uHeat, place(p, dn, k, 3), lodFor(foot, 3, float(textureSize(uHeat, 0).x))).r - 0.5) * 0.3);
+        net += part * varied(place(p, dn, k, 1), lodFor(foot, 1, float(textureSize(uMap, 0).x)), 0.0);
+        meso += part * varied(place(p, dn, k, 4), lodFor(foot, 4, float(textureSize(uMap, 0).x)) + uSoft * 4.6, 0.0);
       }
+      // Mixing dulls: what is lost in contrast is given back.
+      G = Gas(all.x, 0.55 + (all.y - 0.55) * keep, 0.5 + (all.z - 0.5) * keep); fine *= keep; meso.g = 0.55 + (meso.g - 0.55) * keep; net.g = 0.55 + (net.g - 0.55) * keep;
+      if (bump > 0.0) n = normalize(n - (e1 * slope.x + e2 * slope.y) * bump / h * 0.9);      // lean the surface by the slope of the gas
       float mn = clamp(-dot(n, rd), 0.0, 1.0);
-      float fine = (textureLod(uHeat, place(p, dn, f, 2), lodFor(foot, 2, float(textureSize(uHeat, 0).x))).r - 0.5) * 0.5
-                 + (textureLod(uHeat, place(p, dn, f, 3), lodFor(foot, 3, float(textureSize(uHeat, 0).x))).r - 0.5) * 0.3;
       // Hot gas domes up, brightest a little inside its edge, and falls away softly into the lanes.
       float lane = 1.0 - exp(-pow(max(G.edge, 0.0) / (0.085 + uSoft * 0.2), 1.35)), rim = lane * exp(-pow((G.edge - 0.17) / 0.1, 2.0));
       float cell = mix(0.36 + 0.3 * uSoft, 0.82, lane) * (0.72 + 0.46 * G.heat) + 0.13 * rim * (0.4 + G.heat) + (G.warm - 0.5) * (0.62 - 0.2 * uSoft) + fine * (0.42 - 0.3 * uSoft);
@@ -151,8 +151,6 @@ void main() {
       cell = mix(0.74, cell, max(uSoft, smoothstep(18.0, 80.0, seen)));
       float i = mix(0.78, cell, uConvective);
       // Cells gather into larger ones, whose borders glow with magnetism, most toward the edge.
-      vec3 net = varied(place(p, dn, f, 1), lodFor(foot, 1, float(textureSize(uMap, 0).x)), 0.0);
-      vec3 meso = varied(place(p, dn, f, 4), lodFor(foot, 4, float(textureSize(uMap, 0).x)) + uSoft * 4.6, 0.0);
       i *= 1.0 + uNet * ((net.g - 0.55) * 0.07 + ((meso.g - 0.55) * 0.12 + (smoothstep(0.0, 0.12, meso.r) - 0.85) * 0.05) * smoothstep(5.0, 40.0, seen)
          + (1.0 - smoothstep(0.0, 0.1, net.r)) * (0.02 + 0.2 * pow(1.0 - mn, 2.0))
          + sp.w * smoothstep(0.35, 0.75, meso.g + 0.3 - net.r * 0.6) * (0.03 + 0.3 * pow(1.0 - mn, 1.5)));
@@ -190,43 +188,54 @@ void main() {
   o = vec4(col * uGain, hit ? cover : 0.0) * uShow;
 }`;
 
-// Arcs of plasma held up by magnetic fields: beads running along bundles of field lines, each
-// line rooted in a pair of spots.
+// Arcs of plasma held up by magnetic fields. Over each pair of spots stands an arcade: a dozen or so bundles of thin
+// tubes of hot gas. The tubes of a bundle rise together, fan apart toward the top and draw in again at the feet, each lit in its own way and for its own time. Gas that cools at the top rains down both legs.
+const STRANDS = 260, JOINTS = 44;
 const ARC_VS = `#version 300 es
 precision highp float;
-uniform vec4 uA[${LOOPS}], uB[${LOOPS}];      // feet, and (height, age)
+uniform vec4 uA[${LOOPS}], uB[${LOOPS}];      // feet, and (height, brightness)
 uniform vec3 uRight, uUp, uLook, uN;
 uniform float uAlt, uTime, uDpr, uScale;
-uniform vec2 uTan;
-out float glow;
+uniform vec2 uTan, uSize;
+out float across, glow, cool;
 float h(float n) { n = fract(n * 0.1031); n *= n + 33.33; return fract(n * (n + n)); }
+float drift(float x, float k) { float i = floor(x), t = x - i; t = t * t * (3.0 - 2.0 * t); return mix(h(i * 1.7 + k * 61.3), h((i + 1.0) * 1.7 + k * 61.3), t); }
+float bundle(float id) { return floor(id / 20.0) * 17.0 + 900.0; }
+vec3 on(float s, int i, float id, out float arch) {
+  vec3 A = uA[i].xyz, B = uB[i].xyz, mid = normalize(A + B), apart = A - B, along = normalize(apart), side = normalize(cross(mid, along)); float w = length(apart);
+  float g = bundle(id), th = 3.14159265 * s, c = cos(th); arch = sin(th);
+  float fan = 0.3 + 0.7 * arch, r1 = clamp(h(g + 3.0) + (h(id + 3.0) - 0.5) * 0.2 * fan, 0.0, 1.1), r2 = h(g + 5.0) - 0.5 + (h(id + 5.0) - 0.5) * 0.13 * fan, r3 = h(g + 7.0) - 0.5 + (h(id + 7.0) - 0.5) * 0.25, r4 = h(g + 13.0) + (h(id + 13.0) - 0.5) * 0.3 * arch;
+  // Low ones stand close over the line between the spots; tall ones reach round them. The whole row is sheared.
+  float span = 0.42 + 0.85 * r1 * r1, own = h(float(i) + 0.5) - 0.5;
+  float x = 0.5 * span * c + r3 * 0.07 + (drift(s * 2.0 + g, g) - 0.5) * 0.09 * arch;
+  float y = r2 * (1.0 + 0.6 * arch) + own * 0.5 * c + own * 0.4 * arch * arch * span + (drift(s * 2.5 + g * 3.0, g + 9.0) - 0.5) * 0.12 * arch;
+  float up = w * span * (0.36 + 0.17 * min(uA[i].w / w, 2.0)) * (0.88 + 0.24 * r4) * pow(arch, 0.8) * (1.0 + 0.03 * (drift(uTime * 0.25 + g, g) - 0.5));
+  return normalize(mid + (along * x + side * y) * w) * (1.0 + up);
+}
 void main() {
-  int strand = gl_VertexID / 160, i = gl_InstanceID;
-  float id = float(strand) + float(i) * 71.0;
-  float s = (float(gl_VertexID % 160) + fract(uTime * (0.35 + 0.5 * h(id)) + h(id + 9.0))) / 160.0;
-  vec3 A = uA[i].xyz, B = uB[i].xyz, mid = normalize(A + B), across = A - B, side = normalize(cross(mid, across));
-  float w = length(across), r1 = h(id + 3.0) - 0.5, r2 = h(id + 5.0) - 0.5, r3 = h(id + 7.0);
-  // A dipole's field line, leaning and loosened a little differently in every strand.
-  float up = uA[i].w * (0.45 + 0.75 * r3 * r3), arch = 4.0 * s * (1.0 - s);
-  vec3 p = mix(A, B, s + arch * (0.5 - s) * 0.35 * (1.0 - r3)) + across * r1 * 0.24
-    + side * w * (r2 * (0.12 + 0.5 * arch) + 0.25 * (h(float(i) + 0.5) - 0.5) * arch * arch);
-  p = normalize(p) * (1.0 + up * pow(arch, 0.72));
-  vec3 d = p - (1.0 + uAlt) * uN;
-  float far = length(d), f = dot(d, uLook);
-  gl_Position = vec4(2.0, 2.0, 0.0, 1.0); gl_PointSize = 1.0; glow = 0.0;
-  vec3 rd = d / far;
-  float c = dot(uN, rd) * (1.0 + uAlt), q = c * c - uAlt * (2.0 + uAlt);
-  if (f <= 0.0 || (q > 0.0 && c < 0.0 && uAlt * (2.0 + uAlt) / (-c + sqrt(q)) < far * 0.9995)) return;
-  gl_Position = vec4(dot(d, uRight) / f / uTan.x, dot(d, uUp) / f / uTan.y, 0.0, 1.0);
-  float px = uScale * w * 0.011 / f;
-  gl_PointSize = clamp(px, 1.5 * uDpr, 26.0 * uDpr) * 2.0;
+  int i = gl_InstanceID / ${STRANDS}; float id = float(gl_InstanceID % ${STRANDS}) + float(i) * 371.0, s = float(gl_VertexID >> 1) / ${JOINTS - 1}.0, arch, arch2;
+  vec3 p = on(s, i, id, arch), q = on(s + (s < 0.5 ? 0.01 : -0.01), i, id, arch2), eye = (1.0 + uAlt) * uN, d = p - eye, e = q - eye;
+  across = float(gl_VertexID & 1) * 2.0 - 1.0; glow = 0.0; cool = 0.0; gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
+  float far = length(d), f = dot(d, uLook), g = dot(e, uLook); if (f <= 0.0 || g <= 0.0) return;
+  vec3 rd = d / far; float c = dot(uN, rd) * (1.0 + uAlt), k = c * c - uAlt * (2.0 + uAlt);
+  bool hidden = k > 0.0 && c < 0.0 && uAlt * (2.0 + uAlt) / (-c + sqrt(k)) < far * 0.9995;
+  vec2 a = vec2(dot(d, uRight), dot(d, uUp)) / f / uTan, b = vec2(dot(e, uRight), dot(e, uUp)) / g / uTan, way = (b - a) * uSize * (s < 0.5 ? 1.0 : -1.0), n = normalize(vec2(-way.y, way.x) + 1e-6);
+  float w = length(uA[i].xyz - uB[i].xyz), r = h(id + 11.0), veil = step(0.72, h(id + 19.0)), true_ = uScale * w * mix(0.0035 + 0.008 * h(id + 15.0) * h(id + 16.0), 0.045 * (0.35 + 0.65 * arch), veil) / f;
+  // Where a tube runs straight at the eye its ribbon would fold over itself: it narrows and fades there instead.
+  float lie = dot(normalize(q - p), rd), open_ = mix(1.0, smoothstep(0.35, 0.9, sqrt(max(0.0, 1.0 - lie * lie))), veil); true_ *= 0.12 + 0.88 * open_; float px = max(true_, 0.75 * uDpr);
+  gl_Position = vec4(a + n * across * px * 2.0 / uSize * 2.0, 0.0, 1.0); if (hidden) return;
+  // Most are faint and a few blaze. Each fills with gas, shines and drains again.
+  float g_ = bundle(id), life = drift(uTime * 0.05 + g_ * 0.7, g_ + 20.0) * 0.75 + drift(uTime * 0.07 + id, id + 20.0) * 0.3, bright = mix(0.05 + 0.6 * r * r * r * r, 0.055 + 0.07 * r, veil) * (0.35 + 1.5 * h(g_ + 21.0) * h(g_ + 21.0)) * smoothstep(0.15, 0.75, life);
+  float patchy = 0.35 + 1.0 * drift(s * 4.0 + g_ + r * 0.8 - uTime * 0.12 * (r - 0.5), id + 30.0), feet = 1.0 + 1.6 * pow(1.0 - arch, 3.0);
+  // Rain gathers speed as it falls, away from the top on both sides.
+  float fall = sqrt(abs(s - 0.5) * 2.0), drops = drift(fall * 9.0 - uTime * (0.5 + 0.4 * r) + id * 5.0, id + 40.0); cool = smoothstep(0.72, 0.95, drops) * step(0.7, h(id + 17.0)) * (1.0 - veil) * smoothstep(0.05, 0.3, fall);
   // Against the bright face the arcs are all but lost.
-  glow = (q > 0.0 ? 0.06 : 1.0) * uB[i].w * min(1.0, px / (1.5 * uDpr)) * (0.35 + 0.65 * (1.0 - arch * 0.6)) * (0.4 + 0.9 * h(id + 11.0));
+  glow = (bright * patchy * feet + cool * 0.22) * uB[i].w * (k > 0.0 ? 0.05 : 1.0) * min(1.0, true_ / px + 0.12) * open_ * smoothstep(0.0, 0.03, s) * smoothstep(1.0, 0.97, s);
 }`;
 const ARC_FS = `#version 300 es
 precision highp float;
-in float glow; out vec4 o; uniform vec3 uTint;
-void main() { vec2 q = gl_PointCoord * 2.0 - 1.0; o = vec4(mix(uTint, vec3(1.0, 0.34, 0.2), 0.55) * glow * 0.07 * exp(-dot(q, q) * 4.5), 1.0); }`;
+in float across, glow, cool; out vec4 o; uniform vec3 uTint;
+void main() { float x = across * 2.0; o = vec4(mix(mix(uTint, vec3(1.0, 0.72, 0.5), 0.4), vec3(1.0, 0.3, 0.2), clamp(cool, 0.0, 0.8)) * glow * 0.62 * (exp(-x * x * 2.4) + 0.12 * exp(-x * x * 0.8)), 1.0); }`;
 
 const ease = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
 /** How far the eye closes down for a star this many pixels in radius. */
@@ -235,16 +244,23 @@ export const squint = (disc, H) => 1 - 0.36 * ease(H * 0.02, H * 0.3, disc);
 export class Star {
   static async create(engine) { return Object.assign(new Star(), { e: engine, worlds: await Worlds.create(engine) }, await compileAll(engine.gl, { body: [FULL_VS, BODY], arcs: [ARC_VS, ARC_FS] })); }
   /** facts from physics.js; at = its place in parsecs; facing = the side the camera arrives at. */
-  open({ facts, at, seed, facing, system }) {
-    this.system = system;
+  open({ facts, at, seed, facing, system, body }) {
+    this.system = system; this.mate = body ?? null; this.worlds.star = this;
+    if (body) { this.worlds.star = this.like(system.star.facts, system.star.seed ?? 11, facing); this.worlds.star.system = system; }
+    this.worlds.squint = squint; this.dress(facts, seed, facing, body ?? system); this.at = at;
+  }
+  /** Another star, drawn by the same means. */
+  like(facts, seed, facing = [1, 0, 0]) { const s = Object.create(this); s.dress(facts, seed, facing, null); return s; }
+  dress(facts, seed, facing, system) {
     const next = rng(seed * 2654435761 | 0);
-    this.facts = facts; this.at = at;
+    this.facts = facts;
     const c = blackbody(facts.T);
     // Seen through a filter dark enough to look at: truer tints than the white glare to the eye.
     this.tint = facts.T < 7000 ? [1, Math.pow(c[1], 3.5), Math.pow(c[2], 6.2)] : [Math.pow(c[0], 0.85), Math.pow(c[1], 0.85), 1];
     this.limb = facts.T < 7500 ? [0.6, 0.74, 0.86] : [0.6, 0.55, 0.46];
+    if (facts.tone) { const m = Math.max(...facts.tone), p = facts.why === 'soot' ? 1.4 : 1.7; this.tint = facts.tone.map(v => Math.max(0.004, v / m) ** p); if (facts.why !== 'soot') this.limb = [0.56, 0.5, 0.54]; }
     // Spots need magnetism, and magnetism needs convection under the surface.
-    const busy = facts.convective === 1 && facts.perRadius > 40, n = busy ? 2 * (3 + Math.floor(next() * 4)) : 0;
+    const busy = facts.convective === 1 && facts.perRadius > 40 && !/^D/.test(facts.spect ?? ''), n = busy ? 2 * (3 + Math.floor(next() * 4)) : 0;
     // The same star wears the same spots, from whichever of its worlds it is seen.
     if (system?.skin) { [this.spots, this.loops] = system.skin; return; }
     this.spots = []; this.loops = []; if (system) system.skin = [this.spots, this.loops];
@@ -300,9 +316,9 @@ export class Star {
       gl.uniform4fv(a.uA, this.loops.flatMap(l => [l.a[0], l.a[1], l.a[2], l.h]));
       gl.uniform4fv(a.uB, this.loops.flatMap(l => [l.b[0], l.b[1], l.b[2], l.glow]));
       gl.uniform1f(a.uScale, e.focal);
-      gl.drawArraysInstanced(gl.POINTS, 0, 160 * 60, this.loops.length);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, JOINTS * 2, STRANDS * this.loops.length);
     }
-    if (this.system) { const w = this.worlds; w.draw(cam, this.system, null, { star: false }); marks = w.marks; }
+    if (this.system) { const w = this.worlds; w.draw(cam, this.system, this.mate, { star: !!this.mate }); marks = w.marks; }
     return { disc, marks, dim: 0.4 + 0.6 * dim, spark: Math.max(0, 1 - disc / (H * 0.16)), tint: this.tint, bloom: 1.1, exposure: squint(disc, H), haze: Math.max(0, Math.min(1, (0.06 - alt) / 0.05)) * 0.55,
       limb: 0.3 * ease(12, 90, disc) * ease(0.02, 0.3, alt) };
   }

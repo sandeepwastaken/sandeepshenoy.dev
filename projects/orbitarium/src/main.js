@@ -2,18 +2,23 @@
 import { AE, Sky, DEG, RAD, horFromAzAlt, azAltFromHor, vecFromRaDec, raDecFromVec, riseSet, nextSunEvent, moonPhaseName,
   constellationAt, fmtRA, fmtDec, fmtAngle, fmtDate, fmtTime, zoneLabel, localParts, zonedToUtc, pad2, compassPoint, MONTH_NAMES } from './astro.js?v=8054998e71';
 import { View, bindInput, zoomAt, FOV_MAX } from './view.js?v=3d85466419';
-import { Catalog } from './catalog.js?v=ab6453f0d2';
-import { SkyGL } from './skygl.js?v=f94e8f20f2';
+import { Catalog } from './catalog.js?v=fda60f1c42';
+import { SkyGL } from './skygl.js?v=e1d7b5341a';
 import { Overlay } from './overlay.js?v=f543abb99f';
 import { Gaia } from './gaia.js?v=70ac2f9a94';
-import { Sketches } from './sketch.js?v=7e27acba4b';
+import { Sketches } from './sketch.js?v=806b418298';
 import { buildEvents, visibility, KINDS } from './events.js?v=3df995217c';
 import { NOTES } from './notes.js?v=02cf3cbfd6';
-import { worldOf } from './visit.js?v=4050a6d0ea';
-import { Dive, readStars } from './dive.js?v=61d8836cf2';
-import { visitOf, heartOf, distance, lightYears } from './visit.js?v=4050a6d0ea';
-import { identify, lookup } from './identify.js?v=8ec9f3fb2b';
-import { Finder, KINDS as FINDS } from './finder.js?v=8183b141b2';
+import { matched } from './fuzzy.js?v=ac8e7aefb1';
+import { solarSystem } from './system.js?v=8a7d98e89c';
+import { Pairs } from './mates.js?v=6c63a7ea69';
+import { worldOf } from './visit.js?v=ea90be7bdc';
+import { Dive, readStars } from './dive.js?v=a9aa5db1d6';
+import { visitOf, heartOf, distance, lightYears } from './visit.js?v=ea90be7bdc';
+import { identify, lookup } from './identify.js?v=1088a0ca9c';
+import { colorWord, blackbody } from './physics.js?v=67a626209c';
+import { Explorer, Finder } from './explore.js?v=97024c8c91';
+import { here } from './endless.js?v=8c5e661576';
 import { PRESETS, guessZone, fmtLatLon } from './locations.js?v=239452245c';
 
 const $ = id => document.getElementById(id);
@@ -71,10 +76,15 @@ async function boot() {
   const later = Promise.all([fetch('data/deep.json').then(r => r.json()).then(d => cat.addDeep(d)), fetch('data/stars.bin').then(r => r.arrayBuffer()).then(b => { deepStars = readStars(b); })])
     .then(async () => {
       cat.addDepth(deepStars); deepStars = null; gl.setStars(cat);
-      await fetch('data/planets.json').then(r => r.json()).then(d => { cat.addHosts(d); const f = cat.faint, pos = new Float32Array(f.length * 3); f.forEach((o, i) => pos.set(o.v, i * 3)); const mag = Float32Array.from(f, o => o.mag); hostStars = { set: gl.place(pos, mag, Float32Array.from(f, o => o.bv), false), pos, mag, objs: f, born: 0 }; }).catch(err => console.warn('planets', err));
-      cat.familyOf = (o, letter) => { const sys = visitOf(o, { cat, sky, time: st.time })?.system, b = sys?.bodies.find(b => b.short === letter); return b && worldOf(sys, b, o); };
+      await Promise.all(['planets', 'tinted'].map(n => fetch(`data/${n}.json`).then(r => r.json()))).then(([d, t]) => { cat.addHosts(d); cat.addTinted(t); cat.addRecords(); const f = cat.faint, pos = new Float32Array(f.length * 3); f.forEach((o, i) => pos.set(o.v, i * 3)); const mag = Float32Array.from(f, o => o.mag); hostStars = { set: gl.place(pos, mag, Float32Array.from(f, o => o.bv), false), pos, mag, objs: f, born: 0 }; }).catch(err => console.warn('planets', err));
+      cat.familyOf = (o, letter, sun) => { const sys = visitOf(o, { cat, sky, time: st.time })?.system, l = letter.toLowerCase(), m = () => sys?.mates?.stars.find(m => m.label.toLowerCase() === l), b = (sun ? m() : null) ?? sys?.bodies.find(b => (b.short ?? b.name).toLowerCase() === l) ?? m(); return b && worldOf(sys, b, o); };
+      cat.worldIn = (o, name) => { const sys = visitOf(o, { cat, sky, time: st.time })?.system, b = sys?.bodies.find(b => b.name === name); return b ? worldOf(sys, b, o) : o; };
       cat.worlds = name => { const sun = cat.bodies.find(b => b.kind === 'sun'), sys = visitOf(sun, { cat, sky, time: st.time }).system, b = sys.bodies.find(b => b.name.toLowerCase() === name); return b && worldOf(sys, b, sun); };
-      renderExplore(); cat.ready = fetch('data/pulsars.json').then(r => r.json()).then(d => cat.addPulsars(d)).catch(err => console.warn('pulsars', err)).then(() => fetch('data/holes.json')).then(r => r.json()).then(d => cat.addHoles(d, heartOf)).then(renderExplore).catch(err => console.warn('black holes', err));
+      renderExplore(); cat.ready = fetch('data/pairs.txt').then(r => r.text()).then(t => {
+        cat.pairs = new Pairs(t); cat.partner = (label, s) => cat.standing(label, s);
+        // Families put together before the pairs were known are put together again.
+        for (const o of cat.made) if (o.system !== dive.visit?.system) { delete o.system; } cat.made.clear(); if (st.sel && !dive.on) { familyKey = ''; renderFacts(true); }
+      }).catch(err => console.warn('pairs', err)).then(() => fetch('data/pulsars.json')).then(r => r.json()).then(d => cat.addPulsars(d)).catch(err => console.warn('pulsars', err)).then(() => fetch('data/holes.json')).then(r => r.json()).then(d => cat.addHoles(d, heartOf)).then(renderExplore).catch(err => console.warn('black holes', err));
     }).catch(err => console.warn('deep catalogue', err));
   const moonImg = new Image();
   moonImg.decoding = 'async';
@@ -239,7 +249,7 @@ function drawSky(now, dt) {
     time: now / 1000, starSize: view.fov < 1 ? 0.8 : 1,
     bodies: gone < 1 ? bodyParams(lim, 1 - gone) : [], gone: own?.kind === 'star' ? [...dirOfSel(own), 1 - gone + gone * dive.spark] : null, goneArea: own?.deep?.r && gone > 0.5 ? [...own.v, Math.cos(own.deep.r / (own.deep.seen ?? own.deep.pc) * 0.8)] : null,
   });
-    if (dive.on && /^(hole|neutron)$/.test(dive.visit.scene) && !dive.held) dive.engine.backdrop($('gl'));
+    if (dive.on && (/^(hole|neutron)$/.test(dive.visit.scene) || dive.visit.open.hole) && !dive.held) dive.engine.backdrop($('gl'));
   }
   $('gl').style.opacity = dive.on && dive.veil < 1 ? (1 - gone + gone * dive.veil).toFixed(3) : '';
   if (dive.on) { dive.render(Math.max(dt, 0.001)); $('dive').style.opacity = dive.hopped || dive.held ? 1 : gone; if (sinking) sinking(); }
@@ -275,6 +285,7 @@ let divePerRad = 1, diveFov = 1;
 function objOf(body) {
   const system = dive.visit?.system; if (!system) return null;
   const star = dive.home1; if (!body) return star;
+  if (!body.mate && dive.visit.system.owner) return worldOf(system, body, dive.visit.system.owner);
   return worldOf(system, body, star) ?? cat.bodies.find(b => b.name === body.name);
 }
 async function startDive(o = st.sel, { fly = false } = {}) {
@@ -298,7 +309,7 @@ async function startDive(o = st.sel, { fly = false } = {}) {
     console.warn('dive', err); if (mine === flightPending) busy(''); toast(`This could not be opened: ${err.message}.`, 6000); return false;
   }
   busy(''); diveFov = view.fov; divePerRad = view.scale; dive.moved = false; dive.target = dive.home0 = o; dive.homeward = false; dive.wantSky = true; $('dive').hidden = false; $('dive').style.opacity = 0;
-  dive.home1 = o.kind === 'star' || o.kind === 'sun' ? o : o.star ?? cat.bodies[0];
+  dive.home1 = o.owner ? o.owner : o.kind === 'star' || o.kind === 'sun' || o.kind === 'dso' ? o : o.star ?? cat.bodies[0];
   st.lock = null;
   if (fly) dive.fly(dive.there, reduced.matches ? 400 : 5600);
   renderFacts(true);
@@ -381,11 +392,11 @@ async function flyTo(o) {
   if (dive.on && dive.target === o) { dive.fly(dive.there, reduced.matches ? 400 : 3600); return; }
   if (dive.on && dive.visit.system) { const next = visitOf(o, { cat, sky, time: st.time }); if (next?.system === dive.visit.system) return hopTo(o); }
   if (dive.on && o.inside && o.inside === dive.target || dive.on && holeOf(dive.visit.hole ?? {}) === o) { dive.fly(1, 2600); st.goCore = true; return; }
-  if (o.kind === 'world') { const star = (o.star.kind === 'sun' && cat.bodies.find(b => b.name === o.body.of)) || o.star; if (dive.on) endDive(); select(star); return flyTo(star).then(() => { st.thenHop = o; }); }
+  if (o.kind === 'world' && o.body.name === 'Earth') { const star = (o.star.kind === 'sun' && cat.bodies.find(b => b.name === o.body.of)) || o.star; if (dive.on) endDive(); select(star); return flyTo(star).then(() => { st.thenHop = o; }); }
   if (dive.on) { dive.fly(0, reduced.matches ? 100 : 1500); await new Promise(done => setTimeout(done, reduced.matches ? 150 : 1550)); endDive(); }
   if (st.sel !== o) select(o);
   const g = o.inside ?? o, p = azAltFromHor(sky.toHor(dirOfSel(g)));
-  const field = Math.max(handOver(g), Math.min(view.fov, g.kind === 'star' ? 1.2 : 60));
+  const field = Math.max(handOver(g), Math.min(view.fov, g.kind === 'star' || g.kind === 'world' ? 1.2 : 60));
   view.glideTo({ az: p.az, alt: p.alt, fov: field, track: () => azAltFromHor(sky.toHor(dirOfSel(g))) }, 1900, reduced.matches);
   const wait = new Promise(done => setTimeout(done, reduced.matches ? 0 : 1500)), mine = flightPending;
   dive.prepare().then(() => dive.scene(visitOf(g, { cat, sky, time: st.time }).scene)).catch(() => {});
@@ -426,7 +437,7 @@ function lockOn(x, y) {
   st.lock = { ...best, at: performance.now(), fov: view.fov }; st.track = false; pressTrack();
   dive.prepare().then(() => best.o && dive.scene(visitOf(best.o, { cat, sky, time: st.time }).scene)).catch(() => {});
   // A faint dot is looked up while the zoom goes on, so the way in is ready when it gets there.
-  if (best.dot) { const L = st.lock, at = raDecFromVec(best.v); L.asked = identify(at.ra, at.dec, best.dot.galaxy ? 12 : 2.5).then(o => { if (o) L.o = o; return o; }).catch(() => null); }
+  if (best.dot) { const L = st.lock, at = raDecFromVec(best.v); L.asked = identify(at.ra, at.dec, best.dot.galaxy ? 12 : 2.5).then(o => { if (o) L.o = o; return o; }).catch(() => { lookFailed = performance.now(); return null; }); }
 }
 const visitOfCheap = o => o.kind === 'star' || o.kind === 'planet' || o.kind === 'moon' || o.kind === 'sun' || (o.kind === 'dso' && !!o.deep);
 /** What is held drifts to the middle as the zoom goes on. */
@@ -437,7 +448,7 @@ function stepLock(dt) {
   view.az = q.az; view.alt = q.alt; view.update();
 }
 /** Zooming past what a telescope can show: go there. */
-let deeperBusy = false, deeperAt = 0;
+let deeperBusy = false, deeperAt = 0, lookFailed = -1e9;
 async function deeper(folds) {
   if (deeperBusy || dive.on || performance.now() < deeperAt) return;
   deeperBusy = true;
@@ -448,6 +459,8 @@ async function deeper(folds) {
     let o = L?.o ?? (inView(st.sel) ? st.sel : middle()) ?? overlay.pick(...at) ?? await faint(...at, 90);
     if (o?.kind === 'constellation') o = null;
     if (o && visitOfCheap(o)) { if (await startDive(o)) dive.zoom(Math.max(folds, 0.5)); }
+    else if (performance.now() - lookFailed < 60000) { toast('The star catalogue did not answer, so this dot cannot be looked up right now.'); deeperAt = performance.now() + 2500; }
+    else if (navigator.onLine && view.fov < 3) { const at_ = raDecFromVec(sky.toEqj(view.unproject(...at))), far = cat.unlisted(here(at_.ra, at_.dec)); select(far); toast('No catalogue lists anything there, so this star is imagined.'); if (await startDive(far)) dive.zoom(Math.max(folds, 0.5)); }
     else { toast(navigator.onLine ? 'Nothing is catalogued right there. Point at a dot and keep zooming.' : 'You are offline, so faint dots cannot be looked up. Bright stars still work.'); deeperAt = performance.now() + 2500; }
   } finally { deeperBusy = false; }
 }
@@ -460,7 +473,7 @@ async function lookUp(hor, radius) {
   const { ra, dec } = raDecFromVec(sky.toEqj(hor));
   busy('Looking up what this is');
   try { return await identify(ra, dec, Math.min(180, radius)); }
-  catch (err) { toast(navigator.onLine ? `${err.message}. Bright stars still work.` : 'You are offline, so faint dots cannot be looked up. Bright stars still work.', 5000); return null; }
+  catch (err) { lookFailed = performance.now(); toast(navigator.onLine ? `${err.message}. Bright stars still work.` : 'You are offline, so faint dots cannot be looked up. Bright stars still work.', 5000); return null; }
   finally { busy(''); }
 }
 function busy(text) { const b = $('busy'); b.hidden = !text; if (text) b.lastElementChild.textContent = text; }
@@ -568,7 +581,7 @@ function bodyParams(lim, fade = 1) {
 
 function dirOfSel(o = st.sel) {
   if (!o) return null;
-  if (o.v) return o.v;
+  if (o.v) return o.v; if (o.owner) return dirOfSel(o.owner);
   if (o.kind === 'world') return o.star.kind === 'sun' ? sky.bodies[o.body.of]?.eqj ?? [-1, 0, 0].map((v, i) => i === 2 ? -Math.sin(st.loc.lat * DEG) : v) : dirOfSel(o.star);
   if (o.kind === 'star') return [cat.starPos[o.i * 3], cat.starPos[o.i * 3 + 1], cat.starPos[o.i * 3 + 2]];
   if (o.kind === 'dso' || o.kind === 'constellation') return o.v;
@@ -585,10 +598,12 @@ function fovFor(o) {
   return Math.max(0.05, b.radiusDeg * 2 * view.W / Math.min(view.W, view.H) * 6);
 }
 
+/** On phones the card is a drawer: a peek at first, the rest when pulled up. */
+function pull(open) { $('target').classList.toggle('open', open); $('tGrip').setAttribute('aria-expanded', String(open)); $('tGrip').setAttribute('aria-label', open ? 'Show less' : 'Show more'); if (!open) $('target').scrollTop = 0; document.body.classList.toggle('pulled', open); applyShift(); }
 function select(o, { go = false, announce = true } = {}) {
   if (dive.on && o !== st.sel) endDive();
   st.lock = null;
-  if (o !== st.sel) flightPending++, busy('');
+  if (o !== st.sel) flightPending++, busy(''), pull(false);
   st.sel = o;
   st.track = false;
   $('tTrack').setAttribute('aria-pressed', 'false');
@@ -638,12 +653,15 @@ function renderFacts(fresh) {
   const rows = [];
   let type = '', name = titleOf(o), alt = '', note = '', src = '';
   const con = constellationAt(ra, dec);
-  if (o.kind === 'star') {
+  if (o.mate) {
+    type = 'Star'; name = o.label; alt = `Beside ${titleOf(o.owner)}`;
+    src = o.system.mates.drawn ? 'Not a real detection.' : 'Pairs and orbits: Washington Double Star Catalog, Sixth Catalog of Orbits of Visual Binary Stars (USNO, Georgia State) and SB9 (Pourbaix et al. 2004).';
+  } else if (o.kind === 'star') {
     type = 'Star'; name = o.name || cat.prettyDesig(o.desig || '') || cat.starLabel(o);
     alt = [o.name && o.desig ? cat.prettyDesig(o.desig) : '', o.hip ? `HIP ${o.hip}` : '', o.gaia ? `Gaia DR3 ${o.gaia}` : ''].filter(Boolean).join(' · ');
-    rows.push(['Magnitude', `${o.mag.toFixed(2)} <small>V</small>`], ['Colour index', `B−V ${o.bv.toFixed(2)} <small>${spectral(o.bv)}</small>`]);
+    rows.push(['Magnitude', `${o.mag.toFixed(2)} <small>${o.band ?? 'V'}</small>`], ['Colour index', `B−V ${o.bv.toFixed(2)} <small>${o.tone ? colorWord(o.tone) : spectral(o.bv)}</small>`]);
     note = NOTES[o.name] || '';
-    src = o.gaia ? 'Position, distance and temperature: Gaia DR3 (ESA), via VizieR.' : 'Distance and spectrum: HYG 4.1 (Hipparcos, Yale, Gliese). Position: XHIP.';
+    src = o.record ? 'Position: SIMBAD. Size, temperature and distance: published estimates, which differ from study to study.' : o.endless ? 'Not in any catalogue. Kinds, places and planets follow Kroupa (2001), Bland-Hawthorn and Gerhard (2016) and the planet surveys.' : o.why ? 'Color: Hollands (2026). Distance and temperature: Gaia and Gentile Fusillo et al. (2021).' : o.gaia ? 'Position, distance and temperature: Gaia DR3 (ESA), via VizieR.' : 'Distance and spectrum: HYG 4.1 (Hipparcos, Yale, Gliese). Position: XHIP.';
   } else if (o.kind === 'dso') {
     const own = o.extra && !/^NGC/.test(o.id);
     type = o.typeName; name = own ? o.id : o.name || o.id; alt = own ? o.name :  [o.name ? o.id : '', o.alt && o.alt !== o.name ? o.alt : ''].filter(Boolean).join(' · ');
@@ -656,7 +674,7 @@ function renderFacts(fresh) {
     note = `One of the 88 IAU constellations. The lines are a conventional stick figure joining its brighter stars.`;
     src = 'Figure: IAU constellation lines (modified) via d3-celestial. Boundaries for lookups: Astronomy Engine (Roman 1987).';
   } else if (o.kind === 'world') {
-    type = o.typeName; alt = o.star.kind === 'sun' ? '' : `Planet of ${titleOf(o.star)}`;
+    type = o.typeName; alt = o.star.kind === 'sun' ? '' : o.body.of ? `Moon of ${o.body.of}` : `${o.typeName} of ${o.system.hole ? o.system.name : titleOf(o.star)}`;
     src = o.star.kind === 'sun' ? 'Position: Astronomy Engine.' : o.system.drawn ? 'Not a real detection.' : 'Orbit, size and mass: NASA Exoplanet Archive.';
   } else {
     const b = sky.bodies[o.name];
@@ -714,14 +732,15 @@ function renderFacts(fresh) {
 /** The other worlds around the same star, one click away. */
 let familyKey = '';
 function renderFamily(o, visit) {
-  const sys = visit?.system, el = $('tFamily'), all = sys?.bodies ?? [], key = sys ? `${sys.name}|${titleOf(o)}|${dive.on}` : '';
-  if (key === familyKey) return; familyKey = key; el.hidden = !all.length; if (!all.length) { el.innerHTML = ''; return; }
-  const star = o.kind === 'star' || o.kind === 'sun' ? o : o.star ?? cat.bodies[0], tone = b => b.bands ? b.bands[0] : b.crust ? (b.crust.sea > 0.4 ? b.crust.shelf : b.crust.tone) : b.tint.map(v => Math.min(1, v * 0.7));
+  const sys = visit?.system, el = $('tFamily'), all = [...(sys?.bodies ?? [])], key = sys ? `${sys.name}|${titleOf(o)}|${dive.on}` : '';
+  if (key === familyKey) return; familyKey = key; const any = all.length || sys?.mates; el.hidden = !any; if (!any) { el.innerHTML = ''; return; }
+  const star = o.owner ? o.owner : o.kind === 'star' || o.kind === 'sun' || o.kind === 'dso' ? o : o.star ?? cat.bodies[0], mates = sys?.mates?.stars ?? [], tone = b => b.bands ? b.bands[0] : b.crust ? (b.crust.sea > 0.4 ? b.crust.shelf : b.crust.tone) : b.tint.map(v => Math.min(1, v * 0.7));
   if ((star.kind === 'sun') !== (sys.name === 'Sun')) { el.hidden = true; familyKey = ''; return; } // mid-flight, card and scene can disagree for a moment
   const shown = o.kind === 'world' && o.body.of ? all.filter(b => b.of === o.body.of || b.name === o.body.of) : sky.bodies[o.name] && o.kind === 'planet' ? all.filter(b => b.of === o.name || !b.of) : all.filter(b => !b.of || b.of === o.body?.name || b.name === 'Moon' && o.kind === 'moon');
-  el.innerHTML = `<h3>${o === star ? 'Its planets' : star.kind === 'sun' ? 'Nearby' : 'Same family'}${sys.drawn ? ', imagined' : ''}</h3><div></div>`;
+  el.innerHTML = `<h3>${o === star && !mates.length ? sys.hole ? 'Its blanets' : 'Its planets' : star.kind === 'sun' ? 'Nearby' : 'Same family'}${sys.drawn && !(mates.length && !sys.mates.drawn) ? ', imagined' : ''}</h3><div></div>`;
   const row = el.lastElementChild, add = (name, size, color, obj) => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = `<i style="width:${size}px;height:${size}px;background:rgb(${color.map(v => Math.round(255 * Math.pow(Math.min(1, v), 1 / 2.2)))})"></i>${esc(name)}`; if (obj === o) b.setAttribute('aria-current', 'true'); else b.onclick = () => flyTo(obj); row.append(b); };
-  if (o !== star) add(star.kind === 'sun' ? 'Sun' : titleOf(star), 13, [1, 0.8, 0.45], star);
+  if (o !== star) add(star.kind === 'sun' ? 'Sun' : sys.hole ? sys.name : titleOf(star), 13, sys.hole ? [1, 0.45, 0.12] : sys.star.facts?.tone ?? blackbody(sys.star.T ?? 5772), star);
+  for (const m of mates) add(m.name ?? m.short, 13, m.tone, worldOf(sys, m, star));
   const most = Math.max(...shown.map(b => b.km));
   for (const b of shown) { const obj = worldOf(sys, b, star) ?? cat.bodies.find(x => x.name === b.name); if (obj && !(obj === o && !dive.on)) add(b.short ?? b.name, Math.round(5 + 8 * Math.sqrt(b.km / most)), tone(b), obj); }
   el.hidden = !row.childElementCount;
@@ -752,6 +771,7 @@ function renderReadouts() {
     if (v.telescope && dive.u < 0.5) { $('fovRead').textContent = 'Through a telescope'; $('fovKind').textContent = 'from Earth'; }
     else { $('fovRead').textContent = distance(km); $('fovKind').textContent = v.surface === 1 && dive.alt < 3 ? v.over ?? 'above the surface' : v.scene === 'hole' && dive.alt < 60 ? 'from the horizon' : dive.alt < 1 && !v.surface ? 'from the center' : 'away'; }
   } else { $('fovRead').textContent = fmtAngle(view.fov); $('fovKind').textContent = st.scope ? 'true field' : 'across'; }
+  $('awayRead').textContent = dive.on ? `${$('fovRead').textContent} ${$('fovKind').textContent}` : '';
   $('compassDir').textContent = `${compassPoint(view.az)} ${Math.round(view.az)}°`;
   $('compassAlt').textContent = `${view.alt >= 0 ? '' : '−'}${Math.abs(Math.round(view.alt))}° up`;
   if (st.scope) {
@@ -1159,28 +1179,27 @@ function initUI() {
   let results = [], active = -1, asking = 0, go = false, asked = new Map();
   const show = () => {
     const q = input.value.trim(), key = q.toLowerCase(); clearTimeout(asking);
-    results = q ? cat.search(q) : []; let near = false, note = '';
+    const got = q ? cat.suggest(q) : { list: [], near: 0 }; results = got.list; let guess = q && (!results.length || results[0].close), note = '';
     // "rocky planets", "a random pulsar": a kind of thing rather than a thing.
-    const lucky = /^(random|surprise|anywhere|somewhere)/i.test(q), kinds = q.length > 3 && !lucky ? Finder.asks(q).slice(0, 3) : [];
-    const ask = [...(lucky ? [{ random: true, label: 'Somewhere random', sub: 'A different place every time' }] : []), ...kinds.map(k => ({ kind: k[0], label: k[1], sub: 'Browse them, nearest first' }))];
-    if (ask.length) results = [...ask, ...results.filter(r => r.score > 60)].slice(0, 8);
-    if (q && !results.length) {
+    const lucky = /^(random|surprise|anywhere|somewhere)/i.test(q), kinds = q.length > 3 && !lucky ? Finder.asks(q) : [];
+    const ask = [...(lucky ? [{ random: true, label: 'Somewhere random', sub: 'A different place every time' }] : []), ...kinds.map(k => ({ find: k.state, label: k.label, sub: 'Browse them, nearest first' }))];
+    if (ask.length) { const exact = results.filter(r => !r.close && r.score > 60); results = [...exact.filter(r => r.score >= 95), ...ask, ...exact.filter(r => r.score < 95)].slice(0, 8); guess = false; }
+    if (guess) {      // nothing is called exactly that: offer the closest names, and ask NASA meanwhile
       const far = asked.get(key);
-      if (far) results = [{ obj: far, label: titleOf(far) }];
+      if (far) results = [{ obj: far, label: titleOf(far) }, ...results.filter(r => r.obj !== far)].slice(0, 8);
       else {
-        results = cat.close(q); near = results.length > 0;
         const ask = q.length > 2 && far === undefined && navigator.onLine;
-        note = ask ? `Looking up “${esc(q)}” in NASA’s catalogue…` : `Nothing is called “${esc(q)}”.${near ? ' Did you mean one of these?' : ' Try a name like Vega, Phoenix A, M 42 or NGC 869.'}`;
+        note = results.length && !(ask && got.near < 0.6) ? 'Closest matches' : ask ? `Looking up “${esc(q)}” in NASA’s catalogue…` : `Nothing is called “${esc(q)}”. Try a name like Vega, Phoenix A, M 42 or NGC 869.`;
         if (ask) asking = setTimeout(async () => {
           const o = await lookup(q).catch(() => null); asked.set(key, o);
-          if (input.value.trim().toLowerCase() !== key || list.hidden) return;
+          if (input.value.trim().toLowerCase() !== key || list.hidden || active > 0) return;
           const now = go; show(); if (o && now) choose(0);
         }, 650);
       }
     }
-    active = results.length && !near ? 0 : -1;
+    active = results.length && (!guess || asked.get(key) || got.near > 0.6) ? 0 : -1;
     if (!q) { closeSearch(); return; }
-    list.hidden = false; input.setAttribute('aria-expanded', 'true');
+    list.hidden = false; $('toast').hidden = true; input.setAttribute('aria-expanded', 'true');
     list.innerHTML = (note ? `<li class="empty" role="option" aria-disabled="true">${note}</li>` : '') + results.map((r, i) => {
       if (!r.obj) return `<li role="option" id="sr${i}" aria-selected="${i === active}" data-i="${i}"><span class="r-name">${r.label}</span><span class="r-kind">Finder</span><span class="r-sub">${r.sub}</span></li>`;
       const o = r.obj, d = dirOfSel(o);
@@ -1188,14 +1207,14 @@ function initUI() {
       const kind = o.kind === 'star' ? 'Star' : o.kind === 'dso' ? o.typeName : o.kind === 'constellation' ? 'Constellation' : o.typeName.split(' ·')[0];
       const sub = h ? (h.alt >= 0 ? `${Math.round(h.alt)}° up in the ${compassPoint(h.az)}` : `<span class="r-down">below the horizon now</span>`) : '';
       const extra = o.kind === 'star' && o.mag != null ? ` · mag ${o.mag.toFixed(1)}` : o.kind === 'dso' && o.mag ? ` · mag ${o.mag}` : '';
-      return `<li role="option" id="sr${i}" aria-selected="${i === active}" data-i="${i}"><span class="r-name">${esc(r.label)}</span><span class="r-kind">${esc(kind)}</span><span class="r-sub">${sub}${extra}</span></li>`;
+      return `<li role="option" id="sr${i}" aria-selected="${i === active}" data-i="${i}"><span class="r-name">${matched(r.label, q).map(([t, on]) => on ? `<mark>${esc(t)}</mark>` : esc(t)).join('')}</span><span class="r-kind">${esc(kind)}</span><span class="r-sub">${sub}${extra}</span></li>`;
     }).join('');
     input.setAttribute('aria-activedescendant', active >= 0 ? 'sr' + active : '');
   };
   const choose = i => {
     const r = results[i]; if (!r) return;
     closeSearch(); input.value = ''; input.blur();
-    if (r.random) return wander(); if (r.kind) { openSheet('exploreSheet'); return showKind(r.kind); }
+    if (r.random) { explorer.show(null); return explorer.any(); } if (r.find) { openSheet('exploreSheet'); return explorer.show(r.find); }
     follow(r.obj);
     $('sky').focus({ preventScroll: true });
   };
@@ -1215,6 +1234,16 @@ function initUI() {
   input.addEventListener('blur', () => setTimeout(closeSearch, 150));
 
   // target panel
+  $('tGrip').addEventListener('click', () => pull(!$('target').classList.contains('open')));
+  /** Swiping the top of a drawer. */
+  const swipe = (el, grip, up, down) => {
+    let y0 = null, id = 0;
+    el.addEventListener('pointerdown', e => { if (innerWidth > 720 || !e.target.closest(grip) || e.target.closest('.icon-btn')) return; y0 = e.clientY; id = e.pointerId; });
+    el.addEventListener('pointermove', e => { if (y0 === null || e.pointerId !== id) return; const d = e.clientY - y0; if (Math.abs(d) < 28) return; y0 = null; if (d < 0) up?.(); else down?.(); el.addEventListener('click', x => { x.stopPropagation(); x.preventDefault(); }, { capture: true, once: true }); setTimeout(() => el.dispatchEvent(new Event('settled')), 0); });
+    for (const k of ['pointerup', 'pointercancel']) el.addEventListener(k, () => (y0 = null));
+  };
+  swipe($('target'), '#tGrip, header', () => pull(true), () => pull(false));
+  document.querySelectorAll('.sheet').forEach(el => swipe(el, '.sheet__head', null, () => closeSheet(el.id)));
   $('tClose').addEventListener('click', () => select(null));
   $('tCenter').addEventListener('click', () => center());
     $('tTrack').addEventListener('click', () => {
@@ -1227,14 +1256,8 @@ function initUI() {
   $('zoomIn').addEventListener('click', () => zoomBy(0.7, 600)); $('zoomOut').addEventListener('click', () => zoomBy(-0.7, 600));
   $('tGo').addEventListener('click', () => dive.on ? dive.held ? dive.fly(0, 2600) : goHome() : flyTo(st.sel));
   $('exploreBtn').addEventListener('click', () => toggleSheet('exploreSheet'));
-  $('findKinds').innerHTML = FINDS.map(([k, name, color]) => `<button type="button" data-kind="${k}" aria-pressed="false"><i style="--k:${color}"></i>${name}</button>`).join('');
-  $('findKinds').addEventListener('click', e => { const b = e.target.closest('button'); if (b) showKind(b.getAttribute('aria-pressed') === 'true' ? null : b.dataset.kind); });
-  $('findAny').addEventListener('click', () => wander());
-  $('findList').addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.more) { findMany += 12; showKind(findKind, true); } else if (b.dataset.any) wander(findKind);
-    else { const x = finder.list(findKind)[+b.dataset.n]; closeSheet('exploreSheet', false); flyTo(x.go()); }
-  });
+  explorer = new Explorer({ cat, els: { root: $('finder'), list: $('exploreList') }, far: lightYears, ready: () => cat.ready ?? new Promise(r => setTimeout(r, 2500)),
+    ours: () => solarSystem(sky).bodies, go: (o, lucky) => { closeSheet('exploreSheet', false); if (lucky) toast(`Off to ${lucky.name}${lucky.near ? '' : `, ${lightYears(lucky.pc)} away`}.`); flyTo(o); } });
   $('exploreList').addEventListener('click', e => { const b = e.target.closest('button[data-find]'); if (!b) return; const o = cat.search(b.dataset.find, 1)[0]?.obj; if (o) { closeSheet('exploreSheet', false); flyTo(o); } });
   $('scopeBtn').addEventListener('click', () => setScope(!st.scope));
   $('magRange').addEventListener('input', e => setMag(sliderToMag(+e.target.value), false));
@@ -1416,25 +1439,13 @@ const PLACES = [
   ['Neutron stars', ['Crab Pulsar', 'Vela Pulsar', 'SGR 1806-20', 'PSR J1748-2446ad', 'RX J1856', 'Geminga', 'Double Pulsar A']],
   ['Bent light', ['Abell 370', 'SMACS 0723', 'Cosmic Horseshoe', 'Einstein Cross']],
   ['Galaxies', ['M 31', 'M 51', 'M 104', 'NGC 1300', 'Cartwheel', 'Hoag’s Object', 'M 82', 'M 87']],
-  ['Stars', ['Sun', 'Betelgeuse', 'Sirius', 'Vega', 'Antares', 'Rigel', 'Arcturus']],
+  ['Stars', ['Sun', 'Betelgeuse', 'Vega', 'Antares', 'Rigel', 'Arcturus']],
+  ['Record holders', ['Stephenson 2-18', 'WOH G64', 'VY Canis Majoris', 'WR 102', 'R136a1', '2MASS J0523-1403']],
+  ['Two suns or more', ['Sirius', 'Algol', 'Castor', 'Capella', 'Rigil Kentaurus', 'Kepler-16']],
   ['Clusters', ['M 45', 'M 13', 'NGC 5139', 'NGC 869']],
   ['Nebulae', ['M 42', 'M 1', 'M 57', 'NGC 7293', 'M 16']],
 ];
-let finder = null, findKind = null, findMany = 6;
-/** The nearest of one kind, in the sheet; null puts the hand-picked places back. */
-async function showKind(key, more = false) {
-  if (!more) findMany = 6; findKind = key; finder ??= new Finder(cat);
-  $('findKinds').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.kind === key)));
-  const el = $('findList'); el.hidden = !key; $('exploreList').hidden = !!key; if (!key) return;
-  let l = finder.list(key);
-  if (!l.length) { el.innerHTML = '<p class="finder__none">Loading the catalogue…</p>'; await (cat.ready ?? new Promise(r => setTimeout(r, 2500))); if (findKind !== key) return; l = finder.list(key); }
-  el.innerHTML = l.slice(0, findMany).map((x, i) => `<button type="button" class="finder__row" data-n="${i}"><b>${esc(x.name)}</b><span>${lightYears(x.pc)}</span><span>${esc(x.about)}</span></button>`).join('')
-    + (l.length ? `<div class="finder__end"><button type="button" class="btn" data-any="1">Random one</button>${l.length > findMany ? `<button type="button" class="btn" data-more="1">Show more</button>` : ''}</div>` : '<p class="finder__none">The catalogue did not load. Check your connection and reload.</p>');
-}
-async function wander(key) {
-  finder ??= new Finder(cat); let x = finder.any(key); if (!x) { await cat.ready; x = finder.any(key); } if (!x) return;
-  closeSheet('exploreSheet', false); toast(`Off to ${x.name}, ${lightYears(x.pc)} away.`); flyTo(x.go());
-}
+let explorer = null;
 function renderExplore() {
   $('exploreList').innerHTML = PLACES.map(([title, ids]) => `<section><h3>${title}</h3>${ids.map(id => {
     const o = cat.search(id, 1)[0]?.obj; if (!o) return '';

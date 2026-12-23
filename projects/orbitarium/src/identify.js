@@ -66,7 +66,21 @@ export async function identify(ra, dec, radius) {
 }
 
 /** Anything with a name, from NASA's Extragalactic Database and then SIMBAD, through the CDS name resolver. */
+/** A name that is itself a place on the sky, as white dwarfs and faint stars have: WD J1330+6435, SDSS J133001.17+643523.6. */
+async function placed(name) {
+  const m = name.replace(/[−–]/g, '-').match(/^(WD|SDSS|LSPM|2MASS|Gaia|PSO)? ?J ?(\d\d)(\d\d)(\d\d(?:\.\d+)?)? ?([+-])(\d\d)(\d\d)(\d\d(?:\.\d+)?)?$/i); if (!m) return null;
+  const [, book, h, min, sec, sign, d, dm, ds] = m, ra = (+h + min / 60 + (sec ?? 30) / 3600) * 15, dec = (+d + dm / 60 + (ds ?? 30) / 3600) * (sign === '-' ? -1 : 1), dwarf = /^wd$/i.test(book ?? '');
+  if (dwarf || !sec) {
+    const rows = await ask('J/MNRAS/508/3877/maincat', ra, dec, sec ? 45 : 620, ['WDJname', 'GaiaEDR3', 'RA_ICRS', 'DE_ICRS', 'Plx', 'Gmag', 'BP-RP', 'TeffH', 'loggH', 'MassH'], null, 60);
+    const w = rows.find(r => r.WDJname.startsWith(`WDJ${h}${min}`) && r.WDJname.slice(12, 17) === sign + d + dm); if (!w && dwarf) return null;
+    if (w) { const mass = num(w.MassH) ?? 0.6, g = num(w.loggH) ?? 8, T = num(w.TeffH) ?? 6000, plx = num(w.Plx); return { kind: 'star', i: 'gaia' + w.GaiaEDR3, hip: 0, gaia: w.GaiaEDR3, name: '', desig: '', label: name, ra: +w.RA_ICRS, dec: +w.DE_ICRS, mag: +w.Gmag, bv: (num(w['BP-RP']) ?? 0.8) * 0.8, teff: T, dist: plx > 0 ? 1000 / plx : 1e5, spect: 'D', wd: [Math.sqrt(mass / 10 ** (g - 4.438)), T, mass], v: vecFromRaDec(+w.RA_ICRS, +w.DE_ICRS), found: 'Gaia white dwarf catalogue' }; }
+  }
+  if (!sec || !ds) return null;
+  const o = await identify(ra, dec, 6); if (o?.kind === 'star') o.label = name; return o;
+}
 export async function lookup(name) {
+  // Newly named stars are missing from the name services for months, but their names say where they are.
+  const own = await placed(name.trim()).catch(() => null); if (own) return own;
   for (const book of ['N', 'S']) {
     let text; try { const res = await fetch(`https://vizier.cfa.harvard.edu/viz-bin/nph-sesame/-oI/${book}?${encodeURIComponent(name)}`, { signal: AbortSignal.timeout(book === 'N' ? 12000 : 7000) }); if (!res.ok) continue; text = await res.text(); } catch { continue; }
     const at = text.match(/^%J ([\d.]+) ([+-]?[\d.]+)/m); if (!at) continue;

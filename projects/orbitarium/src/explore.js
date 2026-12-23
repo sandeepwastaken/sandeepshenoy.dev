@@ -1,0 +1,72 @@
+// The finder's face: kinds of things, filters to stack, sliders, and what fits them.
+import { Finder, Hunt, THINGS, blank } from './finder.js?v=8d9ba72e5e';
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+export class Explorer {
+  /** els: { root, list (the hand-picked places) }. go(object): fly there. far(pc): a distance in words. ready(): the catalogues, once loaded. */
+  constructor({ cat, ours, els, go, far, ready }) {
+    Object.assign(this, { els, go, far, ready, finder: new Finder(cat, ours), state: null, want: 10, hunt: null });
+    els.root.innerHTML = `<button type="button" class="btn finder__any" data-any><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3.5c5 0 6 10 11 10H20M4 17h3.5c1.6 0 2.8-1 3.7-2.4M13.4 9.2C14.6 7.8 16 7 18.5 7H20M17.5 4.5L20 7l-2.5 2.5M17.5 14.5L20 17l-2.5 2.5"/></svg><span>Take me somewhere random</span></button>
+      <p class="sheet__k" id="findTitle">Or search for</p><div class="chips" role="group" aria-labelledby="findTitle" data-things>${THINGS.map(t => `<button type="button" data-thing="${t.key}" aria-pressed="false"><i style="--k:${t.color}"></i>${t.name}</button>`).join('')}</div>
+      <div class="filters" hidden></div><div class="found" hidden><div class="found__top"><p role="status"></p><button type="button" class="found__clear" data-see>See them</button><button type="button" class="found__clear" data-clear>Clear</button></div><div class="found__list"></div><div class="found__end"><button type="button" class="btn" data-any>Random match</button><button type="button" class="btn" data-more>Show more</button></div></div>`;
+    const q = s => els.root.querySelector(s); Object.assign(this, { filters: q('.filters'), found: q('.found'), status: q('.found p'), rows: q('.found__list'), more: q('[data-more]'), clear: q('[data-clear]') });
+    // The count stays in view under the filters; its button goes once the results themselves are on screen.
+    this.see = q('[data-see]'); new IntersectionObserver(([x]) => { this.see.classList.toggle('gone', x.isIntersecting); }, { rootMargin: '0px 0px -90px 0px' }).observe(q('.found__list'));
+    els.root.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+      if (d.thing) this.show(this.state?.thing === d.thing ? null : blank(d.thing));
+      else if (d.k) { const on = this.state.on[d.g] ??= [], i = on.indexOf(d.k); if (i < 0) on.push(d.k); else on.splice(i, 1); b.setAttribute('aria-pressed', String(i < 0)); this.look(); }
+      else if ('any' in d) this.any(b); else if ('more' in d) { this.want += 10; this.hunt.want = this.want; this.work(); }
+      else if ('see' in d) this.rows.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); else if ('clear' in d) this.show(blank(this.state.thing)); else if (d.n) this.go(this.hunt.list[+d.n].go());
+    });
+    this.filters.addEventListener('input', e => {
+      const box = e.target.closest('.slide'); if (!box) return; const sl = this.thing.sliders.find(s => s.id === box.dataset.s), [a, b] = [...box.querySelectorAll('input')], step = 1 / a.max;
+      if (+a.value > +b.value) { if (e.target === a) a.value = b.value; else b.value = a.value; }
+      const r = [a.value * step, b.value * step]; if (r[0] <= 0 && r[1] >= 1) delete this.state.range[sl.id]; else this.state.range[sl.id] = r; this.mark(box, sl); this.look(140);
+    });
+  }
+  get thing() { return THINGS.find(t => t.key === this.state?.thing); }
+  mark(box, sl) {
+    const [a, b] = this.state.range[sl.id] ?? [0, 1], say = Finder.span(sl, [a, b]); box.style.setProperty('--a', a); box.style.setProperty('--b', b); box.querySelector('output').textContent = say; box.classList.toggle('set', say !== 'any');
+    box.querySelectorAll('input').forEach((el, i) => { el.value = Math.round([a, b][i] * el.max); el.setAttribute('aria-valuetext', String(sl.text(sl.at([a, b][i])))); el.style.zIndex = i === 0 && a > 0.5 ? 2 : 1; });
+  }
+  /** Lay out a set of filters; null goes back to the hand-picked places. */
+  show(state) {
+    this.state = state; this.els.root.querySelectorAll('[data-thing]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.thing === state?.thing))); this.els.list.hidden = !!state; this.filters.hidden = this.found.hidden = !state;
+    if (!state) { this.hunt = null; clearTimeout(this.timer); return; } const t = this.thing;
+    this.filters.innerHTML = t.groups.map(g => `<fieldset><legend${g.name ? '' : ' class="gone"'}>${g.name || 'Also'}</legend><div class="chips chips--small">${g.items.map(([k, name]) => `<button type="button" data-g="${g.id}" data-k="${k}" aria-pressed="${!!state.on[g.id]?.includes(k)}">${name}</button>`).join('')}</div></fieldset>`).join('')
+      + `<div class="slides">${t.sliders.map(s => { const n = s.steps ?? 100; return `<div class="slide" data-s="${s.id}" role="group" aria-label="${s.name}"><span>${s.name}</span><output></output><div><input type="range" min="0" max="${n}" step="1" aria-label="${s.name}, least"><input type="range" min="0" max="${n}" step="1" aria-label="${s.name}, most"></div></div>`; }).join('')}</div>`;
+    this.filters.querySelectorAll('.slide').forEach(b => this.mark(b, t.sliders.find(s => s.id === b.dataset.s))); this.look();
+  }
+  look(wait = 0) {
+    clearTimeout(this.timer); this.want = 10; this.clear.hidden = !Object.values(this.state.on).some(v => v.length) && !Object.keys(this.state.range).length;
+    this.timer = setTimeout(async () => { const mine = this.state; this.hunt = null; if (!this.waited) { this.status.textContent = 'Loading the catalogues…'; await this.ready(); this.waited = true; if (this.state !== mine) return; } this.hunt = new Hunt(this.finder, this.state, this.want); this.shown = ''; this.work(); }, wait);
+  }
+  /** Look for a few milliseconds each frame, so that nothing else stutters. */
+  work() {
+    const h = this.hunt; if (!h || this.working) return; this.working = true; const began = performance.now(); let told = 0;
+    const turn = now => {
+      if (this.hunt !== h) { this.working = false; this.work(); return; }
+      const open = this.els.root.offsetParent !== null; if (open) h.step(7);
+      if (now - told > 160 || !h.busy) { told = now; this.tell(); }
+      if (h.busy && open && performance.now() - began < 45000) requestAnimationFrame(turn); else { this.working = false; this.tell(true); }
+    }; requestAnimationFrame(turn);
+  }
+  tell(end = false) {
+    const h = this.hunt; if (!h) return; const l = (h.far || h.done ? h.list : []).slice(0, this.want), n = h.known.length, seen = h.seen.toLocaleString('en-US'), what = this.state.thing === 'hole' ? 'unlisted holes' : this.state.on.sun?.length === 1 && this.state.on.sun[0] === 'hole' ? 'unlisted black holes' : 'unlisted stars';
+    this.status.textContent = !h.far && !h.done ? 'Searching the catalogues…' : h.busy && !end ? `${n ? `${n} listed. ` : ''}Searching past the catalogues: ${seen} ${what} so far` : !l.length ? end && h.busy ? `Nothing yet among ${seen} ${what}. It may be very rare.` : 'Nothing fits. Try fewer filters.' : h.grown.length && h.seen > 40 ? `${n ? `${n} listed, then ` : ''}${n ? 'about' : 'About'} 1 in ${Math.max(1, +(h.seen / h.grown.length).toPrecision(2)).toLocaleString('en-US')} ${what} ${this.state.thing === 'world' ? 'has one' : 'fits'}` : `${n.toLocaleString('en-US')} found, nearest first`;
+    this.see.hidden = !l.length; const key = l.map(x => x.name).join(); if (key !== this.shown) { this.shown = key; this.rows.innerHTML = l.map((x, i) => `<button type="button" data-n="${i}"><b>${esc(x.name)}</b><span>${x.near ?? this.far(x.pc)}</span><span>${esc(x.about)}</span></button>`).join(''); }
+    this.more.hidden = !l.length && !(end && h.busy); this.more.textContent = l.length ? 'Show more' : 'Keep looking'; if (h.done && h.list.length <= this.want) this.more.hidden = true; this.els.root.querySelector('.found__end [data-any]').hidden = !l.length;
+  }
+  /** One at random: among everything that fits, or, with nothing chosen, any kind of thing at all. */
+  async any(button) {
+    button?.setAttribute('aria-busy', 'true');
+    try {
+      await this.ready(); const kinds = ['world', 'world', 'star', 'star', 'hole', 'quasar', 'neutron', 'galaxy', 'nebula', 'cluster'], state = this.state ?? blank(kinds[Math.floor(Math.random() * kinds.length)]);
+      // As likely as not, one nobody has listed.
+      const f = this.finder, was = [f.from, f.fromHole]; f.from = Math.floor(Math.random() * 1.3e11); f.fromHole = Math.floor(Math.random() * 3.4e10); const h = new Hunt(f, state, 1e9), until = performance.now() + 2600; while (!h.done && performance.now() < until && h.grown.length < 6) { h.step(8); await new Promise(r => requestAnimationFrame(r)); } [f.from, f.fromHole] = was;
+      const pool = h.grown.length && (!h.known.length || Math.random() < 0.5) ? h.grown : h.known, x = pool[Math.floor(Math.random() * pool.length)]; if (!x) return; if (x.name === this.last && pool.length > 1) return this.any(button); this.last = x.name; this.go(x.go(), x);
+    } finally { button?.removeAttribute('aria-busy'); }
+  }
+}
+export { Finder };

@@ -30,6 +30,8 @@ node tools/build-stars.mjs    # nearby and bright stars, data/stars.bin
 node tools/build-gaia.mjs     # 1.1 million Gaia stars in 15-degree squares, data/gaia/
 node tools/build-deep.mjs     # sizes, tilts and distances of galaxies, nebulae and holes, data/deep.json
 node tools/build-exo.mjs      # known planets of other stars, data/planets.json
+node tools/build-pairs.mjs <folder of downloaded catalogues>   # 38,900 double and multiple stars, data/pairs.txt
+node tools/build-tinted.mjs   # white dwarfs colored by their gas, data/tinted.json
 node tools/build-worlds.mjs   # maps of planets and moons, assets/worlds/
 ```
 
@@ -44,6 +46,10 @@ node tools/build-worlds.mjs   # maps of planets and moons, assets/worlds/
 | `src/worlds.js`, `src/system.js`, `src/ground.js`, `src/jets.js` | Planets and moons, their orbits, the faces of worlds nobody has mapped, and the blown weather of gas giants |
 | `src/hole.js`, `src/lens.js` | Rays followed through curved space, and galaxy clusters that bend light |
 | `src/galaxy.js`, `src/cloud.js`, `src/forge.js` | Galaxies, clusters and nebulae, grown on a worker |
+| `src/mates.js` | Double and multiple stars: their orbits, and what their companions are like |
+| `src/moons.js`, `src/blanets.js`, `src/rings.js` | Moons, planets of black holes, and rings |
+| `src/endless.js` | Unlisted stars and black holes, each grown from its number |
+| `src/finder.js`, `src/explore.js`, `src/fuzzy.js` | Filters and sliders, the panel that shows them, and search that forgives typos |
 | `src/visit.js`, `src/physics.js`, `src/identify.js` | What each object is, its numbers, and looking up faint dots |
 | `src/astro.js`, `src/events.js`, `src/catalog.js`, `src/notes.js`, `src/locations.js` | Ephemerides, events, search, notes, sites |
 
@@ -67,10 +73,14 @@ term), `scope=1`, `dive` (0 to 1, how far along the journey).
 3. **Statistics where nobody has looked.** A star without known planets gets a family drawn from
    what surveys find around stars like it: how many, how large, how far apart, in what order. Such
    planets are called imagined. The draw is the same every visit.
-4. **Black holes at galaxy centers** use the measured mass where there is one (Kormendy & Ho 2013
+4. **Past the catalogues** stars are grown from an index number: 137 billion of them, and 34 billion galaxies' black
+   holes. Kinds follow Kroupa's counts, places follow the galaxy's disc, bar and halo, and planets and companions follow
+   surveys. None is nearer than 1,000 light-years. A name such as `FS 3JZ9-J6GM` always leads back to the same star.
+   Two percent of giant black holes have planets, which theory allows and nobody has seen.
+5. **Black holes at galaxy centers** use the measured mass where there is one (Kormendy & Ho 2013
    and later), an estimate where there is not, and none where none was found (M 33, M 110).
-5. **Time changes the sky.** Every frame recomputes the Earth's turning and the planets' places.
-6. **Night-vision red light** (`N`) tints the whole interface, as at a real telescope.
+6. **Time changes the sky.** Every frame recomputes the Earth's turning and the planets' places.
+7. **Night-vision red light** (`N`) tints the whole interface, as at a real telescope.
 
 ## Data and image sources
 
@@ -82,6 +92,8 @@ term), `scope=1`, `dive` (0 to 1, how far along the journey).
 | [Gaia DR3](https://www.cosmos.esa.int/gaia) (ESA/Gaia/DPAC) | 1.1 million faint stars, and live lookups through [VizieR](https://vizier.cds.unistra.fr/) (CDS) | Gaia data terms: credit ESA/Gaia/DPAC |
 | BlackCAT (Corral-Santana 2016), van den Bosch 2016, Milliquas v8, Rakshit 2020 (through VizieR) | `data/holes.json`: 261 weighed or nearby black holes and 28,206 bright quasars and active galaxies, built by `tools/build-holes.mjs` | Cited |
 | ATNF Pulsar Catalogue (Manchester 2005, VizieR B/psr) and the papers named | `data/pulsars.json`: 2,524 neutron stars, built by `tools/build-pulsars.mjs` | Cited |
+| ORB6 and the Washington Double Star Catalog (USNO), SB9 (Pourbaix 2004), through VizieR | `data/pairs.txt`: double and multiple stars | Cited |
+| Hollands 2026, Gentile Fusillo 2021 | `data/tinted.json`: white dwarfs colored by the gas around them | Cited |
 | GLADE+, HyperLEDA, Milliquas (through VizieR) | What faint galaxies and quasars are, their distances and sizes | Cited |
 | [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/) | 6,488 known planets of 4,877 stars | Public, credit requested |
 | [NASA SVS Deep Star Maps](https://svs.gsfc.nasa.gov/4851) | The Milky Way's glow | Credit: NASA/Goddard SVS, Gaia/ESA |
@@ -106,12 +118,17 @@ term), `scope=1`, `dive` (0 to 1, how far along the journey).
   guessed for the rest; each card says which. The gas around them is simulated.
   Brightness is evened out across the disc, and the far jet is drawn brighter than it would look.
 - **Neutron stars** have measured spins and fields; most masses and sizes are typical values. Their
-  beams are really radio waves and gamma rays, and fast ones are slowed down; the card says by how much.
+  beams are really radio waves and gamma rays, and each turns at its real speed. Past about ten turns a second the
+  beams are drawn as the cone they sweep out, since that is what an eye would see and strobing it could be harmful.
 - **Rings** of Jupiter, Uranus and Neptune sit at their measured distances but are drawn much brighter
   than they are. Rings of other stars' planets are imagined (`src/rings.js`); none is confirmed yet.
 - **Gas giants up close** go finer than any map. Past its limit, wisps are simulated along the winds.
 - **Other stars' planets** have measured orbits, but how those orbits are turned on the sky is
   usually unknown. Imagined planets are only possible ones.
+- **Double stars** move on measured orbits where there are any. Otherwise only their separation is known, and the
+  orbit is a guess that fits it. Stars listed as doubles that merely line up by chance cannot always be told apart.
+- **The largest stars** have uncertain distances, so uncertain sizes. Stephenson 2-18 has been put anywhere from about
+  1,500 to 2,150 Suns wide.
 - **The display is a filter.** Stars are dimmed enough to look at, and distances are crossed far
   faster than light.
 - **Seeing and shimmer** in telescope mode are simulated from the slider, not measured.

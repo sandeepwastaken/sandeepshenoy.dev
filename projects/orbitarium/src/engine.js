@@ -176,12 +176,12 @@ export class Engine {
     return out;
   }
   /** Draw something soft and costly at part of the size. While the camera rests, frames are averaged, so its grain melts away. */
-  soft(cam, part, draw) {
+  soft(cam, part, draw, average = true) {
     const gl = this.gl, was = [this.W, this.H, this.focal, this.dpr], w = Math.max(8, Math.round(this.W * part)), h = Math.max(8, Math.round(this.H * part));
     if (this.low?.w !== w || this.low?.h !== h) { this.low?.free(); this.low = target(gl, w, h); this.lowKey = null; }
     const key = [...cam.n, ...cam.look, Math.log(cam.alt)], k = this.lowKey, moved = !k || this.lowOf !== draw.of ? 9 : Math.hypot(...key.map((v, i) => v - k[i])); this.lowKey = key; this.lowOf = draw.of;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.low.fb); gl.viewport(0, 0, w, h);
-    const a = moved > 0.02 ? 1 : moved > 1e-6 ? 0.6 : 0.16;
+    const a = !average || moved > 0.02 ? 1 : moved > 1e-6 ? 0.6 : 0.16;
     if (a < 1) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, a); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); } else gl.disable(gl.BLEND);
     Object.assign(this, { W: w, H: h, focal: was[2] * part, dpr: was[3] * part }); draw(); [this.W, this.H, this.focal, this.dpr] = was;
     this.toHdr(); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.useProgram(this.spread.p);
