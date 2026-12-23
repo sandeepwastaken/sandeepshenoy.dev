@@ -2,17 +2,17 @@
 import { AE, Sky, DEG, RAD, horFromAzAlt, azAltFromHor, vecFromRaDec, raDecFromVec, riseSet, nextSunEvent, moonPhaseName,
   constellationAt, fmtRA, fmtDec, fmtAngle, fmtDate, fmtTime, zoneLabel, localParts, zonedToUtc, pad2, compassPoint, MONTH_NAMES } from './astro.js?v=8054998e71';
 import { View, bindInput, zoomAt, FOV_MAX } from './view.js?v=3d85466419';
-import { Catalog } from './catalog.js?v=31875088a8';
+import { Catalog } from './catalog.js?v=f92653edb8';
 import { SkyGL } from './skygl.js?v=a3b03740f3';
-import { Overlay } from './overlay.js?v=b02338abbc';
+import { Overlay } from './overlay.js?v=826485424b';
 import { Gaia } from './gaia.js?v=70ac2f9a94';
-import { Sketches } from './sketch.js?v=274defcc58';
+import { Sketches } from './sketch.js?v=ec0cc863cc';
 import { buildEvents, visibility, KINDS } from './events.js?v=3df995217c';
 import { NOTES } from './notes.js?v=02cf3cbfd6';
-import { worldOf } from './visit.js?v=a6440d5f70';
+import { worldOf } from './visit.js?v=c66b7533f8';
 import { Dive, readStars } from './dive.js?v=a10dbb5335';
-import { visitOf, distance } from './visit.js?v=a6440d5f70';
-import { identify } from './identify.js?v=2a23b575a2';
+import { visitOf, heartOf, distance } from './visit.js?v=c66b7533f8';
+import { identify, lookup } from './identify.js?v=8ec9f3fb2b';
 import { PRESETS, guessZone, fmtLatLon } from './locations.js?v=239452245c';
 
 const $ = id => document.getElementById(id);
@@ -74,6 +74,7 @@ async function boot() {
       cat.familyOf = (o, letter) => { const sys = visitOf(o, { cat, sky, time: st.time })?.system, b = sys?.bodies.find(b => b.short === letter); return b && worldOf(sys, b, o); };
       cat.worlds = name => { const sun = cat.bodies.find(b => b.kind === 'sun'), sys = visitOf(sun, { cat, sky, time: st.time }).system, b = sys.bodies.find(b => b.name.toLowerCase() === name); return b && worldOf(sys, b, sun); };
       renderExplore();
+      cat.ready = fetch('data/holes.json').then(r => r.json()).then(d => cat.addHoles(d, heartOf)).then(renderExplore).catch(err => console.warn('black holes', err));
     }).catch(err => console.warn('deep catalogue', err));
   const moonImg = new Image();
   moonImg.decoding = 'async';
@@ -136,8 +137,9 @@ function applyHash(later) {
   if (fov !== null) view.fov = fov;
   view.update();
   const q = h.get('target');
-  if (q) later.then(() => {
-    const o = cat.search(q, 1)[0]?.obj; if (!o) return;
+  if (q) later.then(async () => {
+    const exact = () => { const r = cat.search(q, 1)[0]; return r && (r.label.toLowerCase() === q.toLowerCase() || r.score >= 90) ? r.obj : null; };
+    let o = q.endsWith('*') ? null : exact(); if (!o) { await cat.ready; o = exact() ?? cat.search(q, 1)[0]?.obj ?? await lookup(q).catch(() => null); } if (!o || st.sel) return;
     const u = num('dive');
     select(o, { go: az === null && u === null, announce: false });
     if (u !== null) startDive(o).then(ok => { if (ok) { dive.u = dive.goal = Math.max(0, Math.min(1, u)); } });
@@ -648,7 +650,7 @@ function renderFacts(fresh) {
     if (o.mag != null) rows.push(['Magnitude', `${o.mag}`]);
     if (o.dim) rows.push(['Apparent size', `${o.dim.replace('x', ' × ')}′`]);
     note = NOTES[o.id] || '';
-    src = o.found ? `Found in ${o.found}, via VizieR.` : 'Position: SEDS Messier catalogue, Saguaro Astronomy Club and NED. Tilt: HyperLEDA.';
+    src = o.found ? `Found in ${o.found}, via VizieR.` : o.hole ? 'Position, distance and mass: BlackCAT (Corral-Santana 2016), van den Bosch 2016 and the papers named.' : 'Position: SEDS Messier catalogue, Saguaro Astronomy Club and NED. Tilt: HyperLEDA.';
   } else if (o.kind === 'constellation') {
     type = 'Constellation'; alt = `${o.id} · genitive ${o.gen}`;
     note = `One of the 88 IAU constellations. The lines are a conventional stick figure joining its brighter stars.`;
@@ -783,7 +785,7 @@ function renderProvenance() {
 
 function renderStatus() {
   const net = navigator.onLine;
-  $('credits').innerHTML = `<p>${cat.stars.length.toLocaleString()} stars and ${cat.dsos.length} deep-sky objects come with the page and work offline. Fainter stars stream from Gaia DR3 as you zoom, and dots you click are looked up in Gaia, GLADE+, HyperLEDA and Milliquas; only a position on the sky is sent.</p><p>Planets, Moon and Sun are calculated in your browser by Astronomy Engine. No photographs of the sky are used. <a href="README.md" target="_blank" rel="noopener">All credits and limits</a></p>`;
+  $('credits').innerHTML = `<p>${cat.stars.length.toLocaleString()} stars and ${cat.dsos.length} deep-sky objects come with the page and work offline. Fainter stars stream from Gaia DR3 as you zoom, and dots you click are looked up in Gaia, GLADE+, HyperLEDA and Milliquas. ${cat.holes ? `${(cat.holes.length + cat.far.length).toLocaleString()} black holes, quasars and active galaxies come with the page too; a name found nowhere here is looked up in NASA’s Extragalactic Database. ` : ''}Only a position on the sky, or the name you searched for, is sent.</p><p>Planets, Moon and Sun are calculated in your browser by Astronomy Engine. No photographs of the sky are used. <a href="README.md" target="_blank" rel="noopener">All credits and limits</a></p>`;
   document.body.classList.toggle('offline', !net);
 }
 
@@ -1154,21 +1156,35 @@ function initUI() {
 
   // search
   const input = $('searchInput'), list = $('searchList');
-  let results = [], active = -1;
+  let results = [], active = -1, asking = 0, go = false, asked = new Map();
   const show = () => {
-    const q = input.value.trim();
-    results = q ? cat.search(q) : [];
-    active = results.length ? 0 : -1;
+    const q = input.value.trim(), key = q.toLowerCase(); clearTimeout(asking);
+    results = q ? cat.search(q) : []; let near = false, note = '';
+    if (q && !results.length) {
+      const far = asked.get(key);
+      if (far) results = [{ obj: far, label: titleOf(far) }];
+      else {
+        results = cat.close(q); near = results.length > 0;
+        const ask = q.length > 2 && far === undefined && navigator.onLine;
+        note = ask ? `Looking up “${esc(q)}” in NASA’s catalogue…` : `Nothing is called “${esc(q)}”.${near ? ' Did you mean one of these?' : ' Try a name like Vega, Phoenix A, M 42 or NGC 869.'}`;
+        if (ask) asking = setTimeout(async () => {
+          const o = await lookup(q).catch(() => null); asked.set(key, o);
+          if (input.value.trim().toLowerCase() !== key || list.hidden) return;
+          const now = go; show(); if (o && now) choose(0);
+        }, 650);
+      }
+    }
+    active = results.length && !near ? 0 : -1;
     if (!q) { closeSearch(); return; }
     list.hidden = false; input.setAttribute('aria-expanded', 'true');
-    list.innerHTML = results.length ? results.map((r, i) => {
+    list.innerHTML = (note ? `<li class="empty" role="option" aria-disabled="true">${note}</li>` : '') + results.map((r, i) => {
       const o = r.obj, d = dirOfSel(o);
       const h = d ? azAltFromHor(sky.toHor(d)) : null;
       const kind = o.kind === 'star' ? 'Star' : o.kind === 'dso' ? o.typeName : o.kind === 'constellation' ? 'Constellation' : o.typeName.split(' ·')[0];
       const sub = h ? (h.alt >= 0 ? `${Math.round(h.alt)}° up in the ${compassPoint(h.az)}` : `<span class="r-down">below the horizon now</span>`) : '';
       const extra = o.kind === 'star' && o.mag != null ? ` · mag ${o.mag.toFixed(1)}` : o.kind === 'dso' && o.mag ? ` · mag ${o.mag}` : '';
       return `<li role="option" id="sr${i}" aria-selected="${i === active}" data-i="${i}"><span class="r-name">${esc(r.label)}</span><span class="r-kind">${esc(kind)}</span><span class="r-sub">${sub}${extra}</span></li>`;
-    }).join('') : `<li class="empty" role="option" aria-disabled="true">Nothing matches “${esc(q)}”. Try a name like Vega, a planet, M 42 or NGC 869.</li>`;
+    }).join('');
     input.setAttribute('aria-activedescendant', active >= 0 ? 'sr' + active : '');
   };
   const choose = i => {
@@ -1177,7 +1193,7 @@ function initUI() {
     follow(r.obj);
     $('sky').focus({ preventScroll: true });
   };
-  input.addEventListener('input', show);
+  input.addEventListener('input', () => { go = false; show(); });
   input.addEventListener('focus', () => { if (input.value) show(); });
   input.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -1187,7 +1203,7 @@ function initUI() {
       list.querySelectorAll('li').forEach((li, i) => li.setAttribute('aria-selected', String(i === active)));
       input.setAttribute('aria-activedescendant', 'sr' + active);
       list.querySelector(`#sr${active}`)?.scrollIntoView({ block: 'nearest' });
-    } else if (e.key === 'Enter') { e.preventDefault(); choose(Math.max(0, active)); }
+    } else if (e.key === 'Enter') { e.preventDefault(); if (active >= 0) choose(active); else go = true; }
   });
   list.addEventListener('pointerdown', e => { const li = e.target.closest('li[data-i]'); if (li) { e.preventDefault(); choose(+li.dataset.i); } });
   input.addEventListener('blur', () => setTimeout(closeSearch, 150));
@@ -1381,7 +1397,7 @@ function initRuler() {
 const PLACES = [
   ['Our neighbors', ['Moon', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Venus']],
   ['Stars with planets', ['TRAPPIST-1', '51 Peg', 'HR 8799', 'Kepler-90', '55 Cnc', 'HD 189733']],
-  ['Black holes', ['M87*', 'Sgr A*', 'Cygnus X-1', 'Gaia BH1', 'TON 618']],
+  ['Black holes', ['M87*', 'Sgr A*', 'Cygnus X-1', 'Gaia BH1', 'Phoenix A', 'TON 618', 'Holmberg 15A*', 'OJ 287', 'LMC X-1']],
   ['Bent light', ['Abell 370', 'SMACS 0723', 'Cosmic Horseshoe', 'Einstein Cross']],
   ['Galaxies', ['M 31', 'M 51', 'M 104', 'NGC 1300', 'Cartwheel', 'Hoag’s Object', 'M 82', 'M 87']],
   ['Stars', ['Sun', 'Betelgeuse', 'Sirius', 'Vega', 'Antares', 'Rigel', 'Arcturus']],

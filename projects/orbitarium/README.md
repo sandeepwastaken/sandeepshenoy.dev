@@ -20,7 +20,7 @@ python3 -m http.server 8765
 
 Deploy by uploading the `projects/orbitarium/` folder as-is (the portfolio's Apache host serves
 it like the other projects). Everything is bundled. When a faint dot is chosen, its position on the
-sky (and nothing else) is sent to VizieR to learn what it is; offline, the bundled objects still work.
+sky (and nothing else) is sent to VizieR to learn what it is; a searched name that is not bundled is sent to the CDS name resolver; offline, the bundled objects still work.
 
 Rebuild the data (only needed to change its content; each script names its sources at the top):
 
@@ -80,6 +80,7 @@ term), `scope=1`, `dive` (0 to 1, how far along the journey).
 | [d3-celestial 0.7.35 data](https://github.com/ofrohn/d3-celestial) (Olaf Frohn) | Star positions and magnitudes (XHIP, Anderson & Francis 2012, VizieR V/137D), IAU constellation figures, Messier (SEDS) and SAC deep-sky data, Milky Way Outline Catalog (J. R. Vieira) | BSD-3-Clause |
 | HYG 4.1 / AT-HYG (David Nash, astronexus) | Names, distances and types of bright and near stars | CC BY-SA 4.0 |
 | [Gaia DR3](https://www.cosmos.esa.int/gaia) (ESA/Gaia/DPAC) | 1.1 million faint stars, and live lookups through [VizieR](https://vizier.cds.unistra.fr/) (CDS) | Gaia data terms: credit ESA/Gaia/DPAC |
+| BlackCAT (Corral-Santana 2016), van den Bosch 2016, Milliquas v8, Rakshit 2020 (through VizieR) | `data/holes.json`: 261 weighed or nearby black holes and 28,206 bright quasars and active galaxies, built by `tools/build-holes.mjs` | Cited |
 | GLADE+, HyperLEDA, Milliquas (through VizieR) | What faint galaxies and quasars are, their distances and sizes | Cited |
 | [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/) | 6,488 known planets of 4,877 stars | Public, credit requested |
 | [NASA SVS Deep Star Maps](https://svs.gsfc.nasa.gov/4851) | The Milky Way's glow | Credit: NASA/Goddard SVS, Gaia/ESA |

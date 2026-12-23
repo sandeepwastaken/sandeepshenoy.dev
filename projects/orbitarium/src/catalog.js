@@ -46,6 +46,49 @@ export class Catalog {
     this.dsos = this.dsos.filter(d => d.id !== 'GC');
     this.buildIndex();
   }
+  /** Black holes: the weighed and the nearby as drawn objects, then the bright quasars, a few thousand at a time so nothing stutters. */
+  async addHoles({ near, far }, heartOf) {
+    const pause = () => new Promise(r => setTimeout(r)), add = (k, obj, label, w) => this.index.push({ k: norm(k), obj, label, w });
+    const galaxies = this.dsos.filter(d => /^(s|e|i|sd|s0|g)$/.test(d.type)), close = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const heart = (d, names = []) => {
+      const h = heartOf(d); if (!h?.deep) return !!h?.known;
+      const label = `${d.name || d.id}’s black hole`;
+      for (const n of new Set([`${d.id}*`, `${d.id.replace(' ', '')}*`, `${d.id} black hole`, h.id, label, ...(d.name ? [`${d.name} black hole`] : []), ...names])) add(n, h, label, 1);
+      return true;
+    };
+    for (const d of galaxies) heart(d);
+    this.holes = [];
+    for (const [id, name, type, ra, dec, mag, alt, deep] of near) {
+      const v = vecFromRaDec(ra, dec), host = id.endsWith('*') && galaxies.find(d => close(d.v, v) > 0.9999999 - 4e-7);
+      if (host && heart(host, [id, ...alt])) continue;
+      const o = { kind: 'dso', id, name, type, typeName: DSO_TYPES[type], ra, dec, mag, dim: '', alt: '', also: alt, v, extra: true, hole: true, deep: { ...deep, foreign: deep.z ? 1 : 0 } };
+      this.holes.push(o); add(id, o, id, 9); for (const a of alt) add(a, o, `${id} · ${a}`, 7);
+      if (id.endsWith('*')) add(`${id} black hole`, o, id, 6);
+    }
+    const names = far.n.split('\n'), n = names.length, pos = this.farPos = new Float32Array(n * 3); this.far = [];
+    const KIND = { Q: 'Quasar', B: 'Blazar', A: 'Active galaxy', N: 'Active galaxy', K: 'Active galaxy', R: 'Radio galaxy' };
+    for (let i = 0; i < n; i++) {
+      const ra = far.ra[i] / 1e4, dec = far.dec[i] / 1e4, v = vecFromRaDec(ra, dec), z = far.z[i] / 1e3, t = far.k[i], w = far.w[i]; pos.set(v, i * 3);
+      const o = { kind: 'dso', id: names[i], name: '', type: 'qso', typeName: KIND[t], ra, dec, mag: far.m[i] / 10, dim: '', alt: '', v, extra: true, hole: true, found: 'Milliquas',
+        deep: { z, mass: w ? 10 ** (w / 100) : null, guess: w ? 'from its spectrum; could be off threefold' : null, typical: /[QB]/.test(t) ? 5e8 : 4e7, hot: 9000 + i * 37 % 5000, foreign: 1, ...(/[BR]/.test(t) ? { jet: 0.9 } : {}), ...(t === 'B' ? { tilt: 4 + i % 5 } : {}) } };
+      this.far.push(o); this.index.push({ k: norm(names[i]), obj: o, label: names[i], w: -6 });
+      if (i % 2500 === 2499) await pause();
+    }
+  }
+  /** When nothing matches: the longest beginning that does, and names a slip or two away. */
+  close(q, limit = 5) {
+    const n = norm(q), words = n.split(' '), out = [];
+    if (n.length < 3) return out;
+    const far = (a, b, most) => {
+      let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+      for (let i = 1; i <= a.length; i++) { const next = [i]; let low = i; for (let j = 1; j <= b.length; j++) { next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] !== b[j - 1])); low = Math.min(low, next[j]); } if (low > most) return 99; row = next; }
+      return row[b.length];
+    };
+    const most = n.length < 6 ? 1 : 2, digits = s => s.replace(/\D/g, '');
+    for (const e of this.index) if (e.w > 0 && Math.abs(e.k.length - n.length) <= most && digits(e.k) === digits(n)) { const d = far(n, e.k, most); if (d <= most) out.push({ obj: e.obj, label: e.label, score: 60 - d * 20 + e.w }); }
+    for (let k = words.length - 1; k > 0; k--) { const some = words.slice(0, k).join(' '); if (some.length < 3) break; const f = this.find(some, limit); if (f.length) { out.push(...f.map(r => ({ ...r, score: r.score - 60 }))); break; } }
+    const seen = new Set(); return out.sort((a, b) => b.score - a.score).filter(r => !seen.has(r.obj) && seen.add(r.obj)).slice(0, limit);
+  }
   /** Stars known to have planets. The faint ones join the sky, so that they can be found and visited. */
   addHosts({ methods, hosts }) {
     this.methods = methods; this.hosts = new Map(); this.faint = [];
@@ -150,7 +193,7 @@ export class Catalog {
   find(q, limit) {
     const n = norm(q);
     if (!n) return [];
-    const out = new Map(), hip = n.match(/^hip ?(\d+)$/);
+    const out = new Map(), words = n.split(' '), star = q.trim().endsWith('*'), hip = n.match(/^hip ?(\d+)$/);
     if (hip && this.byHip?.has(+hip[1])) { const s = this.byHip.get(+hip[1]); return [{ obj: s, label: this.starLabel(s), score: 100 }]; }
     for (const e of this.index) {
       let score = -1;
@@ -158,7 +201,9 @@ export class Catalog {
       else if (e.k.startsWith(n)) score = (/\d$/.test(n) && /^\d/.test(e.k.slice(n.length)) ? 40 : 70) - (e.k.length - n.length) * 0.5;
       else if (n.length >= 3 && e.k.includes(' ' + n)) score = 45;
       else if (n.length >= 3 && e.k.includes(n)) score = 30;
+      else if (words.length > 1 && n.length > 6 && words.every(w => e.k.includes(w))) score = 22;
       if (score < 0) continue;
+      if (star && e.obj.type === 'bh') score += 60;                                         // a star after a galaxy's name means its black hole
       score += e.w;
       if (e.obj.extra && e.obj.id.toLowerCase() === q.trim().toLowerCase()) score += 60;      // M87* is not M87
       const prev = out.get(e.obj);

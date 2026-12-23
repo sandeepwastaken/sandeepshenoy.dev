@@ -142,6 +142,20 @@ export class Overlay {
       }
     }
 
+    // black holes: the weighed and the nearby from a middling zoom, the bright quasars closer in
+    if (st.layers.dsos && dayDim < 0.7 && cat.holes && fov < 40) {
+      const mark = (d, shy) => {
+        const s = this.eq(view, sky, d.v, 10); if (!s) return;
+        g.globalAlpha = shy; this.dsoSymbol(s[0], s[1], d, 5); g.globalAlpha = 1; this.hits.push([s[0], s[1], 11, d, 2]);
+        if (d !== sel && shy > 0.6) this.label(d.id, s[0] + 6, s[1] - 1, '500 11.5px Inter, sans-serif', C.dso, { dx: 5, dy: 4 });
+      };
+      for (const d of cat.holes) mark(d, Math.min(1, (40 - fov) / 15));
+      if (fov < 5 && cat.far?.length) {
+        const c = sky.toEqj(view.f), p = cat.farPos, least = Math.cos(Math.min(1, fov * Math.PI / 180 * 1.3));
+        for (let i = 0; i < cat.far.length; i++) if (p[i * 3] * c[0] + p[i * 3 + 1] * c[1] + p[i * 3 + 2] * c[2] > least) mark(cat.far[i], Math.min(1, 5 - fov));
+      }
+    }
+
     // star labels and hit targets (named, bright enough for this field)
     const labelMag = Math.min(6.2, 1.6 + 2.4 * Math.log10(120 / Math.max(fov, 1)));
     const hitMag = Math.min(8.6, 3 + 2.8 * Math.log10(120 / Math.max(fov, 1)));
@@ -367,7 +381,7 @@ export class Overlay {
       }
       g.stroke();
     }
-    const name = o.kind === 'star' ? cat.starLabel(o) : o.kind === 'dso' ? (o.name || o.id) : o.name;
+    const name = o.kind === 'star' ? cat.starLabel(o) : o.kind === 'dso' ? (o.extra && !o.inside && !/^NGC/.test(o.id) ? o.id : o.name || o.id) : o.name;
     this.label(name, p.x, p.y + Math.max(r, 6) + 16, '19px "Instrument Serif", serif', C.target, { align: 'center', dy: 0, force: true });
     if (p.below) this.label('below the horizon', p.x, p.y + Math.max(r, 6) + 31, '500 11px Inter, sans-serif', 'rgba(238,226,204,0.75)', { align: 'center', dy: 0, force: true });
   }

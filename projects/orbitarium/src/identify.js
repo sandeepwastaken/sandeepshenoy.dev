@@ -1,6 +1,6 @@
 // "What is that dot?" Asks the public star and galaxy catalogues, straight from the browser:
 // Gaia DR3 (1.8 billion stars), GLADE+ and HyperLEDA (galaxies), Milliquas (quasars).
-// Only a position on the sky is ever sent.
+// Only a position on the sky is sent, or the name typed into the search box when nothing here has it.
 import { vecFromRaDec, RAD, DEG } from './astro.js?v=8054998e71';
 
 const URL_ = 'https://vizier.cfa.harvard.edu/viz-bin/asu-tsv';
@@ -26,7 +26,7 @@ export async function identify(ra, dec, radius) {
   const wide = Math.max(radius, 20);
   const asked = await Promise.allSettled([
     ask('I/355/gaiadr3', ra, dec, radius, ['Source', 'RA_ICRS', 'DE_ICRS', 'Plx', 'e_Plx', 'Gmag', 'BP-RP', 'Teff'], 'Gmag'),
-    ask('VII/294/catalog', ra, dec, radius, ['RAJ2000', 'DEJ2000', 'Name', 'z', 'Rmag', 'Bmag']),
+    ask('VII/294/catalog', ra, dec, radius, ['RAJ2000', 'DEJ2000', 'Name', 'Type', 'z', 'Rmag', 'Bmag']),
     ask('VII/291/gladep', ra, dec, wide, ['GLADE+', 'PGC', 'HyperLEDA', 'RAJ2000', 'DEJ2000', 'Bmag', 'Kmag', 'zhelio', 'dL', 'M*']),
     ask('VII/237/pgc', ra, dec, wide, ['PGC', 'RAJ2000', 'DEJ2000', 'MType', 'logD25', 'logR25', 'PA', 'ANames']),
   ]);
@@ -42,8 +42,9 @@ export async function identify(ra, dec, radius) {
 
   if (quasar && !(star && star.d < quasar.d - 2 && apart(star.o.ra, star.o.dec, quasar.o) > 2)) {
     const { q } = quasar.o, z = num(q.z);
-    if (z) return { kind: 'dso', id: q.Name, name: '', type: 'qso', typeName: 'Quasar', ra: quasar.o.ra, dec: quasar.o.dec, mag: num(q.Rmag) ?? num(q.Bmag), dim: '', alt: '', v: vecFromRaDec(quasar.o.ra, quasar.o.dec), found: 'Milliquas',
-      deep: { z, pc: comoving(z), mass: null, hot: 9000 + seedOf(q.Name) % 5000, foreign: 1 } };
+    const heavy = z && num((await ask('J/ApJS/249/17', quasar.o.ra, quasar.o.dec, 3, ['logMBH', 'q_logMBH']).catch(() => []))[0]?.logMBH);
+    if (z) return { kind: 'dso', id: q.Name, name: '', type: 'qso', typeName: { B: 'Blazar', A: 'Active galaxy', N: 'Active galaxy', K: 'Active galaxy', R: 'Radio galaxy' }[q.Type?.[0]] ?? 'Quasar', ra: quasar.o.ra, dec: quasar.o.dec, mag: num(q.Rmag) ?? num(q.Bmag), dim: '', alt: '', v: vecFromRaDec(quasar.o.ra, quasar.o.dec), found: 'Milliquas',
+      deep: { z, pc: comoving(z), mass: heavy > 5 ? 10 ** heavy : null, guess: heavy > 5 ? 'from its spectrum; could be off threefold' : null, hot: 9000 + seedOf(q.Name) % 5000, foreign: 1, typical: /^[ANKR]/.test(q.Type) ? 4e7 : 5e8, ...(/^[BR]/.test(q.Type) ? { jet: 0.9 } : {}), ...(/^B/.test(q.Type) ? { tilt: 4 + seedOf(q.Name) % 5 } : {}) } };
   }
   const near = galaxy ?? shape;
   if (near && !(star && star.o.mag < 14 && star.d < near.d) && !(star && star.d < 2.5 && near.d > 6)) {
@@ -62,5 +63,17 @@ export async function identify(ra, dec, radius) {
   const { s } = star.o, plx = num(s.Plx), err = num(s.e_Plx), c = num(s['BP-RP']) ?? 0.8, sure = plx > 0 && plx > 3 * err;
   return { kind: 'star', i: 'gaia' + s.Source, hip: 0, gaia: s.Source, name: '', desig: '', label: 'Gaia star …' + s.Source.slice(-6), ra: star.o.ra, dec: star.o.dec, mag: star.o.mag, bv: c * 0.8, teff: num(s.Teff), dist: sure ? 1000 / plx : 1e5, spect: '',
     v: vecFromRaDec(star.o.ra, star.o.dec), found: 'Gaia DR3' };
+}
+
+/** Anything with a name, from NASA's Extragalactic Database and then SIMBAD, through the CDS name resolver. */
+export async function lookup(name) {
+  for (const book of ['N', 'S']) {
+    let text; try { const res = await fetch(`https://vizier.cfa.harvard.edu/viz-bin/nph-sesame/-oI/${book}?${encodeURIComponent(name)}`, { signal: AbortSignal.timeout(book === 'N' ? 12000 : 7000) }); if (!res.ok) continue; text = await res.text(); } catch { continue; }
+    const at = text.match(/^%J ([\d.]+) ([+-]?[\d.]+)/m); if (!at) continue;
+    const ra = +at[1], dec = +at[2], o = await identify(ra, dec, 5); if (!o) return null;
+    if (o.kind === 'star') { if (/^%C(\.\d+)? *(G|QSO|GClstr|GGroup)/m.test(text)) return null; o.label = name; } else if (o.id.replace(/\W/g, '').toLowerCase() !== name.replace(/\W/g, '').toLowerCase()) o.name ||= name;
+    return o;
+  }
+  return null;
 }
 export { seedOf, RAD };
