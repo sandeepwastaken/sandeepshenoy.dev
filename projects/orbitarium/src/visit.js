@@ -1,7 +1,7 @@
 // What a thing is, in plain words and numbers, and how to get to it.
 import { describe, blackbody, PC_KM, PC_LY } from './physics.js?v=430b849635';
 import { poleOf } from './galaxy.js?v=0e151ddf9a';
-import { solarSystem, otherSystem, drawFamily } from './system.js?v=b937a0aa7f';
+import { solarSystem, otherSystem, drawFamily } from './system.js?v=fedf1a5273';
 import { seedOf } from './identify.js?v=2a23b575a2';
 
 const AU = 1.495979e8, LY = 9.4607e12;
@@ -73,6 +73,7 @@ function familyOf(o, cat, facts, seed) {
 const count = n => ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'][n] ?? n;
 /** A planet or moon as something that can be chosen. */
 export function worldOf(system, body, star) {
+  star = system.owner ?? star; // a system knows its own star; whoever asks may be looking elsewhere
   return body.obj ??= star.kind === 'sun' && /^(Moon|Mercury|Venus|Mars|Jupiter|Saturn|Uranus|Neptune)$/.test(body.name) ? null : { kind: 'world', id: body.name, name: body.name, star, system, body, typeName: body.of ? 'Moon' : 'Planet' };
 }
 const span = d => d < 2 ? `${big(d * 24, 2)} hours` : d < 900 ? `${big(d, 3)} days` : `${big(d / 365.25, 3)} years`;

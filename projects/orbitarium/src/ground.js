@@ -5,7 +5,7 @@
  * buries what was there. Small ones are far more common. Wraps at the edges. RG slope, B shade, A height. */
 export function scars(next, N = 1024) {
   const h = new Float32Array(N * N), shade = new Float32Array(N * N).fill(0.5), many = 5200;
-  const sizes = Array.from({ length: many }, () => Math.min(0.115, 0.0032 * Math.pow(1 - next(), -1 / 1.9))).map((r, i) => ({ r, when: next() + r * 0.8 * (next() < 0.8 ? -1 : 1) })).sort((a, b) => a.when - b.when);
+  const sizes = Array.from({ length: many }, () => Math.min(0.06, 0.0032 * Math.pow(1 - next(), -1 / 1.9))).map((r, i) => ({ r, when: next() + r * 0.8 * (next() < 0.8 ? -1 : 1) })).sort((a, b) => a.when - b.when);
   sizes.forEach(({ r }, k) => {
     const cx = next() * N, cy = next() * N, R = r * N, reach = Math.ceil(R * 2.4), late = k / many, worn = 0.35 + 0.65 * late ** 1.5, depth = R * 0.34 * worn * (r > 0.05 ? 0.6 : 1), rays = r > 0.012 && late > 0.93 ? 0.32 : 0;
     // No crater is round: slumped walls push the rim in and out.
@@ -30,30 +30,6 @@ export function scars(next, N = 1024) {
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const i = y * N + x, sx = (h[y * N + (x + 1) % N] - h[y * N + (x + N - 1) % N]) / 2, sy = (h[((y + 1) % N) * N + x] - h[((y + N - 1) % N) * N + x]) / 2, q = v => Math.max(0, Math.min(255, Math.round(128 + v * 100)));
     out[i * 4] = q(sx); out[i * 4 + 1] = q(sy); out[i * 4 + 2] = Math.max(0, Math.min(255, shade[i] * 255)); out[i * 4 + 3] = (h[i] - lo) / (hi - lo) * 255;
-  }
-  return out;
-}
-
-/** The clouds of a gas giant nobody has seen up close. Its belts, their number, widths and shades are its own.
- * The fine turbulence inside them is measured: how Jupiter's or Saturn's real clouds differ from their belt's average.
- * o: { bands: three linear RGB, rough, real: brightness of a real map, RW x RH }. */
-export function weather(o, next, W = 2048, H = 1024) {
-  const { real: R, RW, RH } = o, rough = o.rough ?? 0.5, belts = 9 + Math.floor(next() * 11), edge = [0], tone = [];
-  for (let i = 0; i < belts; i++) { edge.push(edge[i] + 0.35 + next() ** 1.6 * 1.3); tone.push((i % 2 ? 0.28 : 0.72) + (next() - 0.5) * 0.46); }
-  const all = edge[belts]; for (let i = 0; i <= belts; i++) edge[i] /= all;
-  const mean = new Float32Array(RH); for (let y = 0; y < RH; y++) { let t = 0; for (let x = 0; x < RW; x++) t += R[y * RW + x]; mean[y] = t / RW; }
-  const smooth = mean.map((_, y) => { let t = 0, n = 0; for (let k = -3; k <= 3; k++) if (mean[y + k] !== undefined) { t += mean[y + k]; n++; } return t / n; });
-  const flip = next() < 0.5, back = next() < 0.5, off = next() * RW, bend = 0.75 + 0.5 * next(), out = new Uint8Array(W * H * 4), B = o.bands;
-  const read = (x, y) => { x = ((x % RW) + RW) % RW; y = Math.max(0, Math.min(RH - 1.001, y)); const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, i1 = (i + 1) % RW, p = j * RW, q = p + RW, m = smooth[j] * (1 - g) + smooth[Math.min(RH - 1, j + 1)] * g; return ((R[p + i] * (1 - f) + R[p + i1] * f) * (1 - g) + (R[q + i] * (1 - f) + R[q + i1] * f) * g - m) / 255; };
-  const shade = t => { let i = 0; while (i < belts - 1 && t > edge[i + 1]) i++; const mid = (edge[i] + edge[i + 1]) / 2, n = t < mid ? Math.max(0, i - 1) : Math.min(belts - 1, i + 1), wall = t < mid ? edge[i] : edge[i + 1], d = Math.max(0, 1 - Math.abs(t - wall) / 0.012); return tone[i] + (tone[n] - tone[i]) * d * d * 0.5; };
-  for (let y = 0; y < H; y++) {
-    const t = (y + 0.5) / H, c = 2 * t - 1, w = (Math.sign(c) * Math.abs(c) ** bend + 1) / 2, sy = (flip ? 1 - w : w) * RH, pole = Math.max(0, (Math.abs(c) - 0.72) / 0.28);
-    for (let x = 0; x < W; x++) {
-      const e = read((back ? W - x : x) / W * RW + off, sy);
-      // The same eddies that brighten or darken a belt also push its edges north and south.
-      const v = Math.max(0, Math.min(1, (shade(Math.max(0, Math.min(1, t + e * 0.05 * rough))) * (1 - pole) + 0.45 * pole) * (0.55 + 0.45 * rough) + (1 - rough) * 0.22 + e * 1.7 * rough)), k = v < 0.5 ? v * 2 : v * 2 - 1, a = v < 0.5 ? B[1] : B[0], b = v < 0.5 ? B[0] : B[2], j = (y * W + x) * 4;
-      for (let n = 0; n < 3; n++) out[j + n] = 255 * Math.pow(a[n] * (1 - k) + b[n] * k, 1 / 2.2); out[j + 3] = 255;
-    }
   }
   return out;
 }

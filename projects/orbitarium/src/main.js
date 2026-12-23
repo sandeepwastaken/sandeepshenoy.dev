@@ -6,12 +6,13 @@ import { Catalog } from './catalog.js?v=31875088a8';
 import { SkyGL } from './skygl.js?v=a3b03740f3';
 import { Overlay } from './overlay.js?v=24383fb0be';
 import { Gaia } from './gaia.js?v=70ac2f9a94';
-import { Sketches } from './sketch.js?v=db99644372';
+import { Sketches } from './sketch.js?v=274defcc58';
 import { buildEvents, visibility, KINDS } from './events.js?v=3df995217c';
 import { NOTES } from './notes.js?v=02cf3cbfd6';
-import { worldOf } from './visit.js?v=d47604af76';
-import { Dive, readStars } from './dive.js?v=7a962ef590';
-import { visitOf, distance } from './visit.js?v=d47604af76';
+import { worldOf } from './visit.js?v=a6440d5f70';
+import { Dive, readStars } from './dive.js?v=8b007430a3';
+import { visitOf, distance } from './visit.js?v=a6440d5f70';
+import { blackbody } from './physics.js?v=430b849635';
 import { identify } from './identify.js?v=2a23b575a2';
 import { PRESETS, guessZone, fmtLatLon } from './locations.js?v=239452245c';
 
@@ -160,6 +161,7 @@ function resize() {
   gl.resize(W, H, dpr);
   overlay.resize(W, H, dpr);
   dive.resize(W, H, Math.min(dpr, 2));
+  if (st.sel && cat) renderFacts(true);
   drawReticle();
   if (stripReady) renderStrip();
 }
@@ -464,7 +466,7 @@ async function lookUp(hor, radius) {
 function busy(text) { const b = $('busy'); b.hidden = !text; if (text) b.lastElementChild.textContent = text; }
 const pressTrack = () => $('tTrack').setAttribute('aria-pressed', String(st.track));
 let forceBodies = false, reserved = [], lastReserve = 0;
-const UI_SEL = ['.ident', '.tools', '#target', '#ruler', '.corner', '#compass'];
+const UI_SEL = ['.ident', '.tools', '#target', '#ruler', '.corner', '#compass', '#system'];
 /** On phones the target sheet covers the lower half; lift the sky so the centre stays visible. */
 let stageShift = 0;
 function applyShift() {
@@ -591,7 +593,7 @@ function select(o, { go = false, announce = true } = {}) {
   st.track = false;
   $('tTrack').setAttribute('aria-pressed', 'false');
   document.body.classList.toggle('picked', !!o);
-  if (!o) { $('target').hidden = true; return; }
+  if (!o) { $('target').hidden = true; $('system').hidden = true; familyKey = ''; return; }
   forceBodies = true;
   $('target').hidden = false;
   renderFacts(true);
@@ -709,19 +711,33 @@ function renderFacts(fresh) {
   $('tNote').textContent = note;
   $('tSrc').textContent = src;
 }
-/** The other worlds around the same star, one click away. */
+/** The star and every world around it in order, each one click away. Distances are squeezed, sizes too. */
+const FACES = { Mercury: '#9c938a', Venus: '#e3cf9f', Earth: '#4a78b0', Mars: '#c4643c', Jupiter: '#d2ab82', Saturn: '#e0c78f', Uranus: '#a5dbe0', Neptune: '#4a72cf', Moon: '#b5b1aa', Io: '#e0cb62', Europa: '#cdbfa6', Ganymede: '#9a8d7c', Callisto: '#7a6d60' };
 let familyKey = '';
 function renderFamily(o, visit) {
-  const sys = visit?.system, el = $('tFamily'), all = sys?.bodies ?? [], key = sys ? `${sys.name}|${titleOf(o)}|${dive.on}` : '';
-  if (key === familyKey) return; familyKey = key; el.hidden = !all.length; if (!all.length) { el.innerHTML = ''; return; }
-  const star = o.kind === 'star' || o.kind === 'sun' ? o : o.star ?? cat.bodies[0], tone = b => b.bands ? b.bands[0] : b.crust ? (b.crust.sea > 0.4 ? b.crust.shelf : b.crust.tone) : b.tint.map(v => Math.min(1, v * 0.7));
-  const shown = o.kind === 'world' && o.body.of ? all.filter(b => b.of === o.body.of || b.name === o.body.of) : sky.bodies[o.name] && o.kind === 'planet' ? all.filter(b => b.of === o.name || !b.of) : all.filter(b => !b.of || b.name === 'Moon' && o.kind === 'moon');
-  el.innerHTML = `<h3>${o === star ? 'Its planets' : star.kind === 'sun' ? 'Nearby' : 'Same family'}${sys.drawn ? ', imagined' : ''}</h3><div></div>`;
-  const row = el.lastElementChild, add = (name, size, color, obj) => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = `<i style="width:${size}px;height:${size}px;background:rgb(${color.map(v => Math.round(255 * Math.pow(Math.min(1, v), 1 / 2.2)))})"></i>${esc(name)}`; if (obj === o) b.setAttribute('aria-current', 'true'); else b.onclick = () => flyTo(obj); row.append(b); };
-  if (o !== star) add(star.kind === 'sun' ? 'Sun' : titleOf(star), 13, [1, 0.8, 0.45], star);
-  const most = Math.max(...shown.map(b => b.km));
-  for (const b of shown) { const obj = worldOf(sys, b, star) ?? cat.bodies.find(x => x.name === b.name); if (obj && !(obj === o && !dive.on)) add(b.short ?? b.name, Math.round(5 + 8 * Math.sqrt(b.km / most)), tone(b), obj); }
-  el.hidden = !row.childElementCount;
+  const sys = visit?.system, el = $('system'), all = sys?.bodies ?? [], key = sys ? `${sys.name}|${o.name ?? o.id}|${dive.on}` : '';
+  const host = innerWidth <= 720 ? $('tGo').parentElement : null; // on a phone it rides in the sheet, just under the buttons
+  if (host ? el.previousElementSibling !== host : el.parentElement !== $('ruler').parentElement) host ? host.after(el) : $('ruler').before(el);
+  if (key === familyKey) return; familyKey = key; el.hidden = !all.length; el.textContent = ''; if (!all.length) return;
+  const star = o.kind === 'star' || o.kind === 'sun' ? o : o.star ?? cat.bodies[0], css = c => `rgb(${c.map(v => Math.round(255 * Math.pow(Math.max(0, Math.min(1, v)), 1 / 2.2)))})`;
+  if ((star.kind === 'sun') !== (sys.name === 'Sun')) { el.hidden = true; familyKey = ''; return; } // mid-flight, card and scene can disagree for a moment
+  const here = o.kind === 'world' || o.kind === 'planet' || o.kind === 'moon' ? all.find(b => b.name === (o.body?.name ?? o.name)) : null, home = here?.of ?? here?.name, far = b => Math.hypot(...b.p) / 149597870.7;
+  if (!all.some(b => far(b))) sys.update(st.time);
+  const face = b => { const c = FACES[b.name]; return c ? `radial-gradient(circle at 35% 32%, color-mix(in srgb, ${c}, #fff 28%), ${c} 45%, color-mix(in srgb, ${c}, #000 72%))` : b.bands ? `radial-gradient(circle at 35% 32%, transparent 35%, rgba(0, 0, 0, 0.65)), linear-gradient(170deg, ${[0, 1, 2, 0, 1, 0].map((k, n) => `${css(b.bands[k])} ${n * 18}% ${n * 18 + 11}%`)})` : b.lava ? 'radial-gradient(circle at 40% 35%, #ffb04a, #b8390f 45%, #2b0d08)' : (c => `radial-gradient(circle at 35% 32%, ${css(c.map(v => v * 1.5 + 0.04))}, ${css(c)} 45%, ${css(c.map(v => v * 0.12))})`)(b.crust ? (b.crust.sea > 0.4 ? b.crust.shelf : b.crust.tone) : b.tint.map(v => Math.min(1, v * 0.5))); };
+  const row = document.createElement('div'); row.className = 'orbits';
+  const add = (name, size, paint, obj, about, kind = '') => { const b = document.createElement('button'); b.type = 'button'; b.className = kind; b.title = about; b.setAttribute('aria-label', `${name}, ${about}`); b.innerHTML = `<i style="width:${size}px;height:${size}px;background:${paint}"${name === 'Saturn' ? ' class="ringed"' : ''}></i>${esc(name)}`; if (obj === o || here && obj?.body === here || here && obj?.name === here.name) b.setAttribute('aria-current', 'true'); else b.onclick = () => flyTo(obj); row.append(b); };
+  const way = (px, moon) => { const w = document.createElement('span'); w.className = moon ? 'way way--moon' : 'way'; w.style.width = `${px}px`; row.append(w); };
+  const T = sys.star.T, hue = blackbody(T), glow = css(hue.map((v, i) => v ** [1, 1.3, 1.7][i]));
+  add(star.kind === 'sun' ? 'Sun' : 'Star', 32, `radial-gradient(circle, #fff 12%, ${glow} 62%);box-shadow:0 0 18px ${glow}`, star, star.kind === 'sun' ? 'our star' : titleOf(star));
+  let last = 0; const planets = all.filter(b => !b.of).sort((a, b) => (a.a ?? far(a)) - (b.a ?? far(b))), room = planets.length > 6 ? 10 : 22;
+  for (const b of planets) {
+    const d = b.a ?? far(b), obj = worldOf(sys, b, star) ?? cat.bodies.find(x => x.name === b.name); if (!obj) continue;
+    way(last ? Math.max(4, Math.min(44, room * Math.log2(d / last + 0.2) * 0.9)) : 14); last = d;
+    add(b.short ?? b.name, Math.round(Math.max(8, Math.min(30, 9 * (b.km / 6371) ** 0.48))), face(b), obj, d < 0.1 ? `${(d * 149.6).toFixed(1)} million km from its star` : `${+d.toPrecision(3)} AU from its star`);
+    if (b.name === home) for (const m of all.filter(m => m.of === b.name)) { const w = worldOf(sys, m, star) ?? cat.bodies.find(x => x.name === m.name); if (w) { way(5, true); add(m.short ?? m.name, 8, face(m), w, `moon of ${b.name}`, 'moon'); } }
+  }
+  el.append(row); if (sys.drawn) { const p = document.createElement('p'); p.className = 'orbits__note'; p.textContent = 'Imagined planets, not to scale'; el.append(p); }
+  const at = row.querySelector('[aria-current]'); if (at) row.scrollLeft = at.offsetLeft - row.offsetLeft - row.clientWidth / 2 + at.offsetWidth / 2 - 24;
 }
 function spectral(bv) {
   return bv < -0.1 ? 'blue-white' : bv < 0.3 ? 'white' : bv < 0.6 ? 'yellow-white' : bv < 0.9 ? 'yellow' : bv < 1.4 ? 'orange' : 'red-orange';

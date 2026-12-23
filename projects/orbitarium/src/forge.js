@@ -3,7 +3,8 @@ import { rng } from './engine.js?v=6b19234bb9';
 import { cluster, nebula } from './cloud.js?v=2dd4b44257';
 import { forgeGalaxy } from './galaxy.js?v=0e151ddf9a';
 
-import { scars, weather, crust } from './ground.js?v=c472a65266';
+import { scars, crust } from './ground.js?v=3bf7518bae';
+import { weather } from './jets.js?v=afcb3dc425';
 
 onmessage = ({ data: { id, kind, object, seed, light } }) => {
   let out;

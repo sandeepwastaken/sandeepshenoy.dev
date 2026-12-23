@@ -31,6 +31,19 @@ vec2 place(vec3 p, vec3 n, vec3 dn, int f, int s) {
   if (dot(dn, dn) < 0.01 && abs(b.z) > 0.35) { vec2 q = (d.xy * b.z - b.xy * d.z) / (b.z * (b.z + d.z)), q0 = b.xy / b.z; return uBase[s * 3 + f] + atan(q / (1.0 + q0 * (q0 + q))) * TILE[s]; }
   return atan(a.xy / a.z) * TILE[s];
 }
+float luck(ivec2 c, int s) { uint h = uint(c.x & 127) * 374761393u + uint(c.y & 127) * 668265263u + uint(s) * 2246822519u; h = (h ^ (h >> 13)) * 1274126177u; h ^= h >> 16; return float(h & 65535u) / 65536.0; }
+// Every patch of ground is cut from another part of the scarred square and turned another way, so nothing repeats.
+vec4 scarred(vec2 q, int s, float l) {
+  vec2 c = floor(q), f = q - c; ivec2 I = ivec2(c); bool low = f.x + f.y < 1.0;
+  vec3 w = low ? vec3(1.0 - f.x - f.y, f.x, f.y) : vec3(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x); vec4 sum = vec4(0.0); float all = 0.0;
+  for (int i = 0; i < 3; i++) {
+    float k = pow(w[i], 7.0); if (k < 0.0004) continue;
+    ivec2 at = low ? (i == 0 ? I : i == 1 ? I + ivec2(1, 0) : I + ivec2(0, 1)) : (i == 0 ? I + ivec2(1, 1) : i == 1 ? I + ivec2(1, 0) : I + ivec2(0, 1));
+    float a = luck(at, s) * 6.2831853, C = cos(a), S = sin(a); vec2 d = q - vec2(at); vec4 m = textureLod(uScars, vec2(C * d.x - S * d.y, S * d.x + C * d.y) * (0.8 + 0.5 * luck(at, s + 9)) + vec2(luck(at, s + 3), luck(at, s + 6)), l);
+    vec2 g = m.rg * 255.0 - 128.0; sum += k * vec4(C * g.x + S * g.y, C * g.y - S * g.x, m.ba); all += k;
+  }
+  return sum / all;
+}
 vec4 ringAt(float r) { float u = (r - uRings.x) / (uRings.y - uRings.x); return u < 0.0 || u > 1.0 ? vec4(0.0) : textureLod(uRing, vec2(u, 0.5), 0.0); }
 
 void main() {
@@ -59,9 +72,12 @@ void main() {
     vec2 uv = vec2(atan(pb.y, pb.x) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(pb.z, -1.0, 1.0)) / PI);
     float lod = max(0.0, log2(spread * W / 6.2832));
     // Close to the clouds the map runs out: finer wisps, drawn out along the winds, carry on from it.
-    if (uKind == 1 && uDetail > 0.0) { vec2 w = vec2(uv.x * 34.0, uv.y * 90.0); float n = textureLod(uHeat, w, log2(max(spread * 34.0 * 512.0 / 6.28, 1.0))).r - 0.5; uv += vec2(n * 0.0022, n * 0.0011) * uDetail; }
     vec3 alb = pow(textureLod(uMap, uv, lod).rgb, vec3(2.2)) * uTint, n = p;
-    if (uKind == 1 && uDetail > 0.0) alb *= 1.0 + uDetail * 0.34 * (textureLod(uHeat, vec2(uv.x * 60.0, uv.y * 210.0), log2(max(spread * 210.0 * 512.0 / 3.14, 1.0))).r - 0.5);
+if (uKind == 1 && uDetail > 0.0) for (int k = 0; k < 2; k++) {
+      // Down among the clouds the map runs out. The same weather goes on at smaller sizes, so its own finest turns fill in.
+      vec2 F = k == 0 ? vec2(7.0, 5.3) : vec2(41.0, 31.0), q = uv * F + vec2(0.31, 0.17); q.y = abs(fract(q.y * 0.5) * 2.0 - 1.0) * 0.6 + 0.2; float l = max(0.0, log2(spread * F.x * W / 6.2832));
+      vec3 g = vec3(0.3, 0.55, 0.15); float fine = dot(textureLod(uMap, q, l).rgb, g), wide = dot(textureLod(uMap, q, max(l, 5.0)).rgb, g); alb *= clamp(1.0 + uDetail * (k == 0 ? 0.9 : 0.6) * (fine - wide), 0.6, 1.5);
+    }
     vec3 east = normalize(cross(uPole, p) + 1e-6), north = cross(p, east);
     if (uSloped > 0.0) { vec2 g = (textureLod(uSlopes, uv, max(0.0, log2(spread * float(textureSize(uSlopes, 0).x) / 6.2832))).rg * 255.0 - 128.0) / 200.0; n -= (east * g.x + north * g.y) * uSloped; }
     float low = 1.0;
@@ -72,10 +88,11 @@ void main() {
       float seam = 0.5 + 0.5 * smoothstep(0.0, 0.05, first - second); vec3 lean = vec3(0.0); float shade = 0.0;
       for (int e = 0; e < 2; e++) { float part = e == 0 ? seam : 1.0 - seam; int F = e == 0 ? f : g; if (part <= 0.0) continue;
         for (int k = 0; k < ${TILES.length}; k++) {
-          vec4 m = textureLod(uScars, place(pb, nb, db, F, k), max(0.0, log2(spread * TILE[k] * float(textureSize(uScars, 0).x))));
-          vec2 sl = (m.rg * 255.0 - 128.0) / 100.0; lean += part * back(vec3(sl * sign(turn(pb, F).z), 0.0), F) * (k == 0 ? 0.75 : 1.0);
+          float l = max(0.0, log2(spread * TILE[k] * float(textureSize(uScars, 0).x))); if (l > 9.0) continue; vec4 m = scarred(place(pb, nb, db, F, k), k, l);
+          vec2 sl = m.rg / 100.0; lean += part * back(vec3(sl * sign(turn(pb, F).z), 0.0), F) * (k == 0 ? 0.75 : 1.0);
           shade += part * (m.b - 0.5) * (k == 0 ? 0.8 : 0.5); if (k == 0) low += part * (m.a - 1.0);
         } }
+      lean /= sqrt(1.0 + dot(lean, lean) * 2.0); // loose rock slides before it stands steeper than about 35 degrees
       n -= (lean * uFrame) * uCraters; alb *= clamp(1.0 + shade * 1.3 * uCraters, 0.4, 2.0);
     }
     // Water throws back a soft streak of its star.
@@ -152,18 +169,13 @@ export class Worlds {
       return t;
     });
   }
-  /** The brightness of a real planet's map, for its turbulence. */
-  async light(name) {
-    const c = document.createElement('canvas'), RW = c.width = 1024, RH = c.height = 512, g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(await picture(`assets/worlds/${name}.jpg`), 0, 0, RW, RH);
-    const d = g.getImageData(0, 0, RW, RH).data, real = new Uint8Array(RW * RH); for (let i = 0; i < real.length; i++) real[i] = 0.3 * d[i * 4] + 0.55 * d[i * 4 + 1] + 0.15 * d[i * 4 + 2]; return { real, RW, RH };
-  }
   /** Fetch or grow what a world is covered with. */
   dress(b) {
     const need = [];
     if (b.map) need.push(b.mapSlot = this.file(b.map));
     if (b.slopes) need.push(b.slopeSlot = this.file(b.slopes));
     if (b.rings) need.push(this.file('rings'));
-    if (b.bands) need.push(b.mapSlot = this.map(b.name, async () => { const m = await make('weather', { bands: b.bands, rough: b.rough, ...await this.light(b.rough > 0.42 ? 'jupiter' : 'saturn') }, b.seed); return this.e.picture(2048, 1024, m.bytes); }));
+    if (b.bands) need.push(b.mapSlot = this.map(b.name, async () => { const m = await make('weather', { bands: b.bands, ...b.air }, b.seed); return this.e.picture(2048, 1024, m.bytes); }));
     if (b.crust) { const made = make('crust', b.crust, b.seed); need.push(b.mapSlot = this.map(b.name, async () => this.e.picture(2048, 1024, (await made).bytes)), b.slopeSlot = this.map(b.name + ' slopes', async () => this.e.picture(2048, 1024, (await made).slopes))); }
     if (b.cloud) need.push(this.file('clouds'));
     if (b.craters) need.push(this.map('scars', async () => { const m = await make('scars', {}, 5); return this.e.picture(1024, 1024, m.bytes); }));

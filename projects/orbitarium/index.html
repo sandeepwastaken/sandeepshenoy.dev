@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=0541bf97fe">
+<link rel="stylesheet" href="styles.css?v=98fbf7e268">
 <link rel="stylesheet" href="/css/transitions.css?v=69da448ce8" />
   <script src="/js/pace.js?v=aa32714bb3"></script>
   <script src="/js/passage.js?v=b0f6fc5f67"></script>
@@ -80,7 +80,6 @@
     </div>
     <div id="tCompare"></div>
     <dl class="stats" id="tStats"></dl>
-    <div class="family" id="tFamily" hidden></div>
     <details id="tMore"><summary>From Earth</summary>
       <dl class="facts" id="tFacts"></dl>
       <p class="fine" id="tNote"></p>
@@ -90,6 +89,7 @@
   </section>
 
   <!-- One ruler from the whole sky down to a surface -->
+  <nav id="system" aria-label="This star and its planets" hidden></nav>
   <div id="ruler">
     <button type="button" class="icon-btn" id="zoomOut" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
     <div id="rulerTrack" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Zoom, from the whole sky to a surface" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -225,6 +225,6 @@
 </div>
 
 <script src="vendor/astronomy-2.1.19.min.js?v=c5e4e5d5c1"></script>
-<script type="module" src="src/main.js?v=bb5b5b619c"></script>
+<script type="module" src="src/main.js?v=248b618d34"></script>
 </body>
 </html>

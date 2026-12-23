@@ -189,10 +189,23 @@ input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 18p
 @media (max-width: 400px) { .ident h1 { font-size: 23px; } #clockZone { display: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; } }
 
-/* ---------- the worlds around a star ---------- */
-.family h3 { font: 500 12px Inter, sans-serif; color: var(--dim, rgba(214, 224, 244, 0.6)); margin: 14px 0 6px; }
-.family div { display: flex; flex-wrap: wrap; gap: 6px; }
-.family button { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 11px 0 8px; border-radius: 16px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.05); color: inherit; font: 500 12.5px Inter, sans-serif; cursor: pointer; }
-.family button:hover { background: rgba(255, 255, 255, 0.12); }
-.family button[aria-current] { background: rgba(255, 255, 255, 0.16); }
-.family i { display: block; border-radius: 50%; flex: none; }
+/* ---------- a map of the star and its worlds, always one click from any to any ---------- */
+#system { position: absolute; z-index: 6; left: calc(var(--pad) + 336px + 26px); right: calc(var(--pad) + 78px); bottom: calc(var(--pad) + 54px + var(--safe-b)); display: grid; justify-items: center; }
+#system[hidden], body.scope #system { display: none; }
+.orbits { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); display: flex; align-items: flex-start; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 3px 8px 1px; } .orbits::-webkit-scrollbar { display: none; }
+.orbits i { display: block; border-radius: 50%; }
+.orbits .way { flex: none; height: 1px; margin-top: 23px; background: rgba(210, 222, 245, 0.28); }
+.orbits button { flex: none; display: grid; justify-items: center; grid-template-rows: 46px auto; align-items: center; min-width: 46px; padding: 0 5px 6px; border: 0; border-radius: 14px; background: none; color: var(--ink-2); font: 500 12px/1.2 var(--sans); white-space: nowrap; cursor: pointer; text-shadow: 0 0 6px #000, 0 0 2px #000; transition: background 0.2s, color 0.2s; }
+.orbits button i { transition: transform 0.25s var(--ease); }
+.orbits button:hover { color: var(--ink); background: var(--fill-2); } .orbits button:hover i { transform: scale(1.15); }
+.orbits button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.orbits button[aria-current] { color: #fff; } .orbits button[aria-current] i { outline: 1.5px solid #fff; outline-offset: 4px; }
+/* However far the row is scrolled, the way back to the star stays put. */
+.orbits button:first-child { position: sticky; left: -8px; z-index: 1; background: linear-gradient(90deg, #0b0f16 calc(100% - 12px), transparent); padding-right: 18px; border-radius: 0; }
+.orbits .moon { min-width: 40px; color: var(--ink-3); } .orbits .moon + .way, .orbits .way--moon { background: none; border-top: 1px dotted rgba(210, 222, 245, 0.4); }
+.orbits .ringed { position: relative; } .orbits .ringed::after { content: ""; position: absolute; inset: 22% -48%; border: 2px solid rgba(226, 208, 170, 0.75); border-radius: 50%; transform: rotate(-18deg); }
+.orbits__note { margin-top: 5px; color: var(--ink-3); font-size: 11.5px; text-shadow: 0 0 6px #000; }
+@media (max-width: 720px) {
+  .card .orbits button:first-child { left: -16px; padding-left: 14px; margin-left: -14px; }
+  .card #system { position: static; justify-items: stretch; margin: 0 -20px; } .card .orbits { padding: 0 16px; background: none; border: 0; border-radius: 0; backdrop-filter: none; -webkit-backdrop-filter: none; } .card .orbits__note { padding: 0 20px; }
+}

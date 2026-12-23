@@ -2,7 +2,7 @@
 // and the stars behind all come from its position. Lengths are in stellar radii.
 import { ACROSS } from './convection.js?v=0649119364';
 import { compileAll, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
-import { Worlds } from './worlds.js?v=af5b9d3f23';
+import { Worlds } from './worlds.js?v=beee51eb45';
 import { rng, cross, unit, wrap } from './engine.js?v=6b19234bb9';
 import { blackbody } from './physics.js?v=430b849635';
 

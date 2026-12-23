@@ -41,7 +41,7 @@ node tools/build-worlds.mjs   # maps of planets and moons, assets/worlds/
 | `src/skygl.js`, `src/gaia.js`, `src/sketch.js` | The live sky, streamed faint stars, small portraits of deep-sky objects |
 | `src/dive.js`, `src/engine.js`, `src/gpu.js` | The far half of the zoom, and the clear canvas it draws on |
 | `src/star.js`, `src/convection.js` | Star surfaces: rising, crowding, splitting cells of gas |
-| `src/worlds.js`, `src/system.js`, `src/ground.js` | Planets and moons, their orbits, and the faces of worlds nobody has mapped |
+| `src/worlds.js`, `src/system.js`, `src/ground.js`, `src/jets.js` | Planets and moons, their orbits, the faces of worlds nobody has mapped, and the blown weather of gas giants |
 | `src/hole.js`, `src/lens.js` | Rays followed through curved space, and galaxy clusters that bend light |
 | `src/galaxy.js`, `src/cloud.js`, `src/forge.js` | Galaxies, clusters and nebulae, grown on a worker |
 | `src/visit.js`, `src/physics.js`, `src/identify.js` | What each object is, its numbers, and looking up faint dots |

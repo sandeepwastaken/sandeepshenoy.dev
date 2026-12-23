@@ -158,7 +158,7 @@ let forge, tasks = 0; const waiting = new Map();
 /** Build something big on another thread. */
 export function make(kind, object, seed, light) {
   if (!forge) {
-    forge = new Worker(new URL('./forge.js?v=d108b86e86', import.meta.url), { type: 'module' });
+    forge = new Worker(new URL('./forge.js?v=859d661a30', import.meta.url), { type: 'module' });
     forge.onmessage = ({ data }) => { waiting.get(data.id)?.(data); waiting.delete(data.id); };
   }
   return new Promise((yes, no) => { const id = ++tasks; waiting.set(id, yes); forge.onerror = e => no(new Error(e.message)); forge.postMessage({ id, kind, object, seed, light }); });

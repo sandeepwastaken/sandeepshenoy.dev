@@ -3,7 +3,7 @@
 import { Engine, cross, unit } from './engine.js?v=6b19234bb9';
 import { PC_KM } from './physics.js?v=430b849635';
 
-const SCENES = { star: () => import('./star.js?v=e346d15716'), hole: () => import('./hole.js?v=b07e9044e8'), galaxy: () => import('./galaxy.js?v=0e151ddf9a'), cloud: () => import('./cloud.js?v=2dd4b44257'), lens: () => import('./lens.js?v=01fe60bb44'), world: () => import('./worlds.js?v=af5b9d3f23') };
+const SCENES = { star: () => import('./star.js?v=e75b234bb8'), hole: () => import('./hole.js?v=b07e9044e8'), galaxy: () => import('./galaxy.js?v=0e151ddf9a'), cloud: () => import('./cloud.js?v=2dd4b44257'), lens: () => import('./lens.js?v=01fe60bb44'), world: () => import('./worlds.js?v=beee51eb45') };
 const NAMES = { star: 'Star', hole: 'Hole', galaxy: 'Galaxy', cloud: 'Cloud', lens: 'Lens', world: 'World' };
 const FOLDS = 15, QUICK = 0.2, OPEN = 0.35;
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };

@@ -91,20 +91,33 @@ function rocky(R, T, next, star) {
     crust: { ...land, grain: kind > 0.8 ? 0.35 : land.grain, sea, deep: color(deep), shelf: color(shelf), leaf: alive ? one(star.T < 4000 ? LEAVES.red : LEAVES.sun) : null, rain: 0.6 + 0.4 * next(), eye: eye ? 0.02 + 0.4 * next() : 0, ice: Math.max(0, Math.min(0.72, (292 - T) / 95 * (0.5 + 0.7 * next()))) },
     sky: sky(next() < 0.2 ? SKIES.haze : SKIES.wet, 0.007 + 0.006 * next()), ...clouds(0.35 + 0.65 * next() ** 0.7, next() < 0.7 ? [0.82, 0.82, 0.82] : one(['ecd9c2', 'e3c9d8', 'cfe0d6', 'e6d9a8'])) };
 }
+// Clouds a giant can wear, by how warm they are. First the pale zones, then the dark belts, then what shows in the storms and gaps.
+const VEILS = {
+  neptune: [['7fb2c9', '4f86ab', 'b5dbe2'], ['5b86d6', '34539f', '9fc3f2'], ['a9b6c9', '7d8aa6', 'd6dde8'], ['8fc7b8', '558f8d', 'cfeadb'], ['b3a6cf', '7c6ba6', 'ddd3ec'], ['c9c0a2', '968c74', 'e9e3cc']],
+  ammonia: [['e9dcc0', 'a9744d', 'f3ecdc', 'c79b74'], ['ead9a8', 'c2a266', 'f4ebcd', '9d8355'], ['d9cdbd', '7d5a4c', 'f0e8de', 'b0604a'], ['dcd6b4', '8d8f62', 'f1efd9', 'b9a86c'], ['e6cfc6', 'a66e6a', 'f4e8e2', '7b4a55']],
+  water: [['e8ebec', '7f95a8', 'f7f8f8', 'b59d86'], ['dfe5ea', '4d6f95', 'f5f7f9', '93a9bd'], ['ece4d8', '8d7f78', 'faf6ef', '6f8599'], ['e2e8e2', '6f9088', 'f6f8f4', 'b3b48f']],
+  clear: [['3c6fae', '1d3d72', '86b3dc'], ['2f7f93', '164a5e', '86c4c4'], ['5d648f', '363b5e', 'a3a8c9'], ['b59a4e', '7a5a2c', 'e6d596'], ['7c5b94', '45305f', 'c3a3cf']],
+  alkali: [['5d4b46', '2f2627', '8d7365'], ['454a57', '22252d', '757c8c'], ['6b4a37', '35221c', 'a87a55']],
+  vapor: [['94684e', '3d2622', 'd9945e'], ['8a4a3c', '35181a', 'e08a52'], ['84725f', '3a302b', 'c9ad86']],
+};
+function giant(R, T, next, star) {
+  const small = R < 5.5, name = small ? 'neptune' : T < 150 ? 'ammonia' : T < 350 ? 'water' : T < 900 ? 'clear' : T < 1400 ? 'alkali' : 'vapor', list = VEILS[name], bands = list[Math.floor(next() * list.length)].map(color), calm = next();
+  // A world that always shows its star one face turns slowly, and slow turning leaves room for only a few broad belts.
+  const slow = star.locked, jets = slow ? 5 + Math.floor(next() * 4) : small ? 8 + Math.floor(next() * 6) : 15 + Math.floor(next() * 10);
+  return { kind: 'air', deep: 1, bands,
+    say: { neptune: 'probably a small Neptune, wrapped in haze', ammonia: 'a gas giant with ammonia clouds', water: 'a gas giant with clouds of water', clear: 'a clear gas giant, colored by haze and scattered light', alkali: 'a hot gas giant, dark with alkali metals', vapor: 'a very hot gas giant with clouds of rock vapor' }[name],
+    air: { jets, reach: slow ? 0.08 : 0.032 + 0.016 * next(), rough: small ? 0.15 + 0.4 * calm : 0.35 + 0.6 * calm, storms: Math.floor((small ? 3 : 9) * next()), pearls: !small && next() < 0.45, streaks: small || name === 'clear' ? 0.55 * next() : 0 },
+    glow: name === 'vapor' ? Math.min(1, (T - 1200) / 1300) : 0,
+    sky: { neptune: [0.6, 0.75, 0.9, 0.012], ammonia: [0.9, 0.8, 0.62, 0.004], water: [0.75, 0.86, 1, 0.005], clear: [...bands[2], 0.008], alkali: [0.6, 0.5, 0.5, 0.008], vapor: [1, 0.62, 0.42, 0.012] }[name] };
+}
 function looks(R, T, next, name, star) {
   // Hubble saw this one's color: deep blue, from glassy rain (Evans et al. 2013).
-  if (name === 'HD 189733 b') return { kind: 'air', say: 'deep blue: Hubble measured its color', deep: 1, bands: ['2c4f9a', '4a74bd', '1b356f'].map(color), rough: 0.3, sky: [0.35, 0.55, 1, 0.008] };
+  if (name === 'HD 189733 b') return { kind: 'air', say: 'deep blue: Hubble measured its color', deep: 1, bands: ['2c4f9a', '4a74bd', '1b356f'].map(color), air: { jets: 7, reach: 0.08, rough: 0.5, storms: 2, streaks: 0.4 }, sky: [0.35, 0.55, 1, 0.008] };
   if (R < 1.75) {
     if (T > 1000) return { kind: 'rock', say: 'rock, hot enough to melt in places', craters: 0.5, tint: [1, 1, 1], crust: { tone: [0.10 + 0.05 * next(), 0.08, 0.072], other: [0.05, 0.045, 0.045], grain: 0.4 + next(), molten: 0.04 + 0.5 * Math.min(1, (T - 1000) / 1300) * (0.5 + next()) }, lava: Math.min(1, (T - 900) / 900) };
     return rocky(R, T, next, star);
   }
-  const p = (a, b, c) => [a, b, c].map(color);
-  if (R < 5.5) return { kind: 'air', say: 'probably a small Neptune, wrapped in haze', deep: 1, bands: T < 500 ? p('7fa9bd', 'a9c9d2', '5f8ca8') : p('8f98a6', 'b4b2ac', '6d7687'), rough: 0.35, sky: [0.6, 0.75, 0.9, 0.012] };
-  if (T < 150) return { kind: 'air', say: 'a gas giant with ammonia clouds', deep: 1, bands: p('e4d3b5', 'b98f66', 'f1e8d6'), rough: 0.6, sky: [0.9, 0.8, 0.62, 0.004] };
-  if (T < 350) return { kind: 'air', say: 'a gas giant with clouds of water', deep: 1, bands: p('dfe6ea', 'b7c6d2', 'f5f7f7'), rough: 0.4, sky: [0.75, 0.86, 1, 0.005] };
-  if (T < 900) return { kind: 'air', say: 'a clear gas giant, blue from scattered light', deep: 1, bands: p('2f5c96', '3f78b4', '1f406f'), rough: 0.35, sky: [0.35, 0.6, 1, 0.008] };
-  if (T < 1400) return { kind: 'air', say: 'a hot gas giant, dark with alkali metals', deep: 1, bands: p('5b4a45', '7a665a', '3a3035'), rough: 0.45, sky: [0.6, 0.5, 0.5, 0.008] };
-  return { kind: 'air', say: 'a very hot gas giant with clouds of rock vapor', deep: 1, bands: p('8a6450', 'b58a6a', '4b3532'), rough: 0.55, glow: Math.min(1, (T - 1200) / 1300), sky: [1, 0.62, 0.42, 0.012] };
+  return giant(R, T, next, star);
 }
 /** Most stars have never been searched well enough. Their planets are drawn from what surveys found
  * around stars of the same kind: how often, how many, how large, how far apart, in what order.
@@ -152,7 +165,7 @@ export function otherSystem(host, o, toward, methods) {
     name = name.replace(`${host.n} `, ''); return { name: `${host.n} ${name}`, short: name, km: R * EARTH_KM, R, mass, P, a, e, T, year, how: methods?.[how], guess, est: !teq, x, y, z, turn, start, seed: Math.abs(seed) % 9973 + k * 17, ...looks(R, T, next, `${host.n} ${name}`, { T: facts.T, locked: P < 40 }), p: [0, 0, 0], frame: ID9, pole: z };
   });
   const at = (b, m) => { let E = m; for (let i = 0; i < 9; i++) E -= (E - b.e * Math.sin(E) - m) / (1 - b.e * Math.cos(E)); const u = b.a * AU * (Math.cos(E) - b.e), v = b.a * AU * Math.sqrt(1 - b.e * b.e) * Math.sin(E), c = Math.cos(b.turn), s = Math.sin(b.turn); return [0, 1, 2].map(i => b.x[i] * (u * c - v * s) + b.y[i] * (u * s + v * c)); };
-  return o.system = { name: host.n, drawn: host.drawn,  star: { name: host.n, km: facts.km, facts, T: facts.T }, bodies, by: Object.fromEntries(bodies.map(b => [b.name, b])), ms: NaN,
+  return o.system = { owner: o, name: host.n, drawn: host.drawn,  star: { name: host.n, km: facts.km, facts, T: facts.T }, bodies, by: Object.fromEntries(bodies.map(b => [b.name, b])), ms: NaN,
     update(ms) {
       if (Math.abs(ms - this.ms) < 400) return; this.ms = ms;
       for (const b of bodies) {
