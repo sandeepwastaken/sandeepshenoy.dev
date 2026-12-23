@@ -3,7 +3,7 @@
 import { Engine, cross, unit } from './engine.js?v=f01916226a';
 import { PC_KM } from './physics.js?v=430b849635';
 
-const SCENES = { star: () => import('./star.js?v=9b8731bb02'), hole: () => import('./hole.js?v=0c0312710e'), galaxy: () => import('./galaxy.js?v=6e4d66aced'), cloud: () => import('./cloud.js?v=2dd4b44257'), lens: () => import('./lens.js?v=fd37dd1f82'), world: () => import('./worlds.js?v=1321c589a5'), neutron: () => import('./neutron.js?v=8459b1935d') };
+const SCENES = { star: () => import('./star.js?v=9b8731bb02'), hole: () => import('./hole.js?v=0c0312710e'), galaxy: () => import('./galaxy.js?v=6e4d66aced'), cloud: () => import('./cloud.js?v=2dd4b44257'), lens: () => import('./lens.js?v=fd37dd1f82'), world: () => import('./worlds.js?v=3e03d79196'), neutron: () => import('./neutron.js?v=8459b1935d') };
 const NAMES = { star: 'Star', hole: 'Hole', galaxy: 'Galaxy', cloud: 'Cloud', lens: 'Lens', world: 'World', neutron: 'Neutron' };
 const FOLDS = 15, QUICK = 0.2, OPEN = 0.35;
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };

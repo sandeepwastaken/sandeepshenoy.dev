@@ -107,6 +107,8 @@ term), `scope=1`, `dive` (0 to 1, how far along the journey).
   Brightness is evened out across the disc, and the far jet is drawn brighter than it would look.
 - **Neutron stars** have measured spins and fields; most masses and sizes are typical values. Their
   beams are really radio waves and gamma rays, and fast ones are slowed down; the card says by how much.
+- **Rings** of Jupiter, Uranus and Neptune sit at their measured distances but are drawn much brighter
+  than they are. Rings of other stars' planets are imagined (`src/rings.js`); none is confirmed yet.
 - **Gas giants up close** go finer than any map. Past its limit, wisps are simulated along the winds.
 - **Other stars' planets** have measured orbits, but how those orbits are turned on the sky is
   usually unknown. Imagined planets are only possible ones.

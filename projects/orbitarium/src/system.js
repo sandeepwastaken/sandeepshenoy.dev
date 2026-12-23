@@ -3,6 +3,7 @@
 // along the sky's own axes (J2000), so one camera can fly between any two of them.
 import { AE, RADIUS_KM } from './astro.js?v=8054998e71';
 import { rng, cross, unit } from './engine.js?v=f01916226a';
+import { realRings, maybeRings } from './rings.js?v=dfac6583e9';
 import { describe, blackbody } from './physics.js?v=430b849635';
 
 export const AU = 149597870.7, EARTH_KM = 6371;
@@ -15,10 +16,10 @@ const OURS = [
   { name: 'Venus', kind: 'air', tint: [0.98, 0.93, 0.8], map: 'venus', sky: [1, 0.9, 0.62, 0.008], stats: [['Day', '117 Earth days', 'sunrise to sunrise, and it turns backwards'], ['Year', '225 days'], ['Ground', '465 °C', 'under clouds of sulfuric acid'], ['Gravity', '0.91 × Earth’s']] },
   { name: 'Earth', kind: 'air', tint: [1.6, 1.5, 1.42], map: 'earth', sky: [0.32, 0.56, 1, 0.012], stats: [['Day', '24 hours'], ['Year', '365.26 days'], ['Ground', '15 °C on average'], ['People', 'about 8 billion', 'you are one of them']] },
   { name: 'Mars', kind: 'rock', craters: 0.4, tint: [0.92, 0.72, 0.56], map: 'mars', slopes: 'mars-slopes', sky: [0.95, 0.7, 0.5, 0.006], stats: [['Day', '24 h 40 min'], ['Year', '687 days'], ['Ground', '−63 °C on average'], ['Gravity', '0.38 × Earth’s']] },
-  { name: 'Jupiter', kind: 'air', deep: 1, tint: [1, 0.95, 0.88], map: 'jupiter', sky: [0.8, 0.72, 0.6, 0.004], stats: [['Day', '9 h 56 min', 'the shortest of all'], ['Year', '11.9 years'], ['Cloud tops', '−110 °C'], ['Weighs', '318 Earths']] },
+  { name: 'Jupiter', kind: 'air', deep: 1, tint: [1, 0.95, 0.88], map: 'jupiter', sky: [0.8, 0.72, 0.6, 0.004], stats: [['Day', '9 h 56 min', 'the shortest of all'], ['Year', '11.9 years'], ['Cloud tops', '−110 °C'], ['Weighs', '318 Earths'], ['Rings', 'faint dust', 'knocked off its small inner moons']] },
   { name: 'Saturn', kind: 'air', deep: 1, tint: [1, 0.96, 0.86], map: 'saturn', sky: [0.9, 0.82, 0.62, 0.004], rings: [1.239, 2.27], stats: [['Day', '10 h 33 min'], ['Year', '29.4 years'], ['Cloud tops', '−140 °C'], ['Rings', '280,000 km across', 'and about ten meters thick']] },
-  { name: 'Uranus', kind: 'air', deep: 1, tint: [0.92, 1, 1], map: 'uranus', sky: [0.6, 0.85, 0.95, 0.004], stats: [['Day', '17 h 14 min', 'rolling on its side'], ['Year', '84 years'], ['Cloud tops', '−195 °C'], ['Weighs', '14.5 Earths']] },
-  { name: 'Neptune', kind: 'air', deep: 1, tint: [0.86, 0.97, 1.08], map: 'neptune', sky: [0.45, 0.65, 1, 0.004], stats: [['Day', '16 h 7 min'], ['Year', '165 years'], ['Cloud tops', '−200 °C', 'with winds past 2,000 km/h'], ['Weighs', '17 Earths']] },
+  { name: 'Uranus', kind: 'air', deep: 1, tint: [0.92, 1, 1], map: 'uranus', sky: [0.6, 0.85, 0.95, 0.004], stats: [['Day', '17 h 14 min', 'rolling on its side'], ['Year', '84 years'], ['Cloud tops', '−195 °C'], ['Weighs', '14.5 Earths'], ['Rings', '13, dark as coal', 'most of them under 10 km wide']] },
+  { name: 'Neptune', kind: 'air', deep: 1, tint: [0.86, 0.97, 1.08], map: 'neptune', sky: [0.45, 0.65, 1, 0.004], stats: [['Day', '16 h 7 min'], ['Year', '165 years'], ['Cloud tops', '−200 °C', 'with winds past 2,000 km/h'], ['Weighs', '17 Earths'], ['Rings', '5, thin and dusty']] },
   { name: 'Moon', of: 'Earth', kind: 'rock', craters: 1, tint: [1.12, 1.08, 1.02], map: 'moon', slopes: 'moon-slopes', stats: [['Day', '29.5 Earth days', 'sunrise to sunrise'], ['Ground', '−130 to 120 °C'], ['Gravity', '0.17 × Earth’s'], ['Drifting away', '3.8 cm a year']] },
   { name: 'Io', of: 'Jupiter', km: 1821.6, moon: 'io', kind: 'rock', craters: 0.04, tint: [1.15, 1.08, 0.86], map: 'io', stats: [['Orbit', '1.77 days'], ['Volcanoes', 'over 400', 'the most active place known'], ['Ground', '−130 °C', 'with lava at 1,600 °C'], ['Gravity', '0.18 × Earth’s']] },
   { name: 'Europa', of: 'Jupiter', km: 1560.8, moon: 'europa', kind: 'ice', craters: 0.08, tint: [1.28, 1.2, 1.06], map: 'europa', stats: [['Orbit', '3.55 days'], ['Ocean', 'about 100 km deep', 'under a shell of ice'], ['Ground', '−160 °C'], ['Gravity', '0.13 × Earth’s']] },
@@ -33,7 +34,7 @@ function facing(z, toward) { const y = unit(cross(z, toward)), x = cross(y, z); 
 let ours = null;
 export function solarSystem(sky) {
   if (ours) return ours;
-  const bodies = OURS.map(b => ({ ...b, km: b.km ?? RADIUS_KM[b.name] ?? EARTH_KM, p: [0, 0, 0], frame: ID9, pole: [0, 0, 1] })), by = Object.fromEntries(bodies.map(b => [b.name, b]));
+  const bodies = OURS.map(b => ({ ...b, km: b.km ?? RADIUS_KM[b.name] ?? EARTH_KM, p: [0, 0, 0], frame: ID9, pole: [0, 0, 1], ...realRings(b.name, RADIUS_KM[b.name]) })), by = Object.fromEntries(bodies.map(b => [b.name, b]));
   const vec = v => [v.x * AU, v.y * AU, v.z * AU];
   ours = { name: 'Sun', star: { name: 'Sun', km: 695700, facts: describe({ kind: 'sun' }), T: 5772 }, bodies, by, ms: NaN,
     update(ms) {
@@ -162,7 +163,7 @@ export function otherSystem(host, o, toward, methods) {
     const guess = !R || host.drawn; R ??= mass ? (mass < 2 ? mass ** 0.28 : mass < 130 ? 0.81 * mass ** 0.59 : 12.5) : 2;
     const T = teq ?? 278.5 * Math.pow(facts.L, 0.25) / Math.sqrt(a) * 0.93, i = (incl ?? tipped) * Math.PI / 180;
     const z = unit(toward.map((v, j) => -v * Math.cos(i) + cross(across, toward)[j] * Math.sin(i))), x = across, y = cross(z, x), turn = next() * 6.283, start = next();
-    name = name.replace(`${host.n} `, ''); return { name: `${host.n} ${name}`, short: name, km: R * EARTH_KM, R, mass, P, a, e, T, year, how: methods?.[how], guess, est: !teq, x, y, z, turn, start, seed: Math.abs(seed) % 9973 + k * 17, ...looks(R, T, next, `${host.n} ${name}`, { T: facts.T, locked: P < 40 }), p: [0, 0, 0], frame: ID9, pole: z };
+    name = name.replace(`${host.n} `, ''); const own = Math.abs(seed) % 9973 + k * 17, hoop = maybeRings(`${host.n} ${name}`, R, T, P, own), side = hoop && x.map((v, j) => v * Math.cos(hoop.leanTo) + y[j] * Math.sin(hoop.leanTo)); return { name: `${host.n} ${name}`, short: name, km: R * EARTH_KM, R, mass, P, a, e, T, year, how: methods?.[how], guess, est: !teq, x, y, z, turn, start, seed: Math.abs(seed) % 9973 + k * 17, ...looks(R, T, next, `${host.n} ${name}`, { T: facts.T, locked: P < 40 }), p: [0, 0, 0], frame: ID9, ...hoop, pole: hoop ? unit(z.map((v, j) => v * Math.cos(hoop.lean) + side[j] * Math.sin(hoop.lean))) : z };       // rings lie over its equator, which leans
   });
   const at = (b, m) => { let E = m; for (let i = 0; i < 9; i++) E -= (E - b.e * Math.sin(E) - m) / (1 - b.e * Math.cos(E)); const u = b.a * AU * (Math.cos(E) - b.e), v = b.a * AU * Math.sqrt(1 - b.e * b.e) * Math.sin(E), c = Math.cos(b.turn), s = Math.sin(b.turn); return [0, 1, 2].map(i => b.x[i] * (u * c - v * s) + b.y[i] * (u * s + v * c)); };
   return o.system = { owner: o, name: host.n, drawn: host.drawn,  star: { name: host.n, km: facts.km, facts, T: facts.T }, bodies, by: Object.fromEntries(bodies.map(b => [b.name, b])), ms: NaN,
