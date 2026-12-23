@@ -1,7 +1,7 @@
 // The workshop: galaxies, clusters and nebulae are grown here, off the page's own thread.
-import { rng } from './engine.js?v=6b19234bb9';
+import { rng } from './engine.js?v=f01916226a';
 import { cluster, nebula } from './cloud.js?v=2dd4b44257';
-import { forgeGalaxy } from './galaxy.js?v=0e151ddf9a';
+import { forgeGalaxy } from './galaxy.js?v=6e4d66aced';
 
 import { scars, crust } from './ground.js?v=3bf7518bae';
 import { weather } from './jets.js?v=afcb3dc425';

@@ -4,7 +4,7 @@
 // spirals by a density wave with that galaxy's own number of arms and winding. Light is then
 // followed through stars and dust. Lengths are in the radius of the visible disc.
 import { compileAll, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
-import { rng, unit, cross } from './engine.js?v=6b19234bb9';
+import { rng, unit, cross } from './engine.js?v=f01916226a';
 import { blackbody } from './physics.js?v=430b849635';
 import { Cloud, Lights, frameOf, colorOf, normal, onSphere, make, upload } from './cloud.js?v=2dd4b44257';
 
@@ -185,13 +185,15 @@ export class Galaxy {
     const e = this.e, gl = e.gl, o = this.o;
     // On arrival nothing is stretched any more; the share of the journey left carries the redshift.
     const s = 1 + this.z * (cam.left ?? 0), tone = (T, p) => blackbody(T / s).map(v => Math.pow(v, p) / s);
-    const u = e.use(this.pass, cam), turn = (e.time - this.born) * 0.0016;
+    const turn = (e.time - this.born) * 0.0016, paint = () => {
+    const u = e.use(this.pass, cam);
     gl.uniform3fv(u.uCam, cam.n.map(v => v * cam.alt)); gl.uniformMatrix3fv(u.uFrame, false, this.frame);
     gl.uniform3fv(u.uOld, tone(4400, 1.55)); gl.uniform3fv(u.uYoung, tone(19000, 1.35)); gl.uniform3fv(u.uGas, [1 / s, 0.22, 0.3].map((v, i) => i ? v / s : v * Math.max(0, 1 - (s - 1) * 4)));
     gl.uniform4f(u.uBulge, this.flat ? o.bulge ?? 0.1 : o.core ?? 0.08, o.flat ?? 0.7, o.glow ?? 1, o.halo ?? (this.flat ? 0.25 : 1));
     gl.uniform1f(u.uDisc, this.flat ? 1 : 0); gl.uniform1f(u.uThick, o.thick ?? 0.022); gl.uniform1f(u.uDust, o.dust ?? 1); gl.uniform1f(u.uTurn, turn); gl.uniform1f(u.uFrameNo, e.frame % 64);
     bind(gl, this.pass, 'uDiscMap', 0, this.map); bind(gl, this.pass, 'uHeat', 3, e.gas.temperature);
-    e.full();
+    e.full(); }; paint.of = this;
+    if (e.plain) paint(); else e.soft(cam, 0.5, paint);
     // The eye closes down as the disc fills the view; inside it, the stars are what is left to see.
     const eye = e.plain ? 1 : 0.02 + 0.98 * Math.min(1, Math.max(0, (cam.alt - 0.03) / 2.6)) ** 1.6;
     this.cloud.lightsPass(cam, this.lights, { frame: this.frame, turn: this.flat ? turn : 0, gain: e.plain ? 0.35 : 0.9 * Math.min(12, eye ** -0.85) });

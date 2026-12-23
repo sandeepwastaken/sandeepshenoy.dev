@@ -12,7 +12,7 @@ export const DSO_TYPES = {
   i: 'Irregular galaxy', e: 'Elliptical galaxy', oc: 'Open cluster', gc: 'Globular cluster', dn: 'Dark nebula',
   bn: 'Bright nebula', sfr: 'Star-forming region', rn: 'Reflection nebula', en: 'Emission nebula',
   pn: 'Planetary nebula', snr: 'Supernova remnant', pos: 'Reference direction', ds: 'Double star', as: 'Asterism', '**': 'Double star', '*': 'Star',
-  bh: 'Black hole', qso: 'Quasar', lens: 'Gravitational lens',
+  bh: 'Black hole', ns: 'Neutron star', qso: 'Quasar', lens: 'Gravitational lens',
 };
 const BODY_KIND = { Sun: 'Star · our Sun', Moon: 'Natural satellite', Mercury: 'Planet', Venus: 'Planet', Mars: 'Planet', Jupiter: 'Planet', Saturn: 'Planet', Uranus: 'Planet', Neptune: 'Planet' };
 
@@ -58,7 +58,10 @@ export class Catalog {
     };
     for (const d of galaxies) heart(d);
     this.holes = [];
+    // Loud in radio because of their jets: the Cambridge and Parkes surveys found them that way.
+    const LOUD = /^(3C|4C|PKS|B2|B3|S[345] |TXS|87GB|Cygnus A|NGC (315|383|1275|4261|4374|6251|7052)\b|V1487 Aql|Cyg X-1)/;
     for (const [id, name, type, ra, dec, mag, alt, deep] of near) {
+      if (LOUD.test(id) && !deep.jet && !deep.dark) deep.jet = 0.8;
       const v = vecFromRaDec(ra, dec), host = id.endsWith('*') && galaxies.find(d => close(d.v, v) > 0.9999999 - 4e-7);
       if (host && heart(host, [id, ...alt])) continue;
       const o = { kind: 'dso', id, name, type, typeName: DSO_TYPES[type], ra, dec, mag, dim: '', alt: '', also: alt, v, extra: true, hole: true, deep: { ...deep, foreign: deep.z ? 1 : 0 } };
@@ -70,10 +73,22 @@ export class Catalog {
     for (let i = 0; i < n; i++) {
       const ra = far.ra[i] / 1e4, dec = far.dec[i] / 1e4, v = vecFromRaDec(ra, dec), z = far.z[i] / 1e3, t = far.k[i], w = far.w[i]; pos.set(v, i * 3);
       const o = { kind: 'dso', id: names[i], name: '', type: 'qso', typeName: KIND[t], ra, dec, mag: far.m[i] / 10, dim: '', alt: '', v, extra: true, hole: true, found: 'Milliquas',
-        deep: { z, mass: w ? 10 ** (w / 100) : null, guess: w ? 'from its spectrum; could be off threefold' : null, typical: /[QB]/.test(t) ? 5e8 : 4e7, hot: 9000 + i * 37 % 5000, foreign: 1, ...(/[BR]/.test(t) ? { jet: 0.9 } : {}), ...(t === 'B' ? { tilt: 4 + i % 5 } : {}) } };
+        deep: { z, mass: w ? 10 ** (w / 100) : null, guess: w ? 'from its spectrum; could be off threefold' : null, typical: /[QB]/.test(t) ? 5e8 : 4e7, hot: 9000 + i * 37 % 5000, foreign: 1, ...(/[BR]/.test(t) || LOUD.test(names[i]) ? { jet: 0.9 } : {}), ...(t === 'B' ? { tilt: 4 + i % 5 } : {}) } };
       this.far.push(o); this.index.push({ k: norm(names[i]), obj: o, label: names[i], w: -6 });
       if (i % 2500 === 2499) await pause();
     }
+  }
+  /** Neutron stars: the famous ones by name, the rest by number. */
+  addPulsars(d) {
+    const names = d.n.split('\n'), other = d.j.split('\n'), KIND = { M: 'Magnetar', X: 'Neutron star', R: 'Pulsar', P: 'Pulsar' };
+    this.pulsars = names.map((n, i) => {
+      const f = d.top[i], ra = d.ra[i] / 1e4, dec = d.dec[i] / 1e4, psr = `PSR ${n}`, far = d.pc[i] || null, facts = f?.[3] ?? {};
+      const o = { kind: 'dso', id: f?.[0] ?? psr, name: f?.[1] ?? '', type: 'ns', typeName: KIND[d.k[i]], ra, dec, mag: null, dim: '', alt: '', v: vecFromRaDec(ra, dec), extra: true, star: true, top: !!f,
+        deep: { p: d.p[i], pd: d.d[i], pc: far ?? 5000, lost: !far, sort: d.k[i], in: d.in[i], psr, ...facts } };
+      const add = (k, label, w) => this.index.push({ k: norm(k), obj: o, label, w }), w = f ? 9 : -5;
+      add(o.id, o.id, w); for (const a of new Set([psr, n, ...(other[i] ? [`PSR ${other[i]}`, other[i]] : []), ...(f?.[2] ?? [])])) if (a !== o.id) add(a, f ? `${o.id} · ${a}` : a.startsWith('PSR') ? a : `PSR ${a}`, f ? w - 1 : w);
+      return o;
+    });
   }
   /** When nothing matches: the longest beginning that does, and names a slip or two away. */
   close(q, limit = 5) {

@@ -22,7 +22,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=de61def35f">
+<link rel="stylesheet" href="styles.css?v=9d359b03ef">
 <link rel="stylesheet" href="/css/transitions.css?v=69da448ce8" />
   <script src="/js/pace.js?v=aa32714bb3"></script>
   <script src="/js/passage.js?v=b0f6fc5f67"></script>
@@ -124,6 +124,12 @@
   <!-- Panels -->
   <div class="sheet" id="exploreSheet" role="dialog" aria-modal="false" aria-labelledby="exploreTitle" hidden>
     <header class="sheet__head"><h2 id="exploreTitle">Places to go</h2><button type="button" class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+    <div class="finder" id="finder">
+      <button type="button" class="btn finder__any" id="findAny"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3.5c5 0 6 10 11 10H20M4 17h3.5c1.6 0 2.8-1 3.7-2.4M13.4 9.2C14.6 7.8 16 7 18.5 7H20M17.5 4.5L20 7l-2.5 2.5M17.5 14.5L20 17l-2.5 2.5"/></svg><span>Take me somewhere random</span></button>
+      <p class="sheet__k" id="findTitle">Or find the nearest</p>
+      <div class="finder__kinds" id="findKinds" role="group" aria-labelledby="findTitle"></div>
+      <div id="findList" aria-live="polite" hidden></div>
+    </div>
     <div id="exploreList"></div>
   </div>
 
@@ -237,6 +243,6 @@
 </div>
 
 <script src="vendor/astronomy-2.1.19.min.js?v=c5e4e5d5c1"></script>
-<script type="module" src="src/main.js?v=464d752426"></script>
+<script type="module" src="src/main.js?v=ac58d41e75"></script>
 </body>
 </html>

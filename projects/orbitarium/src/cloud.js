@@ -1,7 +1,7 @@
 // Things made of many lights: star clusters, nebulae, and the resolved stars of galaxies.
 // Lengths are in the object's own radius.
 import { compileAll, bind } from './gpu.js?v=4347bdabb9';
-import { rng, cross, unit } from './engine.js?v=6b19234bb9';
+import { rng, cross, unit } from './engine.js?v=f01916226a';
 import { blackbody } from './physics.js?v=430b849635';
 
 const VS = `#version 300 es
@@ -158,7 +158,7 @@ let forge, tasks = 0; const waiting = new Map();
 /** Build something big on another thread. */
 export function make(kind, object, seed, light) {
   if (!forge) {
-    forge = new Worker(new URL('./forge.js?v=859d661a30', import.meta.url), { type: 'module' });
+    forge = new Worker(new URL('./forge.js?v=138357a44a', import.meta.url), { type: 'module' });
     forge.onmessage = ({ data }) => { waiting.get(data.id)?.(data); waiting.delete(data.id); };
   }
   return new Promise((yes, no) => { const id = ++tasks; waiting.set(id, yes); forge.onerror = e => no(new Error(e.message)); forge.postMessage({ id, kind, object, seed, light }); });

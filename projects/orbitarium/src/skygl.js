@@ -2,7 +2,7 @@
 // (points), and Solar System bodies (ray-traced spheres in screen-space quads).
 // Every pass uses the same stereographic projection as View / Aladin Lite.
 
-import { BAND } from './engine.js?v=6b19234bb9';
+import { BAND } from './engine.js?v=f01916226a';
 
 const PROJ = /* glsl */`
 uniform vec3 uR, uU, uF;      // camera basis in HOR

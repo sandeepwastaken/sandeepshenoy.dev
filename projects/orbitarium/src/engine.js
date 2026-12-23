@@ -26,6 +26,15 @@ void main() {
   for (int i = 0; i < 4; i++) c += texture(uSrc, p + vec2(i & 1, i >> 1) * 2.0 * uTexel - uTexel).rgb;
   o = vec4(c / 16.0 * 0.62, 1.0);
 }`;
+// Soft light drawn small is spread back over the full picture through a tent, so no pixel edges show.
+const SPREAD = `#version 300 es
+precision highp float;
+uniform sampler2D uSrc; uniform vec2 uTexel, uOut; out vec4 o;
+void main() {
+  vec2 p = gl_FragCoord.xy / uOut; vec4 c = texture(uSrc, p) * 2.0;
+  for (int i = 0; i < 4; i++) c += texture(uSrc, p + (vec2(i & 1, i >> 1) - 0.5) * 1.3 * uTexel);
+  o = c / 6.0;
+}`;
 // The eyepiece: hot gas bends light, more for blue than for red, so the edge of the star swims
 // and splits into color. Then the glare of a point too bright for the optics, and film.
 const FINISH = `#version 300 es
@@ -85,7 +94,7 @@ export class Engine {
     const make = rng(77), noise = n => new Uint8Array(n * n * 4).map(() => make() * 256);
     e.rand = e.picture(256, 256, noise(256)); e.coarse = e.picture(32, 32, noise(32));
     e.black = e.picture(1, 1, new Uint8Array(4));
-    Object.assign(e, await compileAll(gl, { down: [FULL_VS, DOWN], up: [FULL_VS, UP], finish: [FULL_VS, FINISH] }));
+    Object.assign(e, await compileAll(gl, { down: [FULL_VS, DOWN], up: [FULL_VS, UP], spread: [FULL_VS, SPREAD], finish: [FULL_VS, FINISH] }));
     e.gas = await Convection.create(gl, e.coarse, (window.Pace?.level ?? 0) ? 256 : 512);
     e.none = gl.createVertexArray();
     e.scale = (window.Pace?.level ?? 0) ? 0.55 : 0.8; e.gaps = []; e.time = 0; e.frame = 0; e.rest = 0; e.wait = 1;
@@ -123,21 +132,24 @@ export class Engine {
   scrap(vao) { if (!vao) return; vao.parts.forEach(b => this.gl.deleteBuffer(b)); this.gl.deleteVertexArray(vao); }
   resize(w, h, dpr) { this.cssW = w; this.cssH = h; this.dprFull = dpr; this.build(); }
   build() {
-    const gl = this.gl, W = Math.max(8, Math.round(this.cssW * this.dprFull * this.scale)), H = Math.max(8, Math.round(this.cssH * this.dprFull * this.scale));
+    // Each scene says how many million pixels it is worth: a Retina screen has four times as many as the eye needs for soft light.
+    const full = this.cssW * this.cssH * this.dprFull ** 2, scale = this.shown = Math.min(this.scale, this.plain ? 9 : Math.sqrt((this.budget ?? 3.4) * 1e6 / full));
+    const gl = this.gl, W = Math.max(8, Math.round(this.cssW * this.dprFull * scale)), H = Math.max(8, Math.round(this.cssH * this.dprFull * scale));
     this.canvas.width = W; this.canvas.height = H;
     this.hdr?.free(); this.mips?.forEach(m => m.free());
     this.hdr = target(gl, W, H); this.mips = [];
     for (let i = 0, w = W, h = H; i < 6; i++) { w = Math.max(2, w >> 1); h = Math.max(2, h >> 1); this.mips.push(target(gl, w, h)); }
-    this.dpr = this.dprFull * this.scale; this.scaleOut = 1; this.W = W; this.H = H;
+    this.dpr = this.dprFull * scale; this.scaleOut = 1; this.W = W; this.H = H;
     this.focal = Math.min(W, H) / 2 / TAN * (this.lens ?? 1); this.tan = [W / 2 / this.focal, H / 2 / this.focal];
   }
   adapt(gap) {
     if ((this.wait -= gap) > 0) { this.gaps.length = 0; return; }
     this.gaps.push(gap);
-    if (this.gaps.length < 45) return;
-    const typical = this.gaps.sort((a, b) => a - b)[22]; this.gaps.length = 0;
-    if (typical > 0.021 && this.scale > 0.35) { this.scale *= 0.82; this.top = true; this.build(); this.wait = 0.6; }
-    else if (typical < 0.0172 && this.scale < 1 && !this.top) { this.scale = Math.min(1, this.scale * 1.12); this.build(); this.wait = 0.8; }
+    // A slow machine is noticed within a dozen frames, and helped in one step rather than many.
+    if (this.gaps.length < 14 || this.gaps.length < 45 && this.gaps.slice().sort((a, b) => a - b)[7] < 0.024) return;
+    const typical = this.gaps.sort((a, b) => a - b)[this.gaps.length >> 1]; this.gaps.length = 0;
+    if (typical > 0.021 && this.shown > 0.3) { this.scale = Math.max(0.3, this.shown * Math.max(0.6, Math.min(0.88, Math.sqrt(0.0165 / typical)))); this.top = true; this.build(); this.wait = 0.5; }
+    else if (typical < 0.0172 && this.scale < 1 && this.shown >= this.scale && !this.top) { this.scale = Math.min(1, this.scale * 1.12); this.build(); this.wait = 0.8; }
   }
   /** Turn a program on and tell it where the camera is. */
   use(p, cam) {
@@ -163,6 +175,18 @@ export class Engine {
     this.plain = false; this.lens = 1; this.scale = was[3]; this.resize(...was.slice(0, 3)); this.wait = 1;
     return out;
   }
+  /** Draw something soft and costly at part of the size. While the camera rests, frames are averaged, so its grain melts away. */
+  soft(cam, part, draw) {
+    const gl = this.gl, was = [this.W, this.H, this.focal, this.dpr], w = Math.max(8, Math.round(this.W * part)), h = Math.max(8, Math.round(this.H * part));
+    if (this.low?.w !== w || this.low?.h !== h) { this.low?.free(); this.low = target(gl, w, h); this.lowKey = null; }
+    const key = [...cam.n, ...cam.look, Math.log(cam.alt)], k = this.lowKey, moved = !k || this.lowOf !== draw.of ? 9 : Math.hypot(...key.map((v, i) => v - k[i])); this.lowKey = key; this.lowOf = draw.of;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.low.fb); gl.viewport(0, 0, w, h);
+    const a = moved > 0.02 ? 1 : moved > 1e-6 ? 0.6 : 0.16;
+    if (a < 1) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, a); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); } else gl.disable(gl.BLEND);
+    Object.assign(this, { W: w, H: h, focal: was[2] * part, dpr: was[3] * part }); draw(); [this.W, this.H, this.focal, this.dpr] = was;
+    this.toHdr(); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.useProgram(this.spread.p);
+    bind(gl, this.spread, 'uSrc', 0, this.low.tex); gl.uniform2f(this.spread.u.uTexel, 1 / w, 1 / h); gl.uniform2f(this.spread.u.uOut, this.W, this.H); this.full();
+  }
   add() { const gl = this.gl; gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE); }
   boil(every) {
     if (this.frame % every) return;
@@ -174,6 +198,7 @@ export class Engine {
   /** cam: { n: from the thing to the camera, right, up, look, alt (in the scene's own unit), far (parsecs) } */
   render(scene, cam, dt) {
     if (this.lost) return;
+    if (!this.plain && (scene.budget ?? 3.4) !== this.budget) { this.budget = scene.budget ?? 3.4; if (this.cssW) this.build(); this.wait = Math.max(this.wait, 0.4); }
     const gl = this.gl, W = this.W, H = this.H;
     this.adapt(dt); this.time += dt; this.frame++; this.rest += dt;
     this.toHdr(); gl.disable(gl.BLEND); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);

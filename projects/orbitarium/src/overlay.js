@@ -156,6 +156,11 @@ export class Overlay {
       }
     }
 
+    if (st.layers.dsos && dayDim < 0.7 && cat.pulsars && fov < 34) for (const d of cat.pulsars) if (d.top || fov < 9) {
+      const s = this.eq(view, sky, d.v, 10); if (!s) continue; const shy = Math.min(1, d.top ? (34 - fov) / 12 : (9 - fov) / 4);
+      g.globalAlpha = shy; this.dsoSymbol(s[0], s[1], d, 5); g.globalAlpha = 1; this.hits.push([s[0], s[1], 11, d, 2]);
+      if (d !== sel && shy > 0.6 && (d.top || fov < 4)) this.label(d.id, s[0] + 7, s[1] - 1, '500 11.5px Inter, sans-serif', C.dso, { dx: 5, dy: 4 });
+    }
     // star labels and hit targets (named, bright enough for this field)
     const labelMag = Math.min(6.2, 1.6 + 2.4 * Math.log10(120 / Math.max(fov, 1)));
     const hitMag = Math.min(8.6, 3 + 2.8 * Math.log10(120 / Math.max(fov, 1)));
@@ -226,6 +231,7 @@ export class Overlay {
     g.beginPath();
     const t = d.type;
     if (t === 'bh' || t === 'qso') { r = 6; g.strokeStyle = 'rgba(255, 214, 160, 0.95)'; g.arc(x, y, r * 0.55, 0, Math.PI * 2); g.moveTo(x - r * 1.5, y + r * 0.5); g.quadraticCurveTo(x, y + r * 1.1, x + r * 1.5, y - r * 0.5); }
+    else if (t === 'ns') { g.strokeStyle = 'rgba(150, 200, 255, 0.95)'; g.arc(x, y, 2.2, 0, Math.PI * 2); g.moveTo(x + 2.8, y - 4); g.lineTo(x + 5.4, y - 8); g.moveTo(x - 2.8, y + 4); g.lineTo(x - 5.4, y + 8); }
     else if (t === 'lens') { r = Math.max(7, r); g.strokeStyle = 'rgba(170, 196, 255, 0.95)'; g.arc(x, y, r, -0.5, 1.4); g.moveTo(x + Math.cos(2.4) * r, y + Math.sin(2.4) * r); g.arc(x, y, r, 2.4, 4.6); g.moveTo(x + 1.5, y); g.arc(x, y, 1.5, 0, Math.PI * 2); }
     else if (t === 'oc' || t === 'as') { g.setLineDash([2, 2.5]); g.arc(x, y, r, 0, Math.PI * 2); }
     else if (t === 'gc') { g.arc(x, y, r, 0, Math.PI * 2); g.moveTo(x - r, y); g.lineTo(x + r, y); g.moveTo(x, y - r); g.lineTo(x, y + r); }

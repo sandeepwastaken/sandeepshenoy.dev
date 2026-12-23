@@ -2,8 +2,8 @@
 // and the stars behind all come from its position. Lengths are in stellar radii.
 import { ACROSS } from './convection.js?v=0649119364';
 import { compileAll, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
-import { Worlds } from './worlds.js?v=b1d33badee';
-import { rng, cross, unit, wrap } from './engine.js?v=6b19234bb9';
+import { Worlds } from './worlds.js?v=1321c589a5';
+import { rng, cross, unit, wrap } from './engine.js?v=f01916226a';
 import { blackbody } from './physics.js?v=430b849635';
 
 const SPOTS = 22, LOOPS = 9;
@@ -14,7 +14,7 @@ const BODY = `#version 300 es
 precision highp float;
 precision highp int;
 uniform vec3 uRight, uUp, uLook, uN;      // camera axes and the point straight below it
-uniform float uAlt, uTile, uPixel, uCells, uTime, uDisc, uChroma, uRelief, uConvective, uNet, uSoft;
+uniform float uAlt, uTile, uPixel, uCells, uTime, uDisc, uChroma, uRelief, uConvective, uNet, uSoft, uGain, uShow;
 uniform vec2 uTan, uSize;
 uniform vec2 uBase[${SCALES.length * 3}];
 uniform vec3 uTint, uLimb;
@@ -89,13 +89,15 @@ void main() {
   float c = dot(uN, rd), b = (1.0 + uAlt) * c;
   float amp = uRelief, top = 1.0 + amp;
   float q = (uAlt - amp) * (1.0 + uAlt + top), disc = b * b - q;
+  // From far off that is one huge number less another; the ray's miss distance says the same thing exactly.
+  if (uAlt > 40.0) { vec3 x = cross(uN, rd) * (1.0 + uAlt); disc = top * top - dot(x, x); }
   vec3 col = vec3(0.0);
   bool hit = false;
   float cover = 0.0;
   if (c < 0.0 && disc > 0.0) {
     float t = q / (-b + sqrt(disc));
     // the smooth surface below, for where to stop
-    float q1 = uAlt * (2.0 + uAlt), d1 = b * b - q1;
+    float q1 = uAlt * (2.0 + uAlt), d1 = uAlt > 40.0 ? disc - (top * top - 1.0) : b * b - q1;
     float t1 = d1 > 0.0 ? q1 / (-b + sqrt(d1)) : t + sqrt(disc);
     vec3 dn = uAlt * uN + rd * t, p = uN + dn;
     vec3 w = abs(p);
@@ -185,7 +187,7 @@ void main() {
     sky += mix(uTint, vec3(0.85, 0.9, 1.0), 0.35) * (0.07 * exp(-s / 0.04) + (0.003 + 0.022 * streams) * pow(r, -6.0) + 0.0025 * streams * pow(r, -2.5)) * smoothstep(3.0, 40.0, uDisc) * mix(0.45, 1.0, out1);
     col = hit ? mix(sky, col, cover) : sky;
   }
-  o = vec4(col, hit ? cover : 0.0);
+  o = vec4(col * uGain, hit ? cover : 0.0) * uShow;
 }`;
 
 // Arcs of plasma held up by magnetic fields: beads running along bundles of field lines, each
@@ -226,6 +228,10 @@ precision highp float;
 in float glow; out vec4 o; uniform vec3 uTint;
 void main() { vec2 q = gl_PointCoord * 2.0 - 1.0; o = vec4(mix(uTint, vec3(1.0, 0.34, 0.2), 0.55) * glow * 0.07 * exp(-dot(q, q) * 4.5), 1.0); }`;
 
+const ease = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+/** How far the eye closes down for a star this many pixels in radius. */
+export const squint = (disc, H) => 1 - 0.36 * ease(H * 0.02, H * 0.3, disc);
+
 export class Star {
   static async create(engine) { return Object.assign(new Star(), { e: engine, worlds: await Worlds.create(engine) }, await compileAll(engine.gl, { body: [FULL_VS, BODY], arcs: [ARC_VS, ARC_FS] })); }
   /** facts from physics.js; at = its place in parsecs; facing = the side the camera arrives at. */
@@ -239,7 +245,9 @@ export class Star {
     this.limb = facts.T < 7500 ? [0.6, 0.74, 0.86] : [0.6, 0.55, 0.46];
     // Spots need magnetism, and magnetism needs convection under the surface.
     const busy = facts.convective === 1 && facts.perRadius > 40, n = busy ? 2 * (3 + Math.floor(next() * 4)) : 0;
-    this.spots = []; this.loops = [];
+    // The same star wears the same spots, from whichever of its worlds it is seen.
+    if (system?.skin) { [this.spots, this.loops] = system.skin; return; }
+    this.spots = []; this.loops = []; if (system) system.skin = [this.spots, this.loops];
     for (let i = 0; i < n; i += 2) {
       // The first group faces the camera's way in, so there is something to find.
       let mid = [next() - 0.5, next() - 0.5, (next() - 0.5) * 0.7];
@@ -257,11 +265,9 @@ export class Star {
       for (let k = 0; k < 2 && this.loops.length < LOOPS; k++) this.loops.push({ a, b, h: gap * (0.55 + next() * (k ? 1.5 : 0.7)), glow: k ? 0.7 : 1 });
     }
   }
-  draw(cam) {
-    let marks = []; const e = this.e, gl = e.gl, f = this.facts, H = Math.min(e.W, e.H), alt = cam.alt;
-    const disc = alt > 1e-4 ? e.focal / Math.sqrt(alt * (2 + alt)) : 1e6, cellPx = e.focal / Math.max(alt, 1e-6) / f.perRadius;
-    if (disc > 4) e.boil(cellPx > 2 ? 2 : 6);
-    const dim = 1 / (1 + disc / (H * 0.12)), soft = Math.max(0, Math.min(1, (45 - f.perRadius) / 35));
+  /** The star itself, wherever it stands: filling the view, or in the sky of one of its planets. */
+  face(cam, { gain = 1, show = 1, box } = {}) {
+    const e = this.e, gl = e.gl, f = this.facts, alt = cam.alt, disc = alt > 1e-4 ? e.focal / Math.sqrt(alt * (2 + alt)) : 1e6, soft = Math.max(0, Math.min(1, (45 - f.perRadius) / 35));
     const u = e.use(this.body, cam), tile = f.perRadius / ACROSS;
     gl.uniform1f(u.uTile, tile); gl.uniform1f(u.uPixel, 1 / e.focal); gl.uniform1f(u.uCells, f.perRadius); gl.uniform1f(u.uSoft, soft);
     gl.uniform1f(u.uDisc, Math.min(disc, 1e6)); gl.uniform1f(u.uConvective, f.convective);
@@ -278,7 +284,16 @@ export class Star {
     if (this.spots.length) gl.uniform4fv(u.uSpot, this.spots.flat());
     bind(gl, this.body, 'uMap', 0, e.gas.map.tex); bind(gl, this.body, 'uHeat', 1, e.gas.temperature);
     bind(gl, this.body, 'uRand', 2, e.rand);
-    e.full();
+    gl.uniform1f(u.uGain, gain); gl.uniform1f(u.uShow, show);
+    if (box) { gl.enable(gl.SCISSOR_TEST); gl.scissor(...box); }
+    e.full(); gl.disable(gl.SCISSOR_TEST);
+  }
+  draw(cam) {
+    let marks = []; const e = this.e, gl = e.gl, f = this.facts, H = Math.min(e.W, e.H), alt = cam.alt;
+    const disc = alt > 1e-4 ? e.focal / Math.sqrt(alt * (2 + alt)) : 1e6, cellPx = e.focal / Math.max(alt, 1e-6) / f.perRadius;
+    if (disc > 4) e.boil(cellPx > 2 ? 2 : 6);
+    const dim = 1 / (1 + disc / (H * 0.12));
+    this.face(cam);
     if (this.loops.length && disc > 40 && alt > 0.0008) {
       e.add(); const a = e.use(this.arcs, cam);
       gl.bindVertexArray(e.none); gl.uniform3fv(a.uTint, this.tint);
@@ -288,8 +303,7 @@ export class Star {
       gl.drawArraysInstanced(gl.POINTS, 0, 160 * 60, this.loops.length);
     }
     if (this.system) { const w = this.worlds; w.draw(cam, this.system, null, { star: false }); marks = w.marks; }
-    const ease = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
-    return { disc, marks, dim: 0.4 + 0.6 * dim, spark: Math.max(0, 1 - disc / (H * 0.16)), tint: this.tint, bloom: 1.1, exposure: 1 - 0.36 * ease(H * 0.02, H * 0.3, disc), haze: Math.max(0, Math.min(1, (0.06 - alt) / 0.05)) * 0.55,
+    return { disc, marks, dim: 0.4 + 0.6 * dim, spark: Math.max(0, 1 - disc / (H * 0.16)), tint: this.tint, bloom: 1.1, exposure: squint(disc, H), haze: Math.max(0, Math.min(1, (0.06 - alt) / 0.05)) * 0.55,
       limb: 0.3 * ease(12, 90, disc) * ease(0.02, 0.3, alt) };
   }
 }

@@ -1,10 +1,10 @@
 // The far half of the zoom: a real journey from Earth to the thing itself, with one number (u) for
 // how much of it is done. Only the thing is drawn here; the live sky stays behind it untouched.
-import { Engine, cross, unit } from './engine.js?v=6b19234bb9';
+import { Engine, cross, unit } from './engine.js?v=f01916226a';
 import { PC_KM } from './physics.js?v=430b849635';
 
-const SCENES = { star: () => import('./star.js?v=3fb373e40e'), hole: () => import('./hole.js?v=b07e9044e8'), galaxy: () => import('./galaxy.js?v=0e151ddf9a'), cloud: () => import('./cloud.js?v=2dd4b44257'), lens: () => import('./lens.js?v=01fe60bb44'), world: () => import('./worlds.js?v=b1d33badee') };
-const NAMES = { star: 'Star', hole: 'Hole', galaxy: 'Galaxy', cloud: 'Cloud', lens: 'Lens', world: 'World' };
+const SCENES = { star: () => import('./star.js?v=9b8731bb02'), hole: () => import('./hole.js?v=0c0312710e'), galaxy: () => import('./galaxy.js?v=6e4d66aced'), cloud: () => import('./cloud.js?v=2dd4b44257'), lens: () => import('./lens.js?v=fd37dd1f82'), world: () => import('./worlds.js?v=1321c589a5'), neutron: () => import('./neutron.js?v=8459b1935d') };
+const NAMES = { star: 'Star', hole: 'Hole', galaxy: 'Galaxy', cloud: 'Cloud', lens: 'Lens', world: 'World', neutron: 'Neutron' };
 const FOLDS = 15, QUICK = 0.2, OPEN = 0.35;
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -114,6 +114,14 @@ export class Dive {
     if (f) { f.t += dt; const t = clamp(f.t / f.s), e = t * t * t * (t * (6 * t - 15) + 10); this.u = f.from + (f.to - f.from) * e; if (t >= 1) this.flight = null; }
     else this.u += (this.goal - this.u) * (1 - Math.exp(-dt * 9));
     this.u = clamp(this.u, -0.01, 1);
+    // Jets and beams stand upright: on the way in, and ever after, the view rolls until the axis does.
+    const v = this.visit, pole = v?.open.axis;
+    if (pole && !this.held && !L && /^(hole|neutron)$/.test(v.scene) && this.u > 0.14) {
+      const lie = Math.sqrt(Math.max(0, 1 - dot(pole, this.n) ** 2)); if (lie > 0.12) {
+        const up = square(pole, this.n), s = dot(up, this.up) < 0 ? -1 : 1, k = (1 - Math.exp(-dt * 2.2)) * ease(0.12, 0.4, lie);
+        this.up = square(this.up.map((x, i) => x + (up[i] * s - x) * k), this.n); this.right = cross(this.up, this.n);
+      }
+    }
     if (!held) { const d = Math.exp(-dt * 4); this.spin = this.spin.map(v => Math.abs(v) < 1e-7 ? 0 : v * d); this.turnBy(...this.spin); }
   }
   /** Where the camera is and how it is held, for the thing and for the sky behind it alike. */

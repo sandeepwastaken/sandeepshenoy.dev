@@ -1,11 +1,11 @@
 // What a thing is, in plain words and numbers, and how to get to it.
 import { describe, blackbody, PC_KM, PC_LY } from './physics.js?v=430b849635';
-import { poleOf } from './galaxy.js?v=0e151ddf9a';
-import { solarSystem, otherSystem, drawFamily } from './system.js?v=fedf1a5273';
+import { poleOf } from './galaxy.js?v=6e4d66aced';
+import { solarSystem, otherSystem, drawFamily } from './system.js?v=c28b3bf2fe';
 import { seedOf, comoving } from './identify.js?v=8ec9f3fb2b';
 
 const AU = 1.495979e8, LY = 9.4607e12;
-const big = (v, d = 3) => v >= 1e12 ? `${+(v / 1e12).toPrecision(d)} trillion` : v >= 1e9 ? `${+(v / 1e9).toPrecision(d)} billion` : v >= 1e6 ? `${+(v / 1e6).toPrecision(d)} million` : (+v.toPrecision(d)).toLocaleString('en-US', { maximumFractionDigits: v < 10 ? 2 : v < 100 ? 1 : 0 });
+const big = (v, d = 3) => v >= 1e15 ? `${+(v / 1e15).toPrecision(d)} quadrillion` : v >= 1e12 ? `${+(v / 1e12).toPrecision(d)} trillion` : v >= 1e9 ? `${+(v / 1e9).toPrecision(d)} billion` : v >= 1e6 ? `${+(v / 1e6).toPrecision(d)} million` : (+v.toPrecision(d)).toLocaleString('en-US', { maximumFractionDigits: v < 10 ? 2 : v < 100 ? 1 : 0 });
 export const distance = km => km > LY * 0.4 ? `${big(km / LY)} light‑years` : km > AU * 0.2 ? `${big(km / AU)} AU` : km >= 1 ? `${big(km)} km` : `${big(km * 1000)} m`;
 export const lightYears = pc => `${big(pc * PC_LY)} light‑years`;
 const hue = T => T < 3900 ? 'red' : T < 5300 ? 'orange' : T < 6000 ? 'yellow' : T < 7400 ? 'yellow-white' : T < 10000 ? 'white' : 'blue-white';
@@ -106,24 +106,39 @@ export function visitOf(o, { cat, sky, time }) {
   }
   if (o.kind === 'world') {
     const s = o.star.kind === 'sun', v = ground(o.body, o.system), pc = s ? Math.max(1e-9, Math.hypot(...o.body.p.map((x, i) => x - o.system.by.Earth.p[i])) / PC_KM) : describe(o.star).far ? 500 : o.star.dist;
+    v.open.star = s ? { facts: describe({ kind: 'sun' }), seed: 11 } : { facts: describe(o.star), seed: seedOf(o.star.id ?? o.star.i ?? o.star.name) % 99991 + 1 };
     return { ...v, system: o.system, pc, start: Math.max(v.arrive * 40, Math.min(1e9, pc * PC_KM / v.unit)) };
   }
   if (o.kind === 'planet' || o.kind === 'moon') {
     const system = solarSystem(sky), b = system.by[o.name], far = sky.bodies[o.name].distKm; system.update(time);
-    return { ...ground(b, system), lead: b.name === 'Moon' ? 'The light you see left it 1.3 seconds ago.' : `Its light takes ${far / 299792 < 5400 ? `${big(far / 299792 / 60, 2)} minutes` : `${big(far / 299792 / 3600, 2)} hours`} to reach you.`, system, true: far, pc: far / PC_KM, start: far / b.km };
+    const g = ground(b, system); g.open.star = { facts: describe({ kind: 'sun' }), seed: 11 };
+    return { ...g, lead: b.name === 'Moon' ? 'The light you see left it 1.3 seconds ago.' : `Its light takes ${far / 299792 < 5400 ? `${big(far / 299792 / 60, 2)} minutes` : `${big(far / 299792 / 3600, 2)} hours`} to reach you.`, system, true: far, pc: far / PC_KM, start: far / b.km };
   }
   const d = o.deep; if (o.kind !== 'dso' || !d) return null;
   const from = [['Distance', lightYears(d.pc)]], shift = d.z !== undefined && [[d.z < 0 ? 'Blueshift' : 'Redshift', `z = ${d.z < 0 ? '−' : ''}${Math.abs(d.z).toPrecision(3)}`, d.z < 0 ? `coming toward us at ${big(-d.z * 299792)} km/s` : d.z < 0.05 ? `moving away at ${big(d.z * 299792)} km/s` : `its light arrives stretched ${(1 + d.z).toFixed(2)} times`]];
   const toward = [...o.v];
+  if (o.type === 'ns') {
+    const M = d.mass ?? 1.4, R = d.km ?? 12, P = d.p, next = k => ((seed * k) % 997) / 997, fierce = d.sort === 'M' ? 1 : 0, hz = 1 / P, squeeze = 2.95325 * M / R;
+    // Spun down by its own magnetism: the slowing tells its field and, roughly, its age.
+    const field = d.pd ? 3.2e19 * Math.sqrt(P * d.pd) : 0, old = d.old ?? (d.pd ? P / (2 * d.pd) / 3.156e7 : 0), speed = 2 * Math.PI * R / P, lean = d.tilt ?? 28 + 44 * next(37), shown = Math.max(P, 2.6), slow = shown / P;
+    if (d.lost) from[0] = ['Distance', 'unknown', `placed at ${lightYears(d.pc)}`];
+    return { scene: 'neutron', surface: 1, over: 'above the crust', unit: R, pc: d.pc, start: d.pc * PC_KM / R, arrive: 8.5, near: 0.12, tip: 0.4, tint: '#a9c8ff', kind: fierce ? 'Magnetar: a neutron star with a monstrous field' : d.sort === 'X' ? 'Neutron star, cooling quietly' : P < 0.03 && d.pd < 1e-17 ? 'Millisecond pulsar: a neutron star spun up by a companion' : 'Pulsar: a spinning neutron star', lead: `${eraOf(d.pc, year)}${d.in ? ` It lies in ${d.in.replace('Ter5', 'Terzan 5').replace(/^LMC$/, 'the Large Magellanic Cloud').replace(/^SMC$/, 'the Small Magellanic Cloud').replace(/^47Tuc$/, '47 Tucanae')}.` : ''}`,
+      open: { axis: axisOf(toward, 58 + 26 * next(53), seed % 360), lean, turn: shown, fast: Math.min(0.25, speed / 299792), squeeze, cap: Math.max(0.09, Math.min(0.36, Math.sqrt(speed / 299792) * 1.1)), fierce, beam: d.sort === 'X' ? 0.12 : fierce ? 0.6 : 1 },
+      stats: [...from, ['Spins', hz >= 1 ? `${big(hz)} times a second` : `once every ${big(P)} seconds`, slow > 1.02 ? `shown ${big(slow, 2)} times slower, or it would be a blur` : 'shown at its real speed'], ['Across', `${d.km ? '' : '≈ '}${big(R * 2)} km`, d.sized ? `measured by ${d.sized}` : 'typical; a few days’ walk around'], ['Mass', `${d.mass ? '' : '≈ '}${big(M)} Suns`, d.mass ? 'weighed by its pull on a companion' : 'typical; a teaspoon would weigh billions of tons'],
+        ...(field ? [['Magnetic field', `≈ ${big(field, 2)} gauss`, `${big(field / 0.5, 1)} times Earth’s`]] : []), ...(old ? [['Age', `${d.sure ? '' : '≈ '}${big(old, d.sure ? 3 : 2)} years`, d.sure ? 'its explosion was seen from Earth' : 'if it was born spinning fast']] : []), ['Its equator moves', `${big(speed, 2)} km/s`, speed > 3000 ? `${big(speed / 2997.92, 2)}% of the speed of light` : '']],
+      made: `Light is bent as Einstein’s gravity demands, so ${Math.round(100 * (1 - Math.max(-1, 1 - 1 / (1 - squeeze))) / 2)}% of its surface shows at once instead of half. ${d.tilt ? '' : 'How its axis and field lean is a guess. '}The beams are really radio waves and gamma rays, and the field is invisible; both are drawn here so you can see them. The crust’s markings are simulated.` };
+  }
   if (o.type === 'bh' || o.type === 'qso') {
     d.pc ??= comoving(d.z); if (d.lost) from[0] = ['Distance', 'unknown', `placed at ${lightYears(d.pc)}`]; else from[0][1] = lightYears(d.pc);
-    const mass = d.mass ?? d.typical ?? 5e8, km = 2.95325 * mass, spin = d.dark ? 0 : d.spin ?? 0.5 + (seed % 45) / 100, tilt = d.tilt ?? 15 + seed % 45;
+    const mass = d.mass ?? d.typical ?? 5e8, km = 2.95325 * mass, spin = d.dark ? 0 : d.spin ?? 0.5 + (seed % 45) / 100, tilt = d.tilt ?? (d.jet ? 54 + seed % 22 : 38 + seed % 36);
+    // The heavier the hole, the wider and so the cooler its disc (Shakura & Sunyaev, 1973): falling as the fourth root of the mass.
+    const hot = d.dark ? 9000 : mass > 1e5 ? Math.max(4000, Math.min(12500, 6900 * (mass / 3e8) ** -0.13)) : d.hot ?? 12000;
     // The axis: tilted from our line of sight, its near end pointing where the jet does. Past 90° it points away, and the gas turns clockwise.
     const axis = axisOf(toward, tilt, d.turned ?? seed % 360), known = d.known ?? [d.how ? `Its mass is measured ${d.how}.` : '', d.lost ? 'Its distance has never been measured, so it is placed 8,000 parsecs away.' : '', d.dark ? 'Its spin has never been measured, so it is drawn without any.' : d.seen ? 'Its tilt is measured; its spin is a guess.' : d.tilt && d.spin && d.how ? 'Its spin and tilt are measured; the direction it leans is a guess.' : 'Its spin and tilt are unknown; those here are guesses.'].filter(Boolean).join(' ');
-    return { scene: 'hole', surface: 0.5, unit: km, pc: d.pc, start: d.pc * PC_KM / km, arrive: d.dark ? 11 : 27, near: 0.32, open: { spin, thin: d.dark ? 0 : d.thin ?? (d.puffy ? 0 : 1), puffy: d.puffy ?? 0, jet: d.jet ?? 0, radio: !!d.radio, hot: d.hot ?? 9000, gap: d.gap, outer: d.outer ?? 34, axis }, tint: d.dark ? '#cfd8ea' : css(Math.min(9000, d.hot ?? 9000)), kind: o.type === 'qso' ? `${o.typeName ?? 'Quasar'}: a feeding giant black hole` : d.dark ? 'Black hole, not feeding' : 'Black hole',
-      lead: d.dark ? 'Nothing glows here. You find it by the way it bends the stars behind it.' : o.type === 'qso' ? eraOf(d.pc, year).replace('set out', 'left the disc around it') : `Lit by ${d.feed}, heated as it spirals in.`,
+    return { scene: 'hole', surface: 0.5, unit: km, pc: d.pc, start: d.pc * PC_KM / km, arrive: d.dark ? 11 : Math.max(d.jet ? 46 : 30, (d.outer ?? 0) * 1.45), near: 0.32, open: { spin, thin: d.dark ? 0 : d.thin ?? (d.puffy ? 0 : 1), puffy: d.puffy ?? 0, jet: d.jet ?? 0, radio: !!d.radio, hot, gap: d.gap, outer: d.outer ?? 34, axis }, tint: d.dark ? '#cfd8ea' : css(Math.min(9000, hot)), kind: o.type === 'qso' ? `${o.typeName ?? 'Quasar'}: a feeding giant black hole` : d.dark ? 'Black hole, not feeding' : 'Black hole',
+      lead: (d.dark ? 'Nothing glows here. You find it by the way it bends the stars behind it.' : o.type === 'qso' ? eraOf(d.pc, year).replace('set out', 'left the disc around it') : `Lit by ${d.feed}, heated as it spirals in.`) + (d.jet && Math.min(tilt, 180 - tilt) < 20 ? ' One jet points almost straight at us. Drag to see both from the side.' : ''),
       stats: [...from, ['Mass', `${d.bound ? d.bound + ' ' : d.mass && !d.guess ? '' : '≈ '}${big(mass)} Suns`, typeof d.guess === 'string' ? d.guess : d.guess ? 'estimated from its galaxy' : d.mass ? '' : 'typical for its kind; not measured'], ['Horizon', `${distance(km * 2)} across`, km > AU * 30 ? 'wider than Neptune’s orbit' : km > 1e7 && km < 3e7 ? 'would fit inside Mercury’s orbit' : ''], ...(shift || []), ['Spin', d.dark ? 'not measured' : `${d.known && !/spin is a guess|unknown/.test(d.known) ? '' : '≈ '}${spin.toFixed(2)} of the limit`, d.dark ? '' : `its horizon turns ${turns(spin, mass)}`], ...(d.dark ? [] : [['Tilt', `${Math.round(tilt > 90 ? 180 - tilt : tilt)}° to our view`, tilt > 90 ? 'gas turns clockwise' : 'gas turns anticlockwise']])],
-      made: `Every ray is followed through curved, turning space (Kerr’s equations). ${known} ${d.radio ? 'It glows in radio waves, shown in the orange the Event Horizon Telescope uses; to your eye it would be faint. ' : ''}${d.dark ? 'The stars behind it are real.' : 'The pattern in the gas is simulated.'}` };
+      made: `Every ray is followed through curved, turning space (Kerr’s equations). ${known} ${d.radio ? 'It glows in radio waves, shown in the orange the Event Horizon Telescope uses; to your eye it would be faint. ' : ''}${d.dark ? 'The stars behind it are real.' : 'The pattern in the gas is simulated.'}${d.jet ? ' The far jet is drawn brighter than it would look: it flies away from us, which dims it.' : ''}` };
   }
   if (o.type === 'lens') {
     const unit = d.r * 3.0857e13;

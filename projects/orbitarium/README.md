@@ -81,6 +81,7 @@ term), `scope=1`, `dive` (0 to 1, how far along the journey).
 | HYG 4.1 / AT-HYG (David Nash, astronexus) | Names, distances and types of bright and near stars | CC BY-SA 4.0 |
 | [Gaia DR3](https://www.cosmos.esa.int/gaia) (ESA/Gaia/DPAC) | 1.1 million faint stars, and live lookups through [VizieR](https://vizier.cds.unistra.fr/) (CDS) | Gaia data terms: credit ESA/Gaia/DPAC |
 | BlackCAT (Corral-Santana 2016), van den Bosch 2016, Milliquas v8, Rakshit 2020 (through VizieR) | `data/holes.json`: 261 weighed or nearby black holes and 28,206 bright quasars and active galaxies, built by `tools/build-holes.mjs` | Cited |
+| ATNF Pulsar Catalogue (Manchester 2005, VizieR B/psr) and the papers named | `data/pulsars.json`: 2,524 neutron stars, built by `tools/build-pulsars.mjs` | Cited |
 | GLADE+, HyperLEDA, Milliquas (through VizieR) | What faint galaxies and quasars are, their distances and sizes | Cited |
 | [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/) | 6,488 known planets of 4,877 stars | Public, credit requested |
 | [NASA SVS Deep Star Maps](https://svs.gsfc.nasa.gov/4851) | The Milky Way's glow | Credit: NASA/Goddard SVS, Gaia/ESA |
@@ -103,6 +104,10 @@ term), `scope=1`, `dive` (0 to 1, how far along the journey).
   simulations, not images of the real ones.
 - **Black holes** follow light through the Kerr geometry. Spin and tilt are measured for a few and
   guessed for the rest; each card says which. The gas around them is simulated.
+  Brightness is evened out across the disc, and the far jet is drawn brighter than it would look.
+- **Neutron stars** have measured spins and fields; most masses and sizes are typical values. Their
+  beams are really radio waves and gamma rays, and fast ones are slowed down; the card says by how much.
+- **Gas giants up close** go finer than any map. Past its limit, wisps are simulated along the winds.
 - **Other stars' planets** have measured orbits, but how those orbits are turned on the sky is
   usually unknown. Imagined planets are only possible ones.
 - **The display is a filter.** Stars are dimmed enough to look at, and distances are crossed far

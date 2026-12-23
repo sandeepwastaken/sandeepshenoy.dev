@@ -2,7 +2,7 @@
 // other stars, placed by their measured orbits. Everything is in kilometers from the star,
 // along the sky's own axes (J2000), so one camera can fly between any two of them.
 import { AE, RADIUS_KM } from './astro.js?v=8054998e71';
-import { rng, cross, unit } from './engine.js?v=6b19234bb9';
+import { rng, cross, unit } from './engine.js?v=f01916226a';
 import { describe, blackbody } from './physics.js?v=430b849635';
 
 export const AU = 149597870.7, EARTH_KM = 6371;

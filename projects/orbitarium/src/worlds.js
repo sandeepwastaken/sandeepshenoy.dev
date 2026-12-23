@@ -1,7 +1,7 @@
 // Planets, moons and the star they share, at their true places and sizes, lit from where the star
 // really is. Used on its own when a world is the destination, and by star.js for what circles it.
 import { compileAll, bind } from './gpu.js?v=4347bdabb9';
-import { cross, unit, wrap } from './engine.js?v=6b19234bb9';
+import { cross, unit, wrap } from './engine.js?v=f01916226a';
 import { blackbody } from './physics.js?v=430b849635';
 import { make } from './cloud.js?v=2dd4b44257';
 
@@ -44,6 +44,12 @@ vec4 scarred(vec2 q, int s, float l) {
   }
   return sum / all;
 }
+// A picture enlarged through smooth curves (cubic B-splines) rather than straight lines, so its own points never show.
+vec3 curved(vec2 uv, float W) {
+  vec2 S = vec2(W, W * 0.5), q = uv * S - 0.5, f = fract(q), i = q - f; vec2 f2 = f * f, f3 = f2 * f;
+  vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0, w3 = f3 / 6.0, w2 = 1.0 - w0 - w1 - w3, g0 = w0 + w1, g1 = w2 + w3, a = (i - 0.5 + w1 / g0) / S, b = (i + 1.5 + w3 / g1) / S;
+  return g0.y * (g0.x * textureLod(uMap, a, 0.0).rgb + g1.x * textureLod(uMap, vec2(b.x, a.y), 0.0).rgb) + g1.y * (g0.x * textureLod(uMap, vec2(a.x, b.y), 0.0).rgb + g1.x * textureLod(uMap, b, 0.0).rgb);
+}
 vec4 ringAt(float r) { float u = (r - uRings.x) / (uRings.y - uRings.x); return u < 0.0 || u > 1.0 ? vec4(0.0) : textureLod(uRing, vec2(u, 0.5), 0.0); }
 
 void main() {
@@ -55,13 +61,10 @@ void main() {
   float cover = c < 0.0 ? clamp(0.5 + (1.0 - s) / max(foot, 1e-9), 0.0, 1.0) : 0.0, t = 1e9;
   vec3 col = vec3(0.0); float a = 0.0;
   if (uKind == 2) {
-    float mu = sqrt(max(1.0 - s * s, 0.0)), r = length(off) / uDpr, R = uDisc / uDpr;
-    vec3 disc = uTint * (1.0 - vec3(0.5, 0.66, 0.78) * (1.0 - mu)) * mix(2.4, 1.3, smoothstep(20.0, 140.0, R)) * (0.94 + 0.12 * textureLod(uHeat, off / max(uDisc, 1.0) * 0.8, 2.0).r);
-    float l = max(r - R * 0.8, 0.0);
-    vec2 k = vec2(abs(off.x * 0.7986 + off.y * 0.6018), abs(off.y * 0.7986 - off.x * 0.6018)) / uDpr; float n = min(k.x, k.y), m = max(k.x, k.y);
-    float small = 1.0 - smoothstep(8.0, 40.0, R);
-    vec3 glare = uTint * (0.9 / (1.0 + pow(l / 3.2, 2.1)) + 0.10 * exp(-l / 38.0)) + mix(uTint, vec3(1.0), 0.4) * exp(-n * n / 1.3) * exp(-m / vec3(34.0, 30.0, 26.0)) * 0.7 * small;
-    o = vec4(mix(glare * smoothstep(120.0 + R, 40.0 + R, r), disc, cover) * uShow, cover * uShow); return;
+    // Only the glare in the eye, for a star too small to show its face. The face itself is drawn by star.js.
+    float r = length(off) / uDpr, R = uDisc / uDpr, l = max(r - R * 0.7, 0.0), small = 1.0 - smoothstep(4.0, 26.0, R);
+    vec3 glare = mix(uTint, vec3(1.0), 0.35) * (0.9 / (1.0 + pow(l / 1.9, 2.6))) + uTint * 0.05 * exp(-l / 11.0);
+    o = vec4((glare * small + mix(uTint, vec3(1.0), 0.5) * cover * 1.6 * (1.0 - smoothstep(1.5, 3.0, R))) * uShow, 0.0); return;
   }
   vec3 near = uAlt < 40.0 ? (1.0 + uAlt) * uN - rd * b : (1.0 + uAlt) * (uN - rd * c), p, dn;
   float root = sqrt(max(hit2, 0.0));
@@ -73,10 +76,27 @@ void main() {
     float lod = max(0.0, log2(spread * W / 6.2832));
     // Close to the clouds the map runs out: finer wisps, drawn out along the winds, carry on from it.
     vec3 alb = pow(textureLod(uMap, uv, lod).rgb, vec3(2.2)) * uTint, n = p;
-if (uKind == 1 && uDetail > 0.0) for (int k = 0; k < 2; k++) {
-      // Down among the clouds the map runs out. The same weather goes on at smaller sizes, so its own finest turns fill in.
-      vec2 F = k == 0 ? vec2(7.0, 5.3) : vec2(41.0, 31.0), q = uv * F + vec2(0.31, 0.17); q.y = abs(fract(q.y * 0.5) * 2.0 - 1.0) * 0.6 + 0.2; float l = max(0.0, log2(spread * F.x * W / 6.2832));
-      vec3 g = vec3(0.3, 0.55, 0.15); float fine = dot(textureLod(uMap, q, l).rgb, g), wide = dot(textureLod(uMap, q, max(l, 5.0)).rgb, g); alb *= clamp(1.0 + uDetail * (k == 0 ? 0.9 : 0.6) * (fine - wide), 0.6, 1.5);
+    if (uKind == 1 && uDetail > 0.0) {
+      // Down among the clouds the map runs out. Between its points it is drawn through smooth curves, then finer weather is
+      // grown: grains smeared along the way the wind blows there, round every storm and down every belt, each size bending the next.
+      float close_ = uDetail * smoothstep(1.6, 0.0, lod); vec3 east0 = normalize(cross(uPole, p) + 1e-6), north0 = cross(p, east0); float lat = max(sqrt(1.0 - pb.z * pb.z), 0.12);
+      vec3 even = curved(uv, W); alb = mix(alb, pow(even, vec3(2.2)) * uTint, smoothstep(1.0, 0.0, lod));
+      vec2 px = vec2(1.0 / W, 2.0 / W) * 2.5; vec3 lum = vec3(0.3, 0.55, 0.15);
+      vec2 rise = vec2(dot(textureLod(uMap, uv + vec2(px.x, 0.0), 1.5).rgb - textureLod(uMap, uv - vec2(px.x, 0.0), 1.5).rgb, lum) / lat, dot(textureLod(uMap, uv + vec2(0.0, px.y), 1.5).rgb - textureLod(uMap, uv - vec2(0.0, px.y), 1.5).rgb, lum));
+      vec2 along = vec2(rise.y, -rise.x); if (along.x < 0.0) along = -along; along = normalize(along + vec2(0.035, 0.0));        // where nothing stands out, the wind runs along the belts
+      vec2 sunward = normalize(vec2(dot(uSun, east0), -dot(uSun, north0)) + 1e-5); float amount = 1.0, relief = 0.0, size = 1.0 / W * 1.6;
+      for (int k = 0; k < 4; k++) {
+        float seen = smoothstep(1.2, 3.5, size * 6.2832 * lat / spread); if (seen <= 0.0) break;
+        vec2 at = vec2(uv.x, uv.y * 0.5) / size + float(k) * 17.3; vec2 step_ = along * vec2(1.0 / lat, 1.0) * 0.85, off = normalize(sunward - along * dot(sunward, along) * 0.8 + 1e-5) * vec2(1.0 / lat, 1.0) * 0.9; float a = 0.0, b_ = 0.0;
+        for (int t = -5; t <= 5; t++) { float g = 1.0 - abs(float(t)) * 0.165; vec2 c = at + step_ * float(t); a += g * (textureLod(uScars, c / 128.0, 0.0).r - 0.5); b_ += g * (textureLod(uScars, (c + off) / 128.0, 0.0).r - 0.5); }
+        // Calm here, torn there: the streaks come and go in drifts, strongest where the map itself is busy.
+        float torn = smoothstep(0.32, 0.68, textureLod(uScars, at / 128.0 / 11.0 + 0.4, 0.0).g) * (0.35 + 0.65 * smoothstep(0.0, 0.1, length(rise))) + 0.12, part = seen * torn * (1.0 - 0.17 * float(k));
+        amount += part * a * 0.11; relief += part * (a - b_) * 0.15;
+        float w = a * 0.9, C = cos(w), S = sin(w); along = vec2(C * along.x - S * along.y, S * along.x + C * along.y); size *= 0.36;
+      }
+      // Bright clouds stand higher: the side toward the sun is lit, the far side falls into shade.
+      vec2 reach_ = sunward * vec2(1.0 / lat, 1.0) * vec2(1.0, 2.0) / W * 1.6; relief += dot(even - curved(uv + reach_, W), lum) * 2.6;
+      alb *= clamp(mix(1.0, amount + relief * (0.5 + 0.8 * (1.0 - clamp(dot(p, uSun), 0.0, 1.0))), close_), 0.45, 1.7);
     }
     vec3 east = normalize(cross(uPole, p) + 1e-6), north = cross(p, east);
     if (uSloped > 0.0) { vec2 g = (textureLod(uSlopes, uv, max(0.0, log2(spread * float(textureSize(uSlopes, 0).x) / 6.2832))).rg * 255.0 - 128.0) / 200.0; n -= (east * g.x + north * g.y) * uSloped; }
@@ -226,7 +246,12 @@ export class Worlds {
       if (wide) gl.uniform2f(u.uHalf, 1 + Math.abs(cx), 1 + Math.abs(cy));
       gl.uniform1f(u.uPixel, 1 / e.focal); gl.uniform1f(u.uShow, dim); gl.uniform1f(u.uDisc, px); gl.uniform1i(u.uKind, !b ? 2 : point ? 3 : b.kind === 'air' ? 1 : 0);
       bind(gl, this.pass, 'uHeat', 3, e.gas.temperature);
-      if (!b) { const c = blackbody(sys.star.T); gl.uniform3fv(u.uTint, c.map((v, i) => v ** [1, 1.6, 2.2][i])); this.blank(); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); continue; }
+      if (!b) { const c = blackbody(sys.star.T); gl.uniform3fv(u.uTint, c.map((v, i) => v ** [1, 1.6, 2.2][i])); this.blank(); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        if (px > 1.5 * e.dpr && this.star?.system === sys) {
+          const far = px * 7 + 8, x0 = (cx + 1) / 2 * e.W, y0 = (cy + 1) / 2 * e.H, lo = [Math.max(0, x0 - far), Math.max(0, y0 - far)].map(Math.floor), hi = [Math.min(e.W, x0 + far), Math.min(e.H, y0 + far)].map(Math.ceil);
+          if (hi[0] > lo[0] && hi[1] > lo[1]) this.star.face({ ...cam, n, alt }, { gain: this.squint(px, Math.min(e.W, e.H)), show: dim * Math.min(1, (px / e.dpr - 1.5) / 1.5), box: [...lo, hi[0] - lo[0], hi[1] - lo[1]] });
+        }
+        continue; }
       const home = Math.hypot(...b.p), sun = b.p.map(v => -v / home);
       if (point) { const lit = 0.35 + 0.65 * (dot(sun, n) * 0.5 + 0.5), c = b.bands ? b.bands[0] : b.map === 'mars' ? [1, 0.5, 0.28] : b.map === 'neptune' || b.map === 'uranus' ? [0.6, 0.85, 1] : [1, 0.94, 0.84]; gl.uniform3fv(u.uTint, c.map(v => (0.25 + 0.75 * v) * lit * 1.5)); this.blank(); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); continue; }
       gl.uniform3fv(u.uSun, sun); gl.uniform1f(u.uStarR, sys.star.km / home); gl.uniform3fv(u.uTint, b.bands ? [1, 1, 1] : b.tint); gl.uniform3fv(u.uPole, b.pole); gl.uniformMatrix3fv(u.uFrame, true, b.frame);
@@ -234,7 +259,7 @@ export class Worlds {
       gl.uniform1f(u.uDetail, b.deep ? Math.min(1, Math.max(0, 1.6 - alt)) : 0);
       const scars = this.maps.get('scars')?.tex, slopes = b.slopeSlot?.tex;
       gl.uniform1f(u.uCraters, scars && alt < 60 ? b.craters ?? 0 : 0); gl.uniform1f(u.uSloped, slopes ? 1.25 : 0);
-      bind(gl, this.pass, 'uMap', 0, b.mapSlot?.tex ?? this.white); bind(gl, this.pass, 'uSlopes', 1, slopes ?? this.level); bind(gl, this.pass, 'uScars', 2, scars ?? this.level); bind(gl, this.pass, 'uRing', 4, this.maps.get('rings')?.tex ?? e.black);
+      bind(gl, this.pass, 'uMap', 0, b.mapSlot?.tex ?? this.white); bind(gl, this.pass, 'uSlopes', 1, slopes ?? this.level); bind(gl, this.pass, 'uScars', 2, b.deep ? e.rand : scars ?? this.level); bind(gl, this.pass, 'uRing', 4, this.maps.get('rings')?.tex ?? e.black);
       // Whatever stands between this world and its star throws a shadow on it.
       const shade = []; for (const m of sys.bodies) if (m !== b && shade.length < 16) { const k = m.p.map((v, i) => (v - b.p[i]) / b.km), al = dot(k, sun); if (al > 0 && al * b.km < home && Math.hypot(...k.map((v, i) => v - sun[i] * al)) < 1.2 + m.km / b.km + al * sys.star.km / home) shade.push(...k, m.km / b.km); }
       while (shade.length < 16) shade.push(0); gl.uniform4fv(u.uShade, shade);
@@ -252,8 +277,11 @@ export class Worlds {
 
 /** A world as the destination. */
 export class World {
-  static async create(e) { return Object.assign(new World(), { e, all: await Worlds.create(e) }); }
-  async open({ system, body }) { await this.all.dress(body); body.dressed = true; this.system = system; this.body = body; }
+  static async create(e) { const all = await Worlds.create(e), { Star, squint } = await import('./star.js?v=9b8731bb02'); return Object.assign(new World(), { e, all, star: await Star.create(e), squint }); }
+  async open({ system, body, star, at, facing }) {
+    await this.all.dress(body); body.dressed = true; this.system = system; this.body = body;
+    if (star) { this.star.open({ ...star, at, facing, system }); Object.assign(this.all, { star: this.star, squint: this.squint }); }
+  }
   draw(cam) {
     this.e.boil(4);
     const disc = this.all.draw(cam, this.system, this.body);
