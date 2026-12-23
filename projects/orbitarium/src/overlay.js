@@ -76,6 +76,7 @@ export class Overlay {
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.clearRect(0, 0, W, H);
     this.boxes = (st.reserved || []).slice(); this.hits = []; this.cover = st.cover;
+    for (const m of st.marks ?? []) if (m.r > 40) this.boxes.push([m.x * view.W - m.r, m.y * view.H - m.r, m.r * 2, m.r * 2]);
     if (st.cover) this.boxes.push([st.cover[0] - st.cover[2], st.cover[1] - st.cover[2], st.cover[2] * 2, st.cover[2] * 2]);
     this.ground = st.layers.ground;
     const fov = view.fov, reach = view.reach();

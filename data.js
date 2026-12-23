@@ -17,7 +17,7 @@ window.SITE = {
   },
 
   sections: [
-    { key: "projects", title: "Projects", blurb: "Websites, games & products I've built.", href: "/projects/?v=b2aed42a52" },
+    { key: "projects", title: "Projects", blurb: "Websites, games & products I've built.", href: "/projects/?v=6163e2619d" },
     { key: "gallery",  title: "Gallery",  blurb: "A hall for my personal favorite art pieces.",        href: "/gallery/"  },
     { key: "theater",  title: "Theater",  blurb: "Watch my creations come to life.",     href: "/theater/"  },
     { key: "toolkit",  title: "Toolkit",  blurb: "Free tools I made and actually use.",     href: "/toolkit/"  }
@@ -28,7 +28,7 @@ window.SITE = {
       title: "Particle Life",
       blurb: "Dot-based simulation",
       role: "HTML + CSS + JS",
-      href: "/projects/particles/?v=d4f3e940e0",
+      href: "/projects/particles/?v=bf4dae228d",
       thumb: "/images/thumbnails/particle.png?v=7217b3649a",
       accent: "#6d5cff",
       date: "2026-07-25",
@@ -68,7 +68,7 @@ window.SITE = {
       title: "Earth",
       blurb: "Shader-based 3D Globe with realistic lighting",
       role: "ThreeJS",
-      href: "/projects/earth/?v=d31805a0fb",
+      href: "/projects/earth/?v=7bb743292d",
       thumb: "/images/thumbnails/earth.webp?v=04f0502109",
       accent: "#12303a",
       date: "2026-07-31",
@@ -78,7 +78,7 @@ window.SITE = {
       title: "Orbitarium",
       blurb: "One zoom, from the night sky to any star, planet or black hole",
       role: "WebGL2 · Simulation",
-      href: "/projects/orbitarium/?v=1db08e0e48",
+      href: "/projects/orbitarium/?v=3014417e9a",
       thumb: "/images/thumbnails/orbitarium.webp?v=eb0ab79c15",
       accent: "#0b1424",
       date: "2026-11-04",

@@ -56,7 +56,7 @@ void main() {
   vec3 col = vec3(0.0); float a = 0.0;
   if (uKind == 2) {
     float mu = sqrt(max(1.0 - s * s, 0.0)), r = length(off) / uDpr, R = uDisc / uDpr;
-    vec3 disc = uTint * (1.0 - vec3(0.5, 0.66, 0.78) * (1.0 - mu)) * 2.4 * (0.94 + 0.12 * textureLod(uHeat, off / max(uDisc, 1.0) * 0.8, 2.0).r);
+    vec3 disc = uTint * (1.0 - vec3(0.5, 0.66, 0.78) * (1.0 - mu)) * mix(2.4, 1.3, smoothstep(20.0, 140.0, R)) * (0.94 + 0.12 * textureLod(uHeat, off / max(uDisc, 1.0) * 0.8, 2.0).r);
     float l = max(r - R * 0.8, 0.0);
     vec2 k = vec2(abs(off.x * 0.7986 + off.y * 0.6018), abs(off.y * 0.7986 - off.x * 0.6018)) / uDpr; float n = min(k.x, k.y), m = max(k.x, k.y);
     float small = 1.0 - smoothstep(8.0, 40.0, R);
@@ -190,6 +190,8 @@ export class Worlds {
     const blocked = d => {       // hidden behind the disc being visited
       const l = Math.hypot(...d), c = dot(cam.n, d) / l * (cam.alt + 1), q = cam.alt * (2 + cam.alt); return c < 0 && c * c > q && l > R * Math.sqrt(q);
     };
+    // A star larger on the sky than the planet before it still shows all round the edge.
+    const covered = (d, l, size) => Math.acos(Math.max(-1, Math.min(1, -dot(cam.n, d) / l))) + Math.asin(Math.min(1, size / l)) < Math.asin(1 / (1 + cam.alt));
     if (show > 0.01 && sys.path) {
       const u = e.use(this.path, cam), lines = new Float32Array(161 * 3); gl.bindVertexArray(this.lineVao); gl.bindBuffer(gl.ARRAY_BUFFER, this.line);
       for (const b of sys.bodies) {
@@ -206,17 +208,18 @@ export class Worlds {
     if (star) list.push({ b: null, d: eye.map(v => -v), R: sys.star.km });
     for (const x of list) x.l = Math.hypot(...x.d);
     list.sort((a, b) => b.l - a.l); gl.bindVertexArray(e.none);
-    let main = 0;
+    let main = 0; const corner = Math.atan(Math.hypot(...e.tan)) + 0.2;
     for (const x of list) {
       const { b, d, l } = x, own = b === target && !!target; if (!own && show < 0.01) continue;
       const n = own ? cam.n : d.map(v => -v / l), alt = own ? cam.alt : l / x.R - 1, f = dot(d, cam.look), px = e.focal / Math.sqrt(Math.max(1e-9, alt * (2 + alt)));
-      if (alt <= 0 || (f <= 0 && px < 300) || (!own && b !== null || target) && !own && blocked(d)) continue;
-      const cx = f > 0 ? dot(d, cam.right) / f / e.tan[0] : 0, cy = f > 0 ? dot(d, cam.up) / f / e.tan[1] : 0, dim = own ? 1 : show;
+      if (alt <= 0 || !own && Math.acos(Math.max(-1, Math.min(1, f / l))) - Math.asin(Math.min(1, x.R / l)) > corner || !own && (b || target) && blocked(d) && covered(d, l, x.R)) continue;
+      // Something huge can reach into view while its middle is behind us: its middle then lies far off that side.
+      const F = own ? f : Math.max(f, l * 0.02), cx = F > 0 ? dot(d, cam.right) / F / e.tan[0] : 0, cy = F > 0 ? dot(d, cam.up) / F / e.tan[1] : 0, dim = own ? 1 : show;
       const point = b && px < 1.3 * e.dpr, reach = b ? point ? 9 * e.dpr : px * (b.rings ? 2.6 : 1) * (1 + (b.sky?.[3] ?? 0) * 9) * 1.12 + 4 : px * 1.1 + 130 * e.dpr;
       const wide = own && alt < 1.6 || px > Math.min(e.W, e.H) * 0.6;
       if (!wide && (Math.abs(cx) > 1 + reach / e.W * 2 || Math.abs(cy) > 1 + reach / e.H * 2)) continue;
       if (own) main = px;
-      else if (f > 0 && Math.abs(cx) < 1 && Math.abs(cy) < 1 && show > 0.5) { const m = { name: b ? b.short ?? b.name : sys.star.name, body: b, x: (cx + 1) / 2, y: (1 - cy) / 2, r: px / e.dpr / e.scaleOut, of: b?.of }; this.marks.push(m); }
+      else if (f > 0 && Math.abs(cx) < 1 && Math.abs(cy) < 1 && show > 0.5 && !(target && blocked(d))) { const m = { name: b ? b.short ?? b.name : sys.star.name, body: b, x: (cx + 1) / 2, y: (1 - cy) / 2, r: px / e.dpr / e.scaleOut, of: b?.of }; this.marks.push(m); }
       if (b && !point && !b.dressed) { b.dressed = true; this.dress(b); }
       const u = e.use(this.pass, { ...cam, n, alt });
       gl.uniform2f(u.uCenter, cx, cy); gl.uniform2f(u.uHalf, ...(wide ? [3, 3] : [reach / e.W * 2, reach / e.H * 2]));

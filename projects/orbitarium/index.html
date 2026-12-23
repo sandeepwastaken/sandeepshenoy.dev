@@ -4,13 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Orbitarium · Sandeep Shenoy</title>
+<!-- Link preview: what shows when this page is posted somewhere -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Sandeep Shenoy">
+<meta property="og:title" content="Orbitarium">
+<meta property="og:description" content="One zoom, from the night sky to any star, planet or black hole.">
+<meta property="og:url" content="https://sandeepshenoy.dev/projects/orbitarium/">
+<meta property="og:image" content="https://sandeepshenoy.dev/images/previews/orbitarium.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Orbitarium">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="description" content="The real sky, drawn live. Click any star, galaxy or black hole and fly to it, all the way down to the surface.">
 <meta name="theme-color" content="#04060a">
 <link rel="icon" href="../../logo.svg?v=56308f7f33" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=98fbf7e268">
+<link rel="stylesheet" href="styles.css?v=de61def35f">
 <link rel="stylesheet" href="/css/transitions.css?v=69da448ce8" />
   <script src="/js/pace.js?v=aa32714bb3"></script>
   <script src="/js/passage.js?v=b0f6fc5f67"></script>
@@ -78,6 +90,7 @@
       <button type="button" class="btn" id="tTrack" aria-pressed="false">Track</button>
       <button type="button" class="btn" id="tHole">Visit its black hole</button>
     </div>
+    <div class="family" id="tFamily" hidden></div>
     <div id="tCompare"></div>
     <dl class="stats" id="tStats"></dl>
     <details id="tMore"><summary>From Earth</summary>
@@ -89,7 +102,6 @@
   </section>
 
   <!-- One ruler from the whole sky down to a surface -->
-  <nav id="system" aria-label="This star and its planets" hidden></nav>
   <div id="ruler">
     <button type="button" class="icon-btn" id="zoomOut" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
     <div id="rulerTrack" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Zoom, from the whole sky to a surface" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -225,6 +237,6 @@
 </div>
 
 <script src="vendor/astronomy-2.1.19.min.js?v=c5e4e5d5c1"></script>
-<script type="module" src="src/main.js?v=248b618d34"></script>
+<script type="module" src="src/main.js?v=c165cdc862"></script>
 </body>
 </html>
