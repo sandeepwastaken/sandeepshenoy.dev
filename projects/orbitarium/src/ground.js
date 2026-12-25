@@ -3,6 +3,7 @@
 
 /** A square of ground hit by rocks for four billion years: every crater digs, piles up a rim and
  * buries what was there. Small ones are far more common. Wraps at the edges. RG slope, B shade, A height. */
+// Heights are kept finer than a byte can say, or low ground would rise in steps.
 export function scars(next, N = 1024) {
   const h = new Float32Array(N * N), shade = new Float32Array(N * N).fill(0.5), many = 5200;
   const sizes = Array.from({ length: many }, () => Math.min(0.06, 0.0032 * Math.pow(1 - next(), -1 / 1.9))).map((r, i) => ({ r, when: next() + r * 0.8 * (next() < 0.8 ? -1 : 1) })).sort((a, b) => a.when - b.when);
@@ -25,11 +26,11 @@ export function scars(next, N = 1024) {
       else if (d < 1) shade[i] += (0.5 - shade[i]) * 0.5 + (next() - 0.5) * 0.02;
     }
   });
-  const out = new Uint8Array(N * N * 4); let lo = 1e9, hi = -1e9;
+  const out = new Float32Array(N * N * 4); let lo = 1e9, hi = -1e9;
   for (const v of h) { if (v < lo) lo = v; if (v > hi) hi = v; }
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const i = y * N + x, sx = (h[y * N + (x + 1) % N] - h[y * N + (x + N - 1) % N]) / 2, sy = (h[((y + 1) % N) * N + x] - h[((y + N - 1) % N) * N + x]) / 2, q = v => Math.max(0, Math.min(255, Math.round(128 + v * 100)));
-    out[i * 4] = q(sx); out[i * 4 + 1] = q(sy); out[i * 4 + 2] = Math.max(0, Math.min(255, shade[i] * 255)); out[i * 4 + 3] = (h[i] - lo) / (hi - lo) * 255;
+    const i = y * N + x, sx = (h[y * N + (x + 1) % N] - h[y * N + (x + N - 1) % N]) / 2, sy = (h[((y + 1) % N) * N + x] - h[((y + N - 1) % N) * N + x]) / 2, q = v => Math.max(0, Math.min(255, 128 + v * 100)) / 255;
+    out[i * 4] = q(sx); out[i * 4 + 1] = q(sy); out[i * 4 + 2] = Math.max(0, Math.min(1, shade[i])); out[i * 4 + 3] = (h[i] - lo) / (hi - lo);
   }
   return out;
 }
@@ -78,29 +79,44 @@ export function crust(o, next) {
   if (!o.rain) for (let i = 0; i < (o.molten ? 500 : 5200); i++) { const r = Math.min(0.16, 0.0045 * Math.pow(1 - next(), -0.52)); blow(z, w2, h2, r, r ** 0.8 * 0.5 * (0.35 + 0.65 * next()) * (r > 0.05 ? 0.6 : 1), 1, true); }
   // Young craters are splashed with bright, freshly broken rock; old floors are filled with dark.
   const fresh = o.rain ? null : new Float32Array(w2 * h2); if (fresh) for (let i = 0; i < 900; i++) { const r = Math.min(0.2, 0.007 * Math.pow(1 - next(), -0.55)), young = next() < 0.4; blow(fresh, w2, h2, r * (young ? 2.4 : 1), young ? 0.5 * next() : -0.22 * next(), young ? 0.9 : 3); }
-  const melt = o.molten ? at(o.molten) : 0, out = new Uint8Array(w2 * h2 * 4), slopes = new Uint8Array(w2 * h2 * 4), T = o.tone, low = at(0.34), dry = T.map(t => Math.min(0.75, t * 1.1 + 0.01)), damped = (o.leaf ?? (o.other ?? T).map(v => v * 0.6)), deep = o.deep ?? [0.006, 0.018, 0.046], shelf = o.shelf ?? [0.03, 0.09, 0.11], stone = [0.2, 0.185, 0.17].map((v, k) => v * 0.6 + T[k] * 0.4);
+  const melt = o.molten ? at(o.molten) : 0, out = new Uint8Array(w2 * h2 * 4), slopes = new Uint8Array(w2 * h2 * 4), T = o.tone, low = at(0.34), dry = T.map(t => Math.min(0.75, t * 1.1 + 0.01)), damped = (o.leaf ?? (o.other ?? T).map(v => v * 0.6)), stone = [0.2, 0.185, 0.17].map((v, k) => v * 0.6 + T[k] * 0.4);
   // Where a world has both seas and lava, the lava wells up in a few hot provinces and fills the valleys there.
   const both = o.molten && o.sea, broad = both ? grow(wide, 256, 128, w2, h2) : null, hot = both ? rank(wet)(o.molten) : 0, near_ = both ? Math.max(1e-6, rank(wet)(0.5) - hot) : 1;
   const mid = at(0.5), steep = 24 / span * 2048 / 6283;
+  // How steeply the ground usually meets the sea, so that heights near it can be kept as distances from the shore.
+  let gentle = 0, met = 0; if (o.sea) for (let y = 200; y < h2 - 200; y += 3) for (let x = 0; x < w2 - 1; x += 3) { const v = z[y * w2 + x]; if (Math.abs(v - sea) < span * 0.06) { gentle += Math.hypot(z[y * w2 + x + 1] - v, z[(y + 1) * w2 + x] - v); met++; } } gentle = Math.max(span * 1e-4, met ? gentle / met : span * 0.01);
+  // Where plants grow: the wettest, lowest, gentlest ground first, until they cover as much of the world as they should.
+  const beltOf = lat => Math.max(0, 1 - lat / 0.17) * 0.6 + Math.max(0, 1 - Math.abs(lat - 0.58) / 0.22) * 0.45, suits = (x, y, lat) => { const j = y * w2 + x, v = z[j]; if (v < sea) return -9; const e = Math.max(0, Math.min(1, (v - Math.max(floor, sea)) / span * 1.25)), r = 1 / Math.max(0.08, Math.sin((y + 0.5) / h2 * PI)), rx = (z[y * w2 + (x + 1) % w2] - z[y * w2 + (x + w2 - 1) % w2]) * r, ry = z[Math.max(0, y - 1) * w2 + x] - z[Math.min(h2 - 1, y + 1) * w2 + x], cold = lat + e * 0.28 + m[j] * 0.22 + (v - mid) / span * 0.12; return beltOf(lat) + m[j] * 1.5 - e * 0.55 - Math.min(1, Math.hypot(rx, ry) * steep * 0.6) * 0.45 - (o.ice ? Math.max(0, cold - 1 + o.ice + 0.04) * 30 : 0); };
+  // Hollows and ridges, from how a spot lies against the land around it: woods fill the one, wind and thin soil thin out the other.
+  const lie = (x, y, e) => { const d = Math.min(w2 >> 3, Math.round(e / Math.max(0.05, Math.sin((y + 0.5) / h2 * PI)))), u = Math.max(0, y - e) * w2, l = Math.min(h2 - 1, y + e) * w2, a = (x + d) % w2, b = (x + w2 - d) % w2; return z[y * w2 + x] - (z[u + x] + z[l + x] + z[y * w2 + a] + z[y * w2 + b]) / 4; };
+  let rough1 = 1e-9, rough2 = 1e-9; if (o.lush) { let n = 0; for (let y = 60; y < h2 - 60; y += 17) for (let x = 0; x < w2; x += 23) if (z[y * w2 + x] >= sea) { rough1 += Math.abs(lie(x, y, 2)); rough2 += Math.abs(lie(x, y, 9)); n++; } rough1 /= n || 1; rough2 /= n || 1; }
+  const fold = (x, y) => Math.max(-1, Math.min(1, lie(x, y, 2) / rough1 * 0.22 + lie(x, y, 9) / rough2 * 0.26));
+  const seat = (x, y, lat) => { const s = suits(x, y, lat); return s < -8 ? s : s - fold(x, y) * 0.5; };
+  let bar = 0; if (o.lush) { const all = []; for (let i = 0; i < 40000; i++) { const lat = 1 - 2 * (i + 0.5) / 40000, up_ = Math.min(h2 - 1, Math.floor(Math.acos(lat) / PI * h2)); all.push(seat((i * 1237) % w2, up_, Math.abs(1 - 2 * (up_ + 0.5) / h2))); } all.sort((a, b) => b - a); bar = all[Math.floor(o.lush * 40000)]; }
   for (let y = 0; y < h2; y++) {
     const lat = Math.abs(1 - 2 * (y + 0.5) / h2), ring = 1 / Math.max(0.08, Math.sin((y + 0.5) / h2 * PI)), up = Math.max(0, y - 1) * w2, dn = Math.min(h2 - 1, y + 1) * w2;
     // Rising air rains out over the equator and again in the middle latitudes; between them lie the deserts.
     const belt = Math.max(0, 1 - lat / 0.17) * 0.6 + Math.max(0, 1 - Math.abs(lat - 0.58) / 0.22) * 0.45;
     for (let x = 0; x < w2; x++) {
       const j = y * w2 + x, v = z[j], under = v < sea, e = Math.max(0, Math.min(1, (v - Math.max(floor, sea)) / span * 1.25)), gx = under ? 0 : (z[y * w2 + (x + 1) % w2] - z[y * w2 + (x + w2 - 1) % w2]) * ring, gy = under ? 0 : z[up + x] - z[dn + x]; let c;
-      if (under) { const d = Math.min(1, (sea - v) / span * 14); c = deep.map((q, k) => q + (shelf[k] - q) * (1 - d) ** 3 * 0.8); }
-      else {
-        const g = Math.max(0, Math.min(1, (o.rain ? belt + m[j] * 1.5 : 0.25 + m[j] * 0.5) + 0.12 - e * 0.25)), rock = Math.min(1, Math.hypot(gx, gy) * steep * 0.6), lava = o.rain ? 0 : Math.max(0, Math.min(1, (low - v) / span * 30));
-        c = T.map((_, k) => { const q = dry[k] * (1 - g) + damped[k] * g; return (q * (1 - rock * 0.55) + stone[k] * rock * 0.55) * (0.78 + 0.4 * e) * (1 - 0.42 * lava) * (fresh ? Math.max(0.55, Math.min(1.7, 1 + fresh[j])) * (1 + Math.max(-0.22, Math.min(0.22, (gx + gy) * steep * 0.3))) : 1); });
+      // Under the sea lies land like any other: the water is laid over it when it is drawn.
+      let grown = 0;
+      {
+        const g = Math.max(0, Math.min(1, (o.rain ? belt + m[j] * 1.5 : 0.25 + m[j] * 0.5) + 0.12 - e * 0.25)), rock = Math.min(1, Math.hypot(gx, gy) * steep * 0.6), lava = o.rain || o.clean || under ? 0 : Math.max(0, Math.min(1, (low - v) / span * 30));
+        grown = g * (1 - rock * 0.8) * Math.max(0, 1 - e * 1.1); c = T.map((_, k) => { const q = dry[k] * (1 - g) + damped[k] * g; return (q * (1 - rock * 0.55) + stone[k] * rock * 0.55) * (0.78 + 0.4 * e) * (1 - 0.42 * lava) * (fresh ? Math.max(0.55, Math.min(1.7, 1 + fresh[j])) * (1 + Math.max(-0.22, Math.min(0.22, (gx + gy) * steep * 0.3))) : 1); });
       }
+      if (o.lush && under) grown = 0;
+      if (o.lush && !under) { const over = seat(x, y, lat) - bar, q = Math.max(0, Math.min(1, over / 0.16 + 0.62)); grown = q * q * (3 - 2 * q) * 0.78;
+        // Dry grass at the edge of what can live, then meadow, then closed woods, darkest in the wet hollows.
+        const wood = Math.max(0, Math.min(1, over * 1.15 - 0.12 + 0.2 * m[j])), f = fold(x, y), thick = grown / 0.78 * (0.8 + 0.16 * wood), deep_ = (1.5 - 0.85 * wood) * (1 + 0.28 * f), dryness = (1 - wood) ** 2 * 0.42; c = c.map((v, k) => v * (1 - thick) + (o.leaf[k] * (1 - dryness) + ([0.36, 0.29, 0.13][k] * 0.6 + T[k] * 0.4) * dryness) * deep_ * thick); }
       // A world that never turns its face from its star thaws only beneath it.
       const cold = (o.eye ? Math.acos(Math.max(-1, Math.min(1, Math.sqrt(1 - lat * lat) * Math.cos((x / w2 - 0.5) * 2 * PI)))) / PI * 1.05 + 0.5 * (1 - o.eye) : lat) + (under ? -0.03 : e * 0.28) + m[j] * 0.22 + (v - mid) / span * (under ? 0.5 : 0.12), cap = o.ice || o.eye ? Math.max(0, Math.min(1, (cold - (o.eye ? 0.72 : 1 - o.ice)) * (under ? 40 : 22))) : 0;
       if (cap) c = c.map((q, k) => q * (1 - cap) + [0.72, 0.77, 0.82][k] * (under ? 0.86 : 1) * cap);
-      for (let k = 0; k < 3; k++) out[j * 4 + k] = 255 * Math.pow(Math.max(0, Math.min(1, c[k])), 1 / 2.2); out[j * 4 + 3] = under && cap < 0.5 ? 0 : 255;
+      for (let k = 0; k < 3; k++) out[j * 4 + k] = 255 * Math.pow(Math.max(0, Math.min(1, c[k])), 1 / 2.2); out[j * 4 + 3] = 255 * Math.min(1, grown * 1.4) * (1 - cap);
       let glow = 0;
       if (both) { const lie = (hot - m[j]) / near_ + 0.25 - (v - broad[j]) / span * 5; if (!under && !cap) glow = Math.max(0, Math.min(1, lie * 4)); }
       else if (o.molten) { const pool = Math.max(0, Math.min(1, (melt - v) / span * 22 + 0.35)), near = Math.max(0, 1 - (v - melt) / span / 0.16) * 0.42; glow = Math.max(pool, near); }       // open water, for its glint
-      slopes[j * 4] = Math.max(0, Math.min(255, 128 + gx * steep * 200)); slopes[j * 4 + 1] = Math.max(0, Math.min(255, 128 + gy * steep * 200)); slopes[j * 4 + 2] = 255 * glow; slopes[j * 4 + 3] = 255;
+      slopes[j * 4] = Math.max(0, Math.min(255, 128 + gx * steep * 200)); slopes[j * 4 + 1] = Math.max(0, Math.min(255, 128 + gy * steep * 200)); slopes[j * 4 + 2] = 255 * glow; slopes[j * 4 + 3] = !o.sea ? 255 : under && cap >= 0.5 ? 200 : Math.max(0, Math.min(255, Math.round(128 + (v - sea) / gentle * 15.875)));
     }
   }
   return { bytes: out, slopes };
@@ -139,7 +155,7 @@ export function hills(next, N = 1024) {
   const at = (x, y) => h[(y & G) * N + (x & G)]; let sum = 0, lo = 1e9, hi = -1e9;
   for (let y = 0; y < N; y += 3) for (let x = 0; x < N; x += 3) sum += (at(x + 1, y) - at(x - 1, y)) ** 2 / 4; for (const v of h) { if (v < lo) lo = v; if (v > hi) hi = v; }
   const rough = Math.sqrt(sum / Math.ceil(N / 3) ** 2); for (let i = 0; i < N * N; i++) h[i] += (next() - 0.5) * rough * 0.35;
-  const k = 34 / rough, out = new Uint8Array(N * N * 4), byte = v => Math.max(0, Math.min(255, Math.round(v)));
+  const k = 34 / rough, out = new Float32Array(N * N * 4), byte = v => Math.max(0, Math.min(255, v)) / 255;
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const i = y * N + x, dent = (at(x + 4, y) + at(x - 4, y) + at(x, y + 4) + at(x, y - 4)) / 4 - h[i], wet = Math.log1p(area[(y >> 1) * H + (x >> 1)]);
     out[i * 4] = byte(128 + (at(x + 1, y) - at(x - 1, y)) / 2 * k); out[i * 4 + 1] = byte(128 + (at(x, y + 1) - at(x, y - 1)) / 2 * k);
@@ -167,5 +183,44 @@ export function waves(next, N = 512) {
   const [sx, sy, px, py] = fields.map(f => f[0]); let sum = 0, pull = 0; for (let i = 0; i < N * N; i++) { sum += sx[i] ** 2 + sy[i] ** 2; pull += (px[i] + py[i]) ** 2; }
   const k = 0.2 / Math.sqrt(sum / N / N), c = 1 / Math.sqrt(pull / N / N), out = new Uint8Array(N * N * 4), byte = v => Math.max(0, Math.min(255, Math.round(v)));
   for (let i = 0; i < N * N; i++) { const a = sx[i] * k, b = sy[i] * k; out[i * 4] = byte(128 + a * 160); out[i * 4 + 1] = byte(128 + b * 160); out[i * 4 + 2] = byte(((px[i] + py[i]) * c - 2.05) * 150); out[i * 4 + 3] = byte((a * a + b * b) * 640); }
+  return out;
+}
+
+/** A square of lava with a crust on it. The crust starts at many points and spreads, faster here and slower there, until plates meet;
+ * where they meet it stays open and glows. Later each plate breaks again into smaller pieces, some of which freeze shut. While it
+ * is still soft the skin is dragged into ropes, which follow the plate's own growing edge. Wraps. RG slope, B glow, A height. */
+export function skin(next, N = 1024) {
+  const M = N - 1, C = N * N, cost = new Uint8Array(C), X = [1, 0, 1, -1, -1, 0, -1, 1], Y = [0, 1, 1, 1, 0, -1, -1, -1], D = [10, 10, 14, 14, 10, 10, 14, 14];
+  for (let y = 0; y < N; y += 4) for (let x = 0; x < N; x += 4) { const c = 60 + 90 * next(); for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) cost[(y + j) * N + x + i] = c + 50 * next(); }
+  // Spreads from the seeds outward, nearest first. inside: a piece may not leave its plate.
+  const spread = (seeds, late, inside) => {
+    // Points wait in a line for each moment; the lines are linked through one array, so nothing is made along the way.
+    const own = new Int32Array(C).fill(-1), when = new Float32Array(C).fill(1e9), T = 4096, head = new Int32Array(T).fill(-1), item = new Int32Array(C * 5), link = new Int32Array(C * 5); let n = 0;
+    const put = (t, i) => { if (t >= T) t = T - 1; item[n] = i; link[n] = head[t | 0]; head[t | 0] = n++; };
+    for (let k = 0; k < seeds.length; k++) { const i = seeds[k]; when[i] = next() ** 2 * late; own[i] = k; put(when[i], i); }
+    for (let t = 0; t < T; t++) while (head[t] >= 0) {
+      const e = head[t], i = item[e]; head[t] = link[e]; const now = when[i]; if ((now | 0) !== t && t < T - 1) continue; const x = i & M, y = i >> 10, mine = own[i], P = inside ? inside[i] : 0;
+      for (let k = 0; k < 8; k++) { const j = ((y + Y[k]) & M) << 10 | ((x + X[k]) & M); if (inside && inside[j] !== P) continue; const w = now + 1 + D[k] * cost[j] * 0.01; if (w < when[j] && n < C * 5) { when[j] = w; own[j] = mine; put(w, j); } }
+    }
+    return { own, when };
+  };
+  // How far every point is from the nearest border, and which border that is.
+  const edges = own => {
+    const far = new Float32Array(C).fill(1e9), pair = new Int32Array(C); for (let i = 0; i < C; i++) { const x = i & M, y = (i / N) | 0; for (const j of [y * N + ((x + 1) & M), ((y + 1) & M) * N + x]) if (own[j] !== own[i]) { far[i] = far[j] = 0.5; const a = Math.min(own[i], own[j]), b = Math.max(own[i], own[j]); pair[i] = pair[j] = (Math.imul(a + 1, 7919) ^ Math.imul(b + 1, 104729)) & 1023; } }
+    for (let round = 0; round < 2; round++) for (const back of [0, 1]) for (let q = 0; q < C; q++) { const i = back ? C - 1 - q : q, x = i & M, y = (i / N) | 0; for (let k = back ? 0 : 4; k < (back ? 4 : 8); k++) { const j = ((y + Y[k]) & M) << 10 | ((x + X[k]) & M), d = far[j] + D[k] * 0.1; if (d < far[i]) { far[i] = d; pair[i] = pair[j]; } } }
+    return { far, pair };
+  };
+  const seeds = n => Array.from({ length: n }, () => Math.floor(next() * C)), A = spread(seeds(95), 260), a = edges(A.own), B = spread(seeds(1300), 60, A.own); for (let i = 0; i < C; i++) if (B.own[i] < 0) B.own[i] = 5000 + A.own[i];
+  const b = edges(B.own), dice = Array.from({ length: 1024 }, () => next()), dice2 = Array.from({ length: 1024 }, () => next()), h = new Float32Array(C), glow = new Float32Array(C), rope = Array.from({ length: 4096 }, () => next()), tilt = Array.from({ length: 6400 }, () => [next() - 0.5, next() - 0.5, next()]);
+  for (let i = 0; i < C; i++) {
+    const x = i & M, y = (i / N) | 0, p = A.own[i], q = B.own[i] % 6400, w1 = (1.2 + 6 * dice[a.pair[i]] ** 2.2) * (0.45 + 0.9 * tilt[q][2]), w2 = 0.7 + 1.3 * dice2[b.pair[i]], open = dice[b.pair[i]] > 0.45 ? (dice[b.pair[i]] - 0.45) * 1.3 : 0, d1 = a.far[i], d2 = b.far[i];
+    const c1 = 1 / (1 + (d1 / w1) ** 3), c2 = open / (1 + (d2 / w2) ** 2.4); glow[i] = Math.max(c1 * (0.8 + 0.2 * dice2[a.pair[i]]), c2 * (0.35 + 0.65 * Math.exp(-d1 / 55)));
+    // Ropes: the longer a piece had been growing, the stiffer it was and the wider they are.
+    const t = A.when[i] / (7 + 6 * tilt[p][2]), k = Math.floor(t), g = t - k, v = g * g * (3 - 2 * g), ropes = (rope[(k + p * 37) & 4095] * (1 - v) + rope[(k + 1 + p * 37) & 4095] * v - 0.5) * (tilt[p][2] > 0.3 && tilt[q][0] > 0 ? 1.7 : 0.25);
+    h[i] = 3.2 * (1 - Math.exp(-d1 / 5)) + 1.6 * Math.exp(-d1 / 9) * (d1 > w1 ? 1 : 0) + 1.5 * (1 - Math.exp(-d2 / 2.2)) + tilt[q][2] * 1.3 + ropes * Math.min(1, d1 / 10) + (next() - 0.5) * 0.35;
+  }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = y * N + x; if (glow[i] > 0.5) h[i] = h[i] * 0.4; }
+  const out = new Uint8Array(C * 4), byte = v => Math.max(0, Math.min(255, Math.round(v)));
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = y * N + x; out[i * 4] = byte(128 + (h[y * N + ((x + 1) & M)] - h[y * N + ((x - 1) & M)]) * 32); out[i * 4 + 1] = byte(128 + (h[((y + 1) & M) * N + x] - h[((y - 1) & M) * N + x]) * 32); out[i * 4 + 2] = byte(glow[i] * 255); out[i * 4 + 3] = byte(h[i] * 28); }
   return out;
 }

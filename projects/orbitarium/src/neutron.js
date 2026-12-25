@@ -2,7 +2,7 @@
 // (Beloborodov's formula, 2002), and the sky behind it swings aside. Its magnetic field leans away from the
 // axis it spins on, so the two beams leaving its magnetic poles sweep round like a lighthouse.
 // Lengths are in the star's own radius.
-import { cross, unit } from './engine.js?v=cd27b04083';
+import { cross, unit } from './engine.js?v=8dbc65ad37';
 import { compileAll, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
 
 // Two passes of one program: the star and the bent sky at full size, and the glow round it, which is soft and costly, smaller.
@@ -196,7 +196,8 @@ void main() {
 export class Neutron {
   static async create(e) { return Object.assign(new Neutron(), { e, budget: 1.7 }, await compileAll(e.gl, { pass: [FULL_VS, FS(0)], glow: [FULL_VS, FS(1)] })); }
   /** axis: what it spins on. lean: how far its magnetic field tips from that, degrees. turn: seconds for one turn, never slowed. fast: its real surface speed as a share of light's. */
-  open({ axis, lean, turn, fast, squeeze, cap, fierce = 0, beam = 1 }) {
+  async open({ axis, lean, turn, fast, squeeze, cap, fierce = 0, beam = 1, system }) {
+    this.system = system; if (system) { const [{ Worlds }, { Star, squint }] = await Promise.all([import('./worlds.js?v=7622233273'), import('./star.js?v=933d9cb5b9')]), w = this.worlds ??= await Worlds.create(this.e), s = this.sun ??= await Star.create(this.e), m = system.lamp; if (m) s.open({ facts: m.facts, seed: m.seed, facing: [1, 0, 0], system }); Object.assign(w, { star: s, squint }); }
     Object.assign(this, { axis, lean: lean * Math.PI / 180, turn, fast, squeeze, cap, fierce, beam, phase: 0 });
     // Past a few turns a second the eye keeps seeing where the beams have been. By ten it sees only the shape they sweep out,
     // and that is drawn whole: flashing it instead would strobe against the screen, and could harm someone.
@@ -218,6 +219,7 @@ export class Neutron {
     };
     lay(this.pass);
     e.soft(cam, Math.min(1, Math.sqrt(0.5e6 / (e.W * e.H))), () => lay(this.glow), false);
-    return { disc, tint: [0.7, 0.82, 1], bloom: 0.55, exposure: 1 };
+    let marks = []; if (this.system) { e.toHdr(); this.worlds.draw(cam, this.system, null, { star: false }); marks = this.worlds.marks; }
+    return { marks, disc, tint: [0.7, 0.82, 1], bloom: 0.55, exposure: 1 };
   }
 }

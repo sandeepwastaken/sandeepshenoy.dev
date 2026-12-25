@@ -42,7 +42,7 @@ window.Pace = (() => {
     requestAnimationFrame(watch);
     const gap = now - before;
     before = now;
-    if (document.hidden || gap > 400 || document.documentElement.classList.contains("arriving")) {
+    if (api.held || document.hidden || gap > 400 || document.documentElement.classList.contains("arriving")) {
       gaps.length = 0;
       settled = now + 1200;
       return;
@@ -61,7 +61,8 @@ window.Pace = (() => {
     settled = performance.now() + 1800;
     requestAnimationFrame(watch);
   });
-  return {
+  const api = {
+    held: false,      // a page that minds its own speed says so here
     get level() {
       return level;
     },
@@ -69,4 +70,5 @@ window.Pace = (() => {
     slowContext,
     changed: (fn) => listeners.push(fn),
   };
+  return api;
 })();

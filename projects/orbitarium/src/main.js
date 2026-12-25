@@ -1,24 +1,34 @@
 // Orbitarium — orchestration: state, render loop, and the instrument UI.
+import { tune } from './tune.js?v=c7bf265e6d';
 import { AE, Sky, DEG, RAD, horFromAzAlt, azAltFromHor, vecFromRaDec, raDecFromVec, riseSet, nextSunEvent, moonPhaseName,
   constellationAt, fmtRA, fmtDec, fmtAngle, fmtDate, fmtTime, zoneLabel, localParts, zonedToUtc, pad2, compassPoint, MONTH_NAMES } from './astro.js?v=8054998e71';
-import { View, bindInput, zoomAt, FOV_MAX } from './view.js?v=3d85466419';
-import { Catalog } from './catalog.js?v=fda60f1c42';
-import { SkyGL } from './skygl.js?v=e1d7b5341a';
-import { Overlay } from './overlay.js?v=f543abb99f';
+import { View, bindInput, zoomAt, FOV_MAX } from './view.js?v=0b2f29b5fc';
+import { Catalog } from './catalog.js?v=15c6d60eaf';
+import { SkyGL } from './skygl.js?v=b1bc6e0594';
+import { Overlay } from './overlay.js?v=fe45848ca8';
 import { Gaia } from './gaia.js?v=70ac2f9a94';
-import { Sketches } from './sketch.js?v=806b418298';
+import { Sketches } from './sketch.js?v=627e7abd22';
 import { buildEvents, visibility, KINDS } from './events.js?v=3df995217c';
 import { NOTES } from './notes.js?v=02cf3cbfd6';
 import { matched } from './fuzzy.js?v=ac8e7aefb1';
-import { solarSystem } from './system.js?v=8a7d98e89c';
-import { Pairs } from './mates.js?v=6c63a7ea69';
-import { worldOf } from './visit.js?v=ea90be7bdc';
-import { Dive, readStars } from './dive.js?v=a9aa5db1d6';
-import { visitOf, heartOf, distance, lightYears } from './visit.js?v=ea90be7bdc';
+import { flights, sunlit } from './craft.js?v=3cdaffa34f';
+import { solarSystem } from './system.js?v=db3936bdf3';
+import { Cosmos } from './cosmos.js?v=05f9d1543f';
+import { Roam, farOf } from './roam.js?v=c4ae48bdae';
+import { Pairs } from './mates.js?v=0f56e19774';
+import { worldOf } from './visit.js?v=a4e76297a2';
+import { Dive, readStars } from './dive.js?v=537d9967fb';
+import { visitOf, heartOf, distance, lightYears } from './visit.js?v=a4e76297a2';
 import { identify, lookup } from './identify.js?v=1088a0ca9c';
-import { colorWord, blackbody } from './physics.js?v=67a626209c';
-import { Explorer, Finder } from './explore.js?v=97024c8c91';
-import { here } from './endless.js?v=8c5e661576';
+import { colorWord, blackbody } from './physics.js?v=6eb61a9070';
+import { Explorer, Finder } from './explore.js?v=8211bbabb8';
+import * as Place from './place.js?v=f811fc0a7b';
+import { plain, alphabet, realmName, anyAddress } from './names.js?v=d1a555749b';
+import { here as realm, numberOf } from './universe.js?v=0aa567a5f6';
+import { Rubble } from './rubble.js?v=53f5847dbd';
+import { RIM } from './roam.js?v=c4ae48bdae';
+import { Era } from './era.js?v=a117f4461b';
+import { here } from './endless.js?v=8ec3379857';
 import { PRESETS, guessZone, fmtLatLon } from './locations.js?v=239452245c';
 
 const $ = id => document.getElementById(id);
@@ -31,23 +41,18 @@ const browserZone = (() => { try { return Intl.DateTimeFormat().resolvedOptions(
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 const LP = { dark: { lim: 6.6, glow: 0.05 }, rural: { lim: 6.1, glow: 0.22 }, suburban: { lim: 5.1, glow: 0.55 }, city: { lim: 3.9, glow: 1 } };
-const SHIMMER = ['Off', 'Subtle', 'Moderate', 'Strong'];
-const EYEPIECE_AFOV = 52; // degrees, a common Plössl eyepiece
-const APERTURE_MM = 200;  // assumed telescope for the resolution note
 
 const prefs = store.get('prefs', {});
 const st = {
   loc: store.get('loc', null) || PRESETS[0],
   time: Date.now(), rate: 1, playing: true,
-  layers: Object.assign({ lines: true, cnames: true, snames: true, dsos: true, azgrid: false, eqgrid: false, ground: true, atmosphere: true }, prefs.layers),
-  shimmer: prefs.shimmer ?? 1,
-  lp: null, scope: false, seeing: 2.0, sel: null, track: false, focus: null,
+  layers: Object.assign({ lines: true, cnames: true, snames: true, dsos: true, ground: true, atmosphere: true, far: false, orbits: true, swarm: false, blur: true }, prefs.layers),
+  sel: null, track: false, focus: null,
   limitNote: null,
 };
-st.lp = prefs.lp || st.loc.lp || 'suburban';
 
 let deepStars = null, hostStars = null, flightPending = 0;
-let cat, gl, overlay, gaia, sketches, events = [];
+let roam = null, cat, gl, overlay, gaia, sketches, events = [];
 const sky = new Sky();
 const view = new View();
 const dive = new Dive($('dive'));
@@ -73,26 +78,32 @@ async function boot() {
   const band = new Image();
   band.onload = () => gl.setMilkyWay(band); band.src = 'assets/milkyway-2k.jpg';
   // Everything that gives the sky depth follows once the sky itself is up.
-  const later = Promise.all([fetch('data/deep.json').then(r => r.json()).then(d => cat.addDeep(d)), fetch('data/stars.bin').then(r => r.arrayBuffer()).then(b => { deepStars = readStars(b); })])
+  const json = n => fetch(`data/${n}.json`).then(r => r.json()), hosts = Promise.all(['planets', 'tinted'].map(json)); hosts.catch(() => {});
+  // Earth's own maps come at the same time, not after.
+  dive.scene('world').then(w => w.all.dress(solarSystem(sky).by.Earth)).catch(() => {});
+  const later = Promise.all([flights(), fetch('data/deep.json').then(r => r.json()).then(d => cat.addDeep(d)), fetch('data/stars.bin').then(r => r.arrayBuffer()).then(b => { deepStars = readStars(b); })])
     .then(async () => {
       cat.addDepth(deepStars); deepStars = null; gl.setStars(cat);
-      await Promise.all(['planets', 'tinted'].map(n => fetch(`data/${n}.json`).then(r => r.json()))).then(([d, t]) => { cat.addHosts(d); cat.addTinted(t); cat.addRecords(); const f = cat.faint, pos = new Float32Array(f.length * 3); f.forEach((o, i) => pos.set(o.v, i * 3)); const mag = Float32Array.from(f, o => o.mag); hostStars = { set: gl.place(pos, mag, Float32Array.from(f, o => o.bv), false), pos, mag, objs: f, born: 0 }; }).catch(err => console.warn('planets', err));
+      await hosts.then(([d, t]) => { cat.addHosts(d); cat.addTinted(t); cat.addRecords(); const f = cat.faint, pos = new Float32Array(f.length * 3); f.forEach((o, i) => pos.set(o.v, i * 3)); const mag = Float32Array.from(f, o => o.mag); hostStars = { set: gl.place(pos, mag, Float32Array.from(f, o => o.bv), false), pos, mag, objs: f, born: 0 }; }).catch(err => console.warn('planets', err));
       cat.familyOf = (o, letter, sun) => { const sys = visitOf(o, { cat, sky, time: st.time })?.system, l = letter.toLowerCase(), m = () => sys?.mates?.stars.find(m => m.label.toLowerCase() === l), b = (sun ? m() : null) ?? sys?.bodies.find(b => (b.short ?? b.name).toLowerCase() === l) ?? m(); return b && worldOf(sys, b, o); };
       cat.worldIn = (o, name) => { const sys = visitOf(o, { cat, sky, time: st.time })?.system, b = sys?.bodies.find(b => b.name === name); return b ? worldOf(sys, b, o) : o; };
       cat.worlds = name => { const sun = cat.bodies.find(b => b.kind === 'sun'), sys = visitOf(sun, { cat, sky, time: st.time }).system, b = sys.bodies.find(b => b.name.toLowerCase() === name); return b && worldOf(sys, b, sun); };
-      renderExplore(); cat.ready = fetch('data/pairs.txt').then(r => r.text()).then(t => {
+      cat.addOurs(solarSystem(sky).bodies.map(b => [cat.worlds(b.name.toLowerCase()), b.also])); renderExplore();
+      // Three megabytes of double stars, pulsars and black holes: fetched once someone could want them, not while the first picture is still coming.
+      let more = null; Object.defineProperty(cat, 'ready', { get: () => more ??= fetch('data/pairs.txt').then(r => r.text()).then(t => {
         cat.pairs = new Pairs(t); cat.partner = (label, s) => cat.standing(label, s);
         // Families put together before the pairs were known are put together again.
         for (const o of cat.made) if (o.system !== dive.visit?.system) { delete o.system; } cat.made.clear(); if (st.sel && !dive.on) { familyKey = ''; renderFacts(true); }
-      }).catch(err => console.warn('pairs', err)).then(() => fetch('data/pulsars.json')).then(r => r.json()).then(d => cat.addPulsars(d)).catch(err => console.warn('pulsars', err)).then(() => fetch('data/holes.json')).then(r => r.json()).then(d => cat.addHoles(d, heartOf)).then(renderExplore).catch(err => console.warn('black holes', err));
+      }).catch(err => console.warn('pairs', err)).then(() => fetch('data/pulsars.json')).then(r => r.json()).then(d => cat.addPulsars(d)).catch(err => console.warn('pulsars', err)).then(() => fetch('data/holes.json')).then(r => r.json()).then(d => cat.addHoles(d, heartOf)).then(renderExplore).catch(err => console.warn('black holes', err)) });
     }).catch(err => console.warn('deep catalogue', err));
-  const moonImg = new Image();
-  moonImg.decoding = 'async';
-  moonImg.onload = () => { gl.setMoonTexture(moonImg); st.moonTex = moonImg.naturalWidth; };
-  moonImg.src = (Math.min(innerWidth, innerHeight) < 700 || (navigator.deviceMemory || 8) < 4) ? 'assets/moon-lroc-2k.jpg' : 'assets/moon-lroc-4k.jpg';
+  // What only the sky from the ground needs waits until someone stands there.
+  forGround = () => {
+    forGround = () => {}; const moonImg = new Image(); moonImg.decoding = 'async'; moonImg.onload = () => { gl.setMoonTexture(moonImg); st.moonTex = moonImg.naturalWidth; };
+    moonImg.src = (Math.min(innerWidth, innerHeight) < 700 || (navigator.deviceMemory || 8) < 4) ? 'assets/moon-lroc-2k.jpg' : 'assets/moon-lroc-4k.jpg';
+    later.then(() => { sketches = new Sketches({ dive, gl, sky, cat, time: () => st.time }); });
+  };
 
   gaia = new Gaia({ place: (...a) => gl.place(...a), drop: t => gl.drop(t) });
-  later.then(() => { sketches = new Sketches({ dive, gl, sky, cat, time: () => st.time }); });
   try { events = buildEvents(); } catch (err) { console.warn('events', err); events = []; }
 
   resize();
@@ -107,31 +118,27 @@ async function boot() {
     if (dark && dark - st.time < 20 * 3600e3) { st.time = dark + 30 * 60e3; openedAtNight = st.time; sky.update(st.time, st.loc); }
   }
   initUI();
-  const linked = applyHash(later);
-  if (linked) openedAtNight = null;
+  const place = Place.read(location.search), linked = applyHash(later);
+  if (linked) { openedAtNight = null; forGround(); }
   renderPlace();
   requestAnimationFrame(frame);
   later.then(() => setTimeout(() => (window.requestIdleCallback ?? setTimeout)(() => dive.scene('star').catch(() => {})), 2500));
-  setTimeout(() => { $('boot').classList.add('done'); setTimeout(() => { if ($('boot').classList.contains('done')) $('boot').hidden = true; }, 1300); }, 120);
-  setTimeout(() => {
-    if (location.hash.length > 1) return;
-    if (openedAtNight) toast(`It is daytime in ${st.loc.name.split(',')[0]}, so Orbitarium opened at tonight’s dark sky (${fmtTime(openedAtNight, st.loc.tz)} ${zoneLabel(openedAtNight, st.loc.tz)}). Press Now for the present moment.`, 7000);
-    else if (!store.get('hinted', false)) toast('Click any star and fly to it. Scroll keeps zooming, all the way down.');
-    if (openedAtNight && !store.get('hinted', false)) setTimeout(() => toast('Click any star and fly to it. Scroll keeps zooming, all the way down.'), openedAtNight ? 7400 : 0);
-    store.set('hinted', true);
-  }, 1200);
+  const lift = () => { $('boot').classList.add('done'); setTimeout(() => { if ($('boot').classList.contains('done')) $('boot').hidden = true; }, 1300); setTimeout(() => cat.ready, place ? 0 : 5000); };
+  // The journey begins in space, or wherever a link leads. The sky from the ground is there for whoever asks for it.
+  if (linked) setTimeout(lift, 120);
+  else { msg.textContent = place ? 'Finding the place' : 'Rising above Earth'; if (place?.t) { st.time = place.t; openedAtNight = null; } else { st.time = Date.now(); openedAtNight = null; } later.then(() => setOut(place ? { place } : 'orbit')).catch(err => { console.warn('start', err); return false; }).then(ok => { if (!ok) renderPlace(); lift(); if (ok && !place) greet(); }); setTimeout(() => { if (!roam?.on) lift(); }, 15000); }
 }
 
 /**
- * Deep links: #t=2027-08-02T10:07Z&loc=luxor&az=120&alt=40&fov=30&target=Sun&scope=1&dive=0.5
+ * Deep links: #t=2027-08-02T10:07Z&loc=luxor&az=120&alt=40&fov=30&target=Sun&dive=0.5
  * Every key is optional; invalid values are ignored.
  */
 function applyHash(later) {
-  const h = new URLSearchParams(location.hash.slice(1));
+  const h = new URLSearchParams(location.hash.length > 1 ? location.hash.slice(1) : new URLSearchParams(location.search).has('sky') ? location.search : '');
   if (![...h.keys()].length) return false;
   const num = k => { const v = parseFloat(h.get(k)); return isFinite(v) ? v : null; };
   const loc = PRESETS.find(p => p.id === h.get('loc'));
-  if (loc) { st.loc = loc; st.lp = loc.lp; }
+  if (loc) { st.loc = loc; }
   const lat = num('lat'), lon = num('lon');
   if (lat !== null && lon !== null && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
     const g = guessZone(lat, lon, browserZone);
@@ -154,7 +161,6 @@ function applyHash(later) {
     select(o, { go: az === null && u === null, announce: false });
     if (u !== null) startDive(o).then(ok => { if (ok) { dive.u = dive.goal = Math.max(0, Math.min(1, u)); } });
   });
-  if (h.get('scope') === '1') setScope(true);
   return true;
 }
 
@@ -169,18 +175,28 @@ function resize() {
   const W = innerWidth, H = innerHeight;
   const dpr = Math.min(devicePixelRatio || 1, W * H > 2.2e6 ? 1.5 : 2);
   view.resize(W, H, dpr);
-  gl.resize(W, H, dpr);
+  gl.resize(W, H, Math.min(dpr, tune.sky)); skyOf = [W, H, dpr, tune.sky];
   overlay.resize(W, H, dpr);
   dive.resize(W, H, Math.min(dpr, 2));
-  drawReticle();
   if (stripReady) renderStrip();
 }
 
 /* =================================================================== frame */
 
-let last = performance.now(), lastBodies = -Infinity, lastFacts = 0, lastClock = 0, lastSeeing = 0;
+let skyOf = null, lowSaid = false;
+/** What kind of place this is, as far as the cost of drawing it goes. */
+function placeKind() {
+  if (!roam?.on) return dive.on ? `d-${dive.visit?.scene}` : 'sky'; const f = roam.focus; if (!f || f.show < 0.3) return roam.cam?.scale > 4e7 ? 'web' : 'space'; const s = f.visit.scene; if (s !== 'world') return s;
+  const r = f.scene?.all?.relief, high = roam.pivot && roam.solid?.() ? Math.exp(roam.L) / roam.size - 1 : 1; return high > 0.02 ? 'world' : r?.count > 60 && dive.engine.frame - r.sownAt < 4 ? 'grove' : 'low';
+}
+function ease_(gap) {
+  const e = dive.engine, a = e?.watch, b = roam?.cosmos?.watch; let ms = 0; if (roam?.on && b?.x && (b.fresh || a?.fresh)) { ms = b.ms + (roam.focus && !$('dive').hidden && a ? a.ms : 0); b.fresh = false; if (a) a.fresh = false; }
+  tune.frame(gap, placeKind(), ms); if (skyOf && skyOf[3] !== tune.sky) gl.resize(skyOf[0], skyOf[1], Math.min(skyOf[2], skyOf[3] = tune.sky));
+}
+const era = new Era({ roam: () => roam, time: () => st.time, visit: o => visitOf(o, { cat, sky, time: st.time }), fly: (o, ms) => { select(null); roam.flyTo(o, ms ?? 4200); }, toast: t => toast(t, 5200), objOf: (sys, b) => worldOf(sys, b, sys.owner ?? cat.bodies[0]) ?? cat.bodies.find(x => x.name === b.name), starOf: o => o.kind === 'star' || o.kind === 'sun' ? o : o.owner ?? o.star ?? cat.bodies[0], changed: () => { familyKey = ''; if (st.sel) renderFacts(true); } });
+let last = performance.now(), lastBodies = -Infinity, lastFacts = 0, lastClock = 0;
 function frame(now) {
-  const dt = Math.min(0.25, (now - last) / 1000);
+  const dt = Math.min(0.25, (now - last) / 1000); ease_((now - last) / 1000);
   last = now;
   if (st.playing) st.time += dt * 1000 * st.rate;
   if (!isFinite(st.time) || st.time < -8.64e15 || st.time > 8.64e15) st.time = Date.now();
@@ -193,11 +209,12 @@ function frame(now) {
     const d = dirOfSel();
     if (d) { const h = sky.toHor(d); const p = azAltFromHor(h); view.az = p.az; view.alt = p.alt; view.update(); }
   }
+  if (roam?.on) { drawRoam(now, dt); requestAnimationFrame(frame); return; }
   view.step(now);
   if (st.lock && !dive.on) stepLock(dt);
   if (dive.on) stepDive(dt);
   if (dive.on && !dive.flight && !dive.look) { if (st.goCore && dive.visit.scene === 'galaxy') { if (dive.u < 0.97) dive.fly(1, 2600); else { st.goCore = false; toCore(); } } else if (st.thenHop && dive.u > 0.05 && dive.visit.system === st.thenHop.system) { const o = st.thenHop; st.thenHop = null; hopTo(o); } }
-  drawSky(now, dt);
+  drawSky(now, dt); followSky(now);
   if (now - lastClock > (dive.on ? 90 : 250)) { renderClock(); renderReadouts(); lastClock = now; }
   if (st.sel && !dive.on && now - lastFacts > 600) { renderFacts(false); lastFacts = now; }
   requestAnimationFrame(frame);
@@ -208,7 +225,7 @@ function drawSky(now, dt) {
   const gone = dive.on ? smooth(0.002, 0.03, dive.u) : 0, u = dive.on ? dive.u : 0;
   if (!dive.on) {
   view.minFov = minFovNow();
-  view.maxFov = st.scope ? fovForMag(10) : FOV_MAX;
+  view.maxFov = FOV_MAX;
   if (view.fov < view.minFov + 1e-9) view.fov = view.minFov;
   view.update();
   }
@@ -216,7 +233,7 @@ function drawSky(now, dt) {
   // --- sky conditions
   const sunAlt = sky.sunAlt, moon = sky.bodies.Moon;
   const atmo = st.layers.atmosphere;
-  const lp = LP[st.lp] || LP.suburban;
+  const lp = LP[st.loc.lp] ?? LP.rural;
   // Solar eclipse: fraction of the Sun's disk still uncovered dims the daylit sky.
   const sunB = sky.bodies.Sun;
   const uncovered = 1 - diskOverlap(sunB.eqj, sunB.radiusDeg, moon.eqj, moon.radiusDeg);
@@ -245,7 +262,7 @@ function drawSky(now, dt) {
     sunHor: f32(sky.bodies.Sun.hor), moonHor: f32(moon.hor), moonLight, sunVis: Math.pow(Math.max(uncovered, 2e-4), 0.6),
     atmo, ground: land > 0.5, land, air, lp: atmo ? lp.glow : 0,
     mw: (atmo ? (1 - smooth(-18, -10, sunAlt)) * (1 - 0.7 * moonLight) * (1 - lp.glow * 0.75) : 1) * (1 - 0.96 * smooth(12, 2, view.fov)),
-    limMag: lim, squares, plates, deep: dark, faint: near, spike: near, dim: 1 - 0.7 * near * dark, twinkle: reduced.matches ? 0 : [0, 0.6, 1.1, 1.8][st.shimmer] * (atmo ? 1 : 0) * (st.scope ? 0.2 : 1),
+    limMag: lim, squares, plates, deep: dark, faint: near, spike: near, dim: 1 - 0.7 * near * dark, twinkle: reduced.matches ? 0 : atmo ? 0.6 : 0,
     time: now / 1000, starSize: view.fov < 1 ? 0.8 : 1,
     bodies: gone < 1 ? bodyParams(lim, 1 - gone) : [], gone: own?.kind === 'star' ? [...dirOfSel(own), 1 - gone + gone * dive.spark] : null, goneArea: own?.deep?.r && gone > 0.5 ? [...own.v, Math.cos(own.deep.r / (own.deep.seen ?? own.deep.pc) * 0.8)] : null,
   });
@@ -261,7 +278,181 @@ function drawSky(now, dt) {
     overlay.draw(view, sky, cat, { layers: { snames: st.layers.snames && !dive.held && dive.visit.scene !== 'galaxy' }, limMag: lim, dayDim: 0, reserved, img: near, away: true, marks, cover: k > 0 ? [x, y, Math.min(1e4, dive.disc || (dive.visit.scene === 'world' || dive.visit.scene === 'star' ? 0 : 0.8 * dive.focal / Math.max(0.3, dive.alt)))] : [0, 0, 1e5] }, st.sel);
   } else overlay.limit = lim, overlay.draw(view, sky, cat, { lock: lockSpot(), layers: st.layers, limMag: lim, dayDim, focus: st.focus, reserved, img: near }, st.sel);
 
-  if (st.scope && now - lastSeeing > (reduced.matches ? 1e9 : 90)) { applySeeing(now); lastSeeing = now; }
+  photograph();
+}
+
+/* =================================================================== loose among the stars */
+
+let forGround = () => {}; const downKeys = new Set(); let ghostFor = null, leaving = false, lastNames = -1e9, roamNames = [], roamLines = [], hintUntil = 0;
+/** Keep the picture of this moment on top, and let it melt once the next one is ready. */
+function photo() { return new Promise(done => { ghostFor = done; lastSky = ''; dive.wantSky = true; }); }
+function photograph() {
+  if (!ghostFor) return; const done = ghostFor, g = $('ghost'), a = $('gl'), c = g.getContext('2d'); ghostFor = null; g.width = a.width; g.height = a.height; g.getAnimations().forEach(x => x.cancel());
+  c.fillStyle = '#020306'; c.fillRect(0, 0, g.width, g.height); c.globalAlpha = a.style.opacity === '' ? 1 : +a.style.opacity; c.drawImage(a, 0, 0); if (!$('dive').hidden) { c.globalAlpha = +$('dive').style.opacity; c.drawImage($('dive'), 0, 0, g.width, g.height); } c.globalAlpha = 1; g.hidden = false; done();
+}
+function melt(ms = 900) { const g = $('ghost'); if (g.hidden) return; g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reduced.matches ? 1 : ms, easing: 'ease-in-out' }).finished.then(() => (g.hidden = true)).catch(() => {}); }
+/** Leave the sky, or a journey, for open space. how: 'lift' from the ground here, 'loose' from wherever we are, or a world to stand on. */
+async function setOut(how) {
+  if (leaving || roam?.on) return false; if (!cat.worlds) { toast('Still loading the star map. Try again in a moment.'); return false; }
+  leaving = true; const mine = ++flightPending;
+  try {
+    roam ??= Object.assign(new Roam({ dive, cosmos: new Cosmos(gl, cat), sky, cat, time: () => st.time }), { named: (x, y) => overlay.pick(x, y), onNear: o => select(o), onFloor: roamFloor, onRise: () => (hintUntil = 0), onArrive: () => renderFacts(true), onWorld: () => { if (st.sel) select(null); lastNames = -1e9; } });
+    if (how === 'orbit') roam.cosmos.hold = new Promise(go => { roam.cosmos.go = go; setTimeout(go, 6000); }); if (!roam.cosmos.up) busy('Unfolding the universe'); await roam.ready(); busy(''); if (mine !== flightPending) return false; if (cat.stars.length + (cat.faint?.length ?? 0) + 1 !== roam.cosmos.starOf.length) roam.cosmos.placeStars();
+    for (let i = 0; sketches?.working && i < 40; i++) await new Promise(r => setTimeout(r, 50)); if (sketches) sketches.off = true;
+    $('toast').hidden = true; clearTimeout(toastT); if ($('boot').classList.contains('done')) await photo(); const was = dive.on && { o: dive.target, eye: dive.now ?? dive.eye(), unit: dive.visit.unit, flat: /^(galaxy|cloud|lens)$/.test(dive.visit.scene) }, target = st.sel;
+    if (dive.on) endDive(); if (st.sel !== target) st.sel = target; view.anim = null; st.lock = null; st.track = false; pressTrack();
+    if (how === 'orbit') { await roam.orbit(); roam.on = true; setTimeout(roam.cosmos.go, 400); }
+    else if (how.place) await Place.open(roam, how.place, placeTools);
+    else if (typeof how === 'object') { roam.set(how, [1, 0, 0], 2); roam.on = true; roam.land(how); await roam.settle(); }
+    else if (was) await roam.loose(was.o, { ...was.eye, unit: was.unit, flat: was.flat });
+    else await roam.lift({ zenith: [...sky.toEqj([0, 0, 1])], look: [...sky.toEqj(view.f)], up: [...sky.toEqj(view.u)] });
+    if (how === 'loose') roam.free(); if (/^(lift|orbit)$/.test(how)) select(null); else if (how.place) select(roam.pivot ?? roam.stand?.o ?? null, { announce: false });
+    document.body.classList.add('away', 'roam'); $('roamBar').hidden = false; $('roamPad').hidden = !matchMedia('(pointer: coarse)').matches; roamHint(); if (st.sel) renderFacts(true); melt(); return true;
+  } catch (err) { console.warn('set out', err); busy(''); if (roam?.on) comeHome(true); $('ghost').hidden = true; toast(`Space could not be opened: ${err.message}.`, 6000); return false; }
+  finally { leaving = false; }
+}
+function roamHint(text) { const seen = store.get('hints', 0); if (!text && !roam.stand) { if (seen >= 3) return; store.set('hints', seen + 1); } const touch = matchMedia('(pointer: coarse)').matches; $('roamHint').textContent = text ?? (roam.stand ? touch ? 'Drag to look around. Bring two fingers together to lift off.' : 'Drag to look around. Scroll out to lift off.' : touch ? 'Pinch to zoom. Double-tap anything to fly there.' : 'Scroll to zoom. Double-click anything to fly there. WASD to steer.'); $('roamHint').hidden = false; hintUntil = performance.now() + 9000; }
+/** The universe one is in, by name. */
+const realmTitle = (a = realm.name) => { const n = a ? realmName(a, numberOf(a)) : 'Our universe'; return n.length > 32 ? n.slice(0, 31) + '…' : n; };
+const greet = () => { if (!store.get('hinted2', false)) { store.set('hinted2', true); hintUntil = performance.now() + 14000; } };
+/** Earth again, from wherever one has strayed to. */
+async function homeward() {
+  if (leaving || !roam?.on) return; keepPlace(); const earth = cat.worlds('earth'); if (roam.pivot === earth && realm.ours) return; if (!realm.ours || Math.hypot(...roam.P) > 1.05 * RIM) await crossTo(''); select(null); roam.flyTo(earth, reduced.matches ? 300 : 6000);
+}
+/** Step across to another universe, and come to it from its edge. */
+async function crossTo(name) { await photo(); const way = roam.look; roam.pivot = roam.stand = roam.flight = roam.mark = null; roam.lens = roam.lensGoal = 1; roam.world(name); roam.S = way.map(v => -v * 2.2e10); roam.e = [0, 0, 0]; roam.body = null; roam.v = [0, 0, 0]; roam.reach = 2.2e10 * 3.0857e13; roam.wait = 0; melt(); }
+const placeTools = {
+  find: async q => { if (!q) return null; const one = () => { const r = cat.search(q, 1)[0]; return r && (r.label.toLowerCase() === q.toLowerCase() || titleOf(r.obj).toLowerCase() === q.toLowerCase() || r.score >= 90) ? r.obj : null; }; return one() ?? (await cat.ready, one()); },
+  world: (o, name) => { const sys = visitOf(o, { cat, sky, time: st.time })?.system, full = plain(`${titleOf(sys?.owner ?? o)} ${name}`), b = sys?.bodies.find(b => b.name === name || plain(b.name) === full) ?? sys?.mates?.stars.find(m => (m.label ?? m.name) === name); return b ? worldOf(sys, b, o) : null; },
+  visit: o => visitOf(o, { cat, sky, time: st.time }), earth: name => cat.worlds(String(name ?? 'earth').toLowerCase()) ?? cat.bodies.find(b => b.name === name) ?? cat.worlds('earth'),
+};
+
+/* ---------- the address follows the camera ---------- */
+let wrote = '', lastWrite = 0, shotFor = null; const sent = new Set();
+function follow_(now) {
+  if (now - lastWrite < 420 || leaving || !roam?.on) return; lastWrite = now; const q = Place.write(roam, { time: st.time, title: o => plain(titleOf(o)) }), s = Place.same(q); if (s === wrote) return; wrote = s;
+  try { history.replaceState(history.state, '', `${location.pathname}?${Place.join(q)}`); } catch { /* some browsers count these */ }
+}
+/** From the ground, the address says which way one looks. Where someone lives is nobody's business: only a rough spot is written. */
+function followSky(now) {
+  if (now - lastWrite < 900 || !dive || dive.on || roam?.on || leaving || !$('boot').hidden) return; lastWrite = now; const r = v => +v.toFixed(2), known = PRESETS.some(p => p.id === st.loc.id), s = `sky=1&az=${r(view.az)}&alt=${r(view.alt)}&fov=${r(view.fov)}&${known ? `loc=${st.loc.id}` : `lat=${Math.round(st.loc.lat)}&lon=${Math.round(st.loc.lon)}`}`; if (s === wrote) return; wrote = s;
+  try { history.replaceState(history.state, '', `${location.pathname}?${s}&t=${new Date(st.time).toISOString().slice(0, 16)}Z`); } catch { /* likewise */ }
+}
+/** A photograph of the view without anything written over it, the size link previews are. */
+const shoot = () => new Promise(done => { shotFor?.(null); shotFor = done; });
+function develop() {
+  if (!shotFor) return; const done = shotFor, a = $('gl'), b = $('dive'), c = document.createElement('canvas'), g = c.getContext('2d'); shotFor = null; c.width = 1200; c.height = 630; const k = Math.max(1200 / a.width, 630 / a.height), w = a.width * k, h = a.height * k, at = [(1200 - w) / 2, (630 - h) / 2, w, h];
+  g.fillStyle = '#020306'; g.fillRect(0, 0, 1200, 630); g.imageSmoothingQuality = 'high'; g.globalAlpha = a.style.opacity === '' ? 1 : +a.style.opacity; g.drawImage(a, ...at); if (!b.hidden) { g.globalAlpha = +b.style.opacity; g.drawImage(b, ...at); } c.toBlob(done, 'image/jpeg', 0.88);
+}
+/** Leave the picture with the link, so that whoever is sent it sees this very view. */
+async function leaveShot() {
+  if (!roam?.on || roam.flight || leaving) return false; lastWrite = 0; follow_(performance.now()); const q = location.search; if (sent.has(q)) return true; sent.add(q); const pic = await Promise.race([shoot(), new Promise(r => setTimeout(r, 1500))]); if (!pic) { sent.delete(q); return false; }
+  try { const r = await fetch(`shot.php${q}`, { method: 'POST', body: pic, headers: { 'Content-Type': 'image/jpeg' }, keepalive: pic.size < 60000 }); if (!r.ok) throw new Error(r.status); return true; } catch { return false; }
+}
+async function share() {
+  const b = $('roamShare'); b.setAttribute('aria-busy', 'true'); await leaveShot(); b.removeAttribute('aria-busy'); const url = location.href, title = `${$('roamWhere').textContent} · Orbitarium`;
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title, url }); return; } catch (err) { if (err.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(url); toast('Link copied. It opens on exactly this view.'); } catch { toast('The link to this view is in the address bar.'); }
+}
+/** Before setting off, leave this place behind in the browser's history: Back then means back here. */
+function keepPlace() { if (!roam?.on || roam.flight) return; lastWrite = 0; follow_(performance.now()); try { history.pushState({ orbit: true }, '', location.href); } catch { /* likewise */ } }
+addEventListener('popstate', async () => {
+  const p = Place.read(location.search); if (!roam?.on || leaving || !p) return; leaving = true;
+  try { await photo(); await Place.open(roam, p, placeTools); if (p.t) st.time = p.t; select(roam.pivot ?? roam.stand?.o ?? null, { announce: false }); } catch (err) { console.warn('back', err); } finally { leaving = false; wrote = ''; melt(); }
+});
+
+/* ---------- the ladder: how far out ---------- */
+const LEVELS = [['Earth', 0], ['Planets', 7.2e-5], ['Stars', 22], ['Galaxy', 4.6e4], ['Galaxies', 5e6], ['Cosmic web', 4.5e8], ['Universe', 3.9e10], ['Multiverse', 2.4e11]];
+function markLevel() {
+  const s = roam.stand ? 0 : Math.max(roam.cam.scale, roam.pivot ? 0 : Math.min(1e30, roam.reach / 3.0857e13)); let k = 0; for (let i = 1; i < LEVELS.length; i++) if (s > Math.sqrt(Math.max(LEVELS[i - 1][1], 1e-9) * LEVELS[i][1])) k = i; if (k === 0 && !(realm.ours && Math.hypot(...roam.cam.P) < 1e-4 && (roam.pivot?.body?.name === 'Earth' || roam.stand))) k = -1;
+  $('ladder').querySelectorAll('button').forEach((b, i) => i === k ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'));
+}
+async function goLevel(i) {
+  document.body.classList.remove('climbing'); if (!roam?.on || leaving) return; if (i === 0) return homeward(); keepPlace(); if (roam.level(LEVELS[i][1])) { if (roam.pivot !== st.sel) select(null); return; }
+  if (i > 2) return; const sun = cat.bodies[0]; await flyTo(sun); if (roam.flight) roam.flight.to = Math.log(LEVELS[i][1] * 3.0857e13); select(null);
+}
+/* ---------- anywhere at all ---------- */
+/** Every place in the universe is as likely as any other: a point is thrown into all of space, and whatever stands nearest is the goal. */
+async function anywhere() {
+  if (!roam?.on && !await setOut(dive.on ? 'loose' : 'orbit')) return; const C = roam.cosmos; await C.whole; if (C.failed) return toast('The map of galaxies did not load, so there is nowhere to go yet.');
+  if (Math.hypot(...roam.P) > 1.2 * RIM) { await crossTo(anyAddress()); toast(`Off to the universe ${realmTitle()}.`); }
+  let g = null; for (let i = 0; i < 30 && !g; i++) { const z = Math.random() * 2 - 1, a = Math.random() * 6.2831853, r = 13400 * Math.cbrt(Math.random()), s = Math.sqrt(1 - z * z); g = C.nearestGalaxy([r * s * Math.cos(a), r * s * Math.sin(a), r * z]); } if (!g) return;
+  const o = g.tile ? C.islandAt(g.tile, g.id) : C.realObject(g.real), dice = Math.random(); let goal = o; if (dice > 0.24) goal = lodger(o, dice > 0.46) ?? o;
+  toast(`Off to ${titleOf(goal)}, ${lightYears(Math.hypot(...roam.place(goal).S))} ${realm.ours ? 'away' : 'from the middle of this universe'}.`); await flyTo(goal);
+}
+/** Some star of a galaxy, or a world of one. */
+function lodger(o, wantWorld) {
+  const v = visitOf(o, { cat, sky, time: st.time }), C = roam.cosmos; if (v?.scene !== 'galaxy') return null; const G = roam.place(o).S, a = Math.random() * 6.2831853, r = o.deep.r * (0.12 + 0.72 * Math.sqrt(Math.random())); roam.settleHost(o, G); const H = roam.host, S = G.map((x, i) => x + H.u[i] * r * Math.cos(a) + H.w[i] * r * Math.sin(a)); roam.anchor(S); C.grow(roam.inner(S)); const rows = C.grownRows ?? []; let star = null;
+  for (let i = 0; i < 60 && rows.length; i++) { star = roam.settler(rows[Math.floor(Math.random() * rows.length)]); if (!wantWorld) return star; const sys = visitOf(star, { cat, sky, time: st.time })?.system, all = (sys?.bodies ?? []).filter(b => !b.mini); if (all.length) return worldOf(sys, all[Math.floor(Math.random() * all.length)], star); }
+  return star;
+}
+async function comeHome(now) {
+  if (!roam?.on) return; forGround(); if (!now) await photo(); roam.close(); const cv = $('dive'); cv.hidden = true; $('gl').style.opacity = ''; if (sketches) sketches.off = false;
+  for (const id of ['roamBar', 'roamPad', 'roamHint']) $(id).hidden = true; document.body.classList.remove('away', 'roam'); st.sel = null; $('target').hidden = true; document.body.classList.remove('picked'); view.fov = Math.min(view.fov, 110); view.update(); forceBodies = true; lastSky = ''; melt();
+}
+/** Scrolled down to the ground: on Earth that is home, elsewhere it is somewhere to stand. */
+function roamFloor() { const o = roam.pivot, v = roam.thing; if (o?.body?.name === 'Earth') comeHome(); else if (v?.scene === 'world') standOn(o); }
+/** Down among the rocks of a ring; first to its planet, if we are elsewhere. */
+function intoRing(o) {
+  if (!roam?.on || !o) return; const name = o.body?.name ?? o.name, near = () => roam.focus?.visit.open.body?.name === name && !roam.flight, go = () => { if (roam.dip(o)) { roamHint('W A S D to fly among the rocks. Scroll to go nearer or away.'); return true; } };
+  if (near() && go()) return; if (!near()) flyTo(o); const until = performance.now() + 15000, wait = setInterval(() => { if (performance.now() > until || near() && go()) clearInterval(wait); }, 200);
+}
+async function standOn(o) {
+  if (!roam?.on) { if (await setOut(o)) say(`Standing on ${titleOf(o)}.`); return; }
+  if (o.body?.name === 'Earth') return comeHome(); if (leaving) return; leaving = true; try { await photo(); if (roam.land(o)) await roam.settle(); roamHint(); renderFacts(true); } finally { leaving = false; melt(); }
+}
+const CLUSTERS = [['Virgo Cluster', 187.7, 12.4, 16.5], ['Fornax Cluster', 54.6, -35.5, 19], ['Centaurus Cluster', 192.2, -41.3, 52], ['Hydra Cluster', 159.2, -27.5, 58], ['Norma Cluster', 248, -60.9, 68], ['Perseus Cluster', 49.95, 41.5, 74], ['Leo Cluster', 176, 19.8, 94], ['Coma Cluster', 194.9, 28, 100], ['Hercules Cluster', 241.3, 17.7, 158], ['Shapley Supercluster', 202, -31.5, 200]].map(([n, a, d, r]) => ({ n, p: [...vecFromRaDec(a, d)].map(v => v * r * 1e6) }));
+let figureStars = null;
+/** The names worth reading from here. */
+function roamLabels() {
+  const C = roam.cosmos, P = roam.cam.P, out = Math.hypot(...P), wide = Math.max(out, roam.cam.scale), rows = [], put = (p, o) => rows.push({ p, r: 0, ...o });
+  if (!realm.ours || out > 1.15 * RIM) {
+    const M = C.many; if (Math.max(out, roam.cam.scale) > 1.9e10 && M?.list) { const top = []; for (const o of M.list) { const c = M.place(o), d = c.map((v, i) => v - P[i]), l = Math.hypot(...d), px = M.size(o) / l * roam.cam.focal; if (px > 16) top.push([px, o, c]); if (top.length > 60) break; } top.sort((a, b) => b[0] - a[0]); for (const [, o, c] of top.slice(0, 14)) { const n = M.name(o); put(c, { text: realmTitle(n), tone: n ? undefined : 'planet', big: true }); } }
+    roamLines = []; return rows;
+  }
+  if (wide < 8000 && st.layers.snames && roam.night > 0.3) {
+    const A = C.starAt, M = C.starAbs, top = []; for (let i = 1; i < M.length; i++) { const o = C.starOf[i]; if (!o.name && !o.desig) continue; const r = Math.hypot(A[i * 3] - P[0], A[i * 3 + 1] - P[1], A[i * 3 + 2] - P[2]), m = M[i] + 5 * Math.log10(r / 10 + 1e-12) - (o.name ? 0.9 : 0); if (m < 3.4 && r > 0.02) top.push([m, i]); } top.sort((a, b) => a[0] - b[0]);
+    for (const [, i] of top.slice(0, 46)) put([A[i * 3], A[i * 3 + 1], A[i * 3 + 2]], { text: cat.starLabel(C.starOf[i]), obj: C.starOf[i] });
+  }
+  if (out > 0.02 && wide < 3000) rows.unshift({ p: [0, 0, 0], r: 0, text: 'Sun', obj: cat.bodies[0], tone: 'planet' });
+  if (wide > 1.2e4 && wide < 3e8) rows.unshift({ p: wide < 1.5e5 ? [0, 0, 0] : [...roam.cosmos.constructor.middle], r: 0, text: wide < 1.5e5 ? 'You are from here' : 'Milky Way', tone: 'planet' });
+  if (wide > 5e4 && wide < 6e7) for (const o of cat.dsos) if (o.name && o.deep?.r && /^(s|e|i|sd|s0|g)$/.test(o.type)) { const d = Math.hypot(...[0, 1, 2].map(i => o.v[i] * o.deep.pc - P[i])); if (d < wide * (o.lots ? 1.1 : 5)) put([...o.v].map(v => v * o.deep.pc), { text: o.extra && !/^NGC/.test(o.id) ? o.id : o.name, obj: o, tone: 'dso' }); }
+  if (roam.cam.scale > 1.2e7 && roam.cam.scale < 7e8) for (const c of CLUSTERS) put(c.p, { text: c.n, big: true });
+  const au = Math.max(out, roam.cam.scale) * 206264.8; if (!roam.stand && au > 1.6 && au < 260) for (const [text, r, lo, hi] of [['Asteroid belt', 2.75, 1.6, 22], ['Jupiter’s Trojans', 5.2, 5, 26], ['Kuiper belt', 43, 28, 260]]) if (au > lo && au < hi) {
+    let a; if (r === 5.2) { const j = solarSystem(sky).by.Jupiter.p; a = j; const n = [0, -0.3978, 0.9175], k = 0.5, c = [n[1] * j[2] - n[2] * j[1], n[2] * j[0] - n[0] * j[2], n[0] * j[1] - n[1] * j[0]]; a = j.map((v, i) => v * k + c[i] * 0.866); } else { const q = roam.right, n = [0, -0.3978, 0.9175], d = q[1] * n[1] + q[2] * n[2]; a = q.map((v, i) => v - n[i] * d); }
+    const l = Math.hypot(...a); put(a.map(v => v / l * r / 206264.8), { text, tone: 'dso' }); }
+  // The strange things, while they are near enough to be worth a detour.
+  for (const o of [...(realm.ours ? cat.wonders ?? [] : []), ...(roam.adrift ?? [])]) { if (o.quiet && o.what !== 'void' && o.type !== 'bang' || o === roam.pivot || o.id === roam.pivot?.id) continue; const w = o.v.map(v => v * o.deep.pc), d = Math.hypot(...w.map((v, i) => v - P[i])), r = o.deep.r; if (o.what === 'void' ? roam.cam.scale > r * 0.6 && roam.cam.scale < r * 7 && d < r * 9 : d < Math.max(r * (o.endless ? 70 : 260), o.deep.pc < 6e3 && !o.endless ? 60 : 0) && roam.cam.scale < d * 40 || o.deep.pc > 1e8 && roam.cam.scale > 5e6 && roam.cam.scale < 2.5e9 && d < roam.cam.scale * 3) put(w, { text: o.id.split(' of Home of ')[0], obj: o, tone: 'dso', big: o.what === 'void' }); }
+  roamLines = []; if ((roam.stand ? st.layers.lines : out < 0.05 && st.layers.far) && roam.night > 0.3) {
+    figureStars ??= cat.constellations.flatMap(c => c.lines.flatMap(l => l.slice(1).map((b, i) => [l[i], b].map(([ra, dec]) => { const v = [...vecFromRaDec(ra, dec)]; let best = 0, near = -1; for (let k = 0; k < cat.stars.length; k++) { if (cat.starMag[k] > 6.8) break; const d = v[0] * cat.starPos[k * 3] + v[1] * cat.starPos[k * 3 + 1] + v[2] * cat.starPos[k * 3 + 2]; if (d > near) { near = d; best = k; } } const j = C.indexOf.get(cat.stars[best]); return j ? [...C.starAt.subarray(j * 3, j * 3 + 3)] : v.map(x => x * 100); }))));
+    if (out < 60) roamLines = figureStars;
+  }
+  return rows;
+}
+/** Which part of everything this is. */
+function whereabouts() {
+  const P = roam.cam.P, out = Math.hypot(...P), pivot = roam.pivot, d = pivot ? roam.L && Math.exp(roam.L) : 0, wide = Math.max(out, d / 3.0857e13), f = roam.focus;
+  if (pivot?.bang && !roam.flight) return [titleOf(pivot), `${pivot.typeName} · ${distance(d)} away`]; if (roam.stand) return [`${roam.stand.o.body?.kind === 'air' && roam.stand.o.body.name !== 'Earth' ? 'In the clouds of' : 'Standing on'} ${titleOf(roam.stand.o)}`, out > 0.01 ? `${lightYears(out)} from ${realm.ours ? 'the Sun' : 'its middle'}` : `${distance(Math.hypot(...roam.body.p))} from the Sun`];
+  const where = f && f.show > 0.5 && f.visit.system && (f.visit.system.name !== 'Sun' || out < 0.5) ? f.visit.system.name === 'Sun' ? 'The Solar System' : `Near ${f.visit.system.name}` : roam.cam.host ? `Inside ${titleOf(roam.host.o)}` : out > 1.3 * RIM ? 'Between universes' : wide > 1.2e10 ? realm.ours ? 'All we can ever see' : `The universe ${realmTitle()}` : wide > 7e7 ? 'The cosmic web' : wide > 3e6 ? 'Among the galaxies' : wide > 6e4 && realm.ours ? 'The Local Group' : wide > 9000 && realm.ours ? 'The Milky Way' : f && f.show > 0.5 && f.visit.system ? f.visit.system.name === 'Sun' ? 'The Solar System' : `Near ${f.visit.system.name}` : 'Between the stars';
+  if (roam.flight?.tour?.way) { const w = roam.w; const home = realm.ours && Math.hypot(...roam.place(roam.flight.o).S) < 6e4; return [w < 0.02 ? roam.flight.tour.passed ? 'Nearly there' : 'Setting out' : w < 2e3 ? 'Among the stars' : w < 3e5 ? (roam.flight.tour.passed ? `Coming into ${home ? 'the Milky Way' : titleOf(farOf(roam.flight.o)?.host ?? roam.flight.o)}` : 'Leaving the galaxy') : w < 2e7 ? (c => c ? `In the ${c.n}` : roam.flight.tour.passed || !realm.ours || out > 4e6 + w ? 'Among neighboring galaxies' : 'The Local Group')(realm.ours && CLUSTERS.find(c => Math.hypot(...c.p.map((v, i) => v - roam.S[i])) < 4e6 + w * 1.2 && roam.flight.tour.passed)) : w < 3e8 ? 'Over the cosmic web' : 'Across the universe', `on the way to ${titleOf(roam.flight.o)}, ${distance(Math.hypot(...roam.from(roam.place(roam.flight.o))))} to go`]; }
+  if (roam.flight) return [`Flying to ${titleOf(roam.flight.o)}`, `${distance(Math.hypot(...roam.from(roam.place(roam.flight.o))))} to go`];
+  if (roam.mark?.o && !roam.mark.back) return [where, `${distance(Math.exp(roam.mark.L))} to ${titleOf(roam.mark.o)}`];
+  if (pivot) return [where, `${distance(Math.max(0.001, d - (roam.solid() ? roam.size : 0)))} from ${titleOf(pivot)}`];
+  return [where, out > 0.01 ? `${lightYears(out)} from ${realm.ours ? 'the Sun' : 'its middle'}${roam.speed > 1 ? ` · ${paceOf(roam.speed)}` : ''}` : `${distance(out * 3.0857e13)} from the Sun${roam.speed > 1 ? ` · ${paceOf(roam.speed)}` : ''}`];
+}
+const paceOf = v => v > 299792 * 2 ? `${distance(v)} a second` : `${distance(v)}/s`;
+function drawRoam(now, dt) {
+  if (!lowSaid && roam.pivot && !roam.flight && roam.lowness?.() > 0.7) { lowSaid = true; roamHint(matchMedia('(pointer: coarse)').matches ? 'Drag to look around and up.' : 'Drag to look around and up. Scroll out to climb.'); }
+  era.step(dt); roam.blur = st.layers.blur && !reduced.matches; roam.paths = st.layers.orbits; roam.sats = st.layers.swarm; roam.step(Math.max(dt, 0.001), hooks.held?.()); roam.render(Math.max(dt, 0.001), { canvas: $('dive'), back: $('gl'), twinkle: reduced.matches ? 0 : 0.6, spike: 0.6 });
+  if (now - lastReserve > 400) { reserved = [...reserveUI(), ...['#roamBar', '#roamPad', '#ages'].map(s => document.querySelector(s)).filter(e => !e.hidden).map(e => { const r = e.getBoundingClientRect(); return [r.left - 4, r.top - 4, r.width + 8, r.height + 8]; })]; lastReserve = now; applyShift(); }
+  document.body.classList.toggle('touring', !!roam.flight?.tour);
+  if (now - lastNames > 350) { lastNames = now; roamNames = roam.night < 0.3 ? [] : roamLabels(); const [a, b] = whereabouts(); $('roamWhere').textContent = a; $('roamFar').textContent = Math.abs(st.time - Date.now()) > 2 * 864e5 ? `${b} · ${fmtDate(st.time, st.loc.tz, false)}` : b; $('roamToday').hidden = Math.abs(st.time - Date.now()) < 2 * 864e5; const p_ = roam.pivot, v_ = p_ && !roam.flight && roam.focus?.o === p_ && !p_.bang && roam.focus.visit; $('roamAge').hidden = !(v_ && era.offer(p_, v_)); markLevel(); if (now > hintUntil) $('roamHint').hidden = true; }
+  const f = roam.focus, body = f?.visit.open.body ?? (f && /^(star|neutron|hole|smash|merge)$/.test(f.visit.scene) ? { p: [0, 0, 0], km: f.visit.unit * (f.visit.scene === 'smash' ? 1.8 : f.visit.scene === 'merge' ? 14 : f.visit.scene === 'hole' ? 3 : 1) } : null), P = roam.cam.P, hid = p => { if (!body || f.show < 0.5) return false; const c = roam.from({ S: f.S, k: body.p }), l = Math.hypot(...c), q = [0, 1, 2].map(i => p[i] - P[i]), m = Math.hypot(...q); if (body.rings && Rubble.veils(body, c, q.map(v => v / m), m * 3.0857e13)) return true; const t = -(c[0] * q[0] + c[1] * q[1] + c[2] * q[2]) / l / m; return m * 3.0857e13 > l && Math.acos(Math.min(1, Math.max(-1, t))) < Math.asin(Math.min(1, body.km / l)); };
+  const rows = [], sys = f?.visit.system, own = sys && (sys.owner ?? (sys.name === 'Sun' ? cat.bodies[0] : f.o.star ?? f.o.owner ?? f.o)); const suns = roam.marks.filter(m => !m.body); for (const m of roam.marks) { if (roam.night < 0.3 && m.body && m.r < 5) continue; if (m.body && m.r < 4 && suns.some(s => Math.hypot((s.x - m.x) * view.W, (s.y - m.y) * view.H) < 16)) continue; const obj = m.body ? worldOf(sys, m.body, own) ?? cat.bodies.find(b => b.name === m.body.name) : own; rows.push({ x: m.x * view.W, y: m.y * view.H, r: m.r, text: m.name, obj, world: true }); }
+  for (const n of roamNames) { const s = roam.spot(n.p); if (!s || n.obj && n.obj === roam.pivot && f?.show > 0.5 || s[0] < -40 || s[1] < -20 || s[0] > view.W + 40 || s[1] > view.H + 20 || n.obj && rows.some(r => r.world && r.obj === n.obj) || hid(n.p) || rows.some(r => r.world && r.r > 6 && Math.hypot(r.x - s[0], r.y - s[1]) < r.r)) continue; rows.push({ ...n, x: s[0], y: s[1] }); }
+  const lines = []; for (const [a, b] of roamLines) { const s = roam.spot(a), t = s && roam.spot(b); if (t && !hid(a) && !hid(b)) lines.push([s[0], s[1], t[0], t[1]]); }
+  let sel = null; const large = f?.o === st.sel && f.show > 0.5 && f.visit.unit / Math.hypot(...roam.from(roam.place(f.o))) * roam.cam.focal > 40; if (st.sel && !large && st.sel !== roam.stand?.o && st.sel !== roam.pivot && !(st.sel === roam.host?.o && roam.cam.host)) { const m = rows.find(r => r.obj === st.sel); if (m) sel = { ...m, text: titleOf(st.sel) }; else if (st.sel.kind !== 'constellation') { const s = roam.spotOf(roam.place(st.sel)); if (s) sel = { x: s[0], y: s[1], r: 0, text: titleOf(st.sel), obj: st.sel }; } }
+  overlay.roam(rows, reserved, lines, sel); photograph(); develop(); follow_(now);
 }
 
 /* =================================================================== the far half of the zoom */
@@ -296,7 +487,6 @@ async function startDive(o = st.sel, { fly = false } = {}) {
   const mine = ++flightPending;
   busy(`Preparing ${titleOf(o)}`);
   try {
-    if (st.scope) setScope(false);
     const dir = dirOfSel(o), toward = Array.from(dir), hor = sky.toHor(dir), p = view.project(hor, new Float64Array(3));
     await dive.scene(visit.scene); if (mine !== flightPending) return false;
     if (p[2] < 0 || Math.hypot(p[0] - view.W / 2, p[1] - view.H / 2) > 3) {
@@ -387,8 +577,17 @@ function handOver(o) {
   const px = b && o.kind === 'planet' ? 5 : o.type === 'lens' ? 0.38 * D : 0.1 * D;      // radius on screen by then
   return Math.max(o.kind === 'planet' ? 0.02 : FINE, Math.min(60, 4 * Math.atan(view.W / 4 / (px / angle)) * RAD));
 }
+/** How far off a thing is from the camera, in words. */
+function wayTo(o) { const km = Math.hypot(...roam.from(roam.place(o))), au = km / 149597870.7; return au < 0.02 ? `${(+km.toPrecision(3)).toLocaleString('en-US')} km` : au < 2000 ? `${(+au.toPrecision(3)).toLocaleString('en-US')} au` : lightYears(km / 3.0857e13); }
 /** Go: turn to it first, then leave. */
 async function flyTo(o) {
+  if (roam?.on) { const at = o.star ?? o.owner ?? o, its = at.realm ?? at.far?.host?.realm ?? ''; if (its !== realm.name) await crossTo(its); }
+  if (o.body?.craft) {
+    await flights(); o.system.update(st.time); if (o.body.hidden) { goNow(); o.system.update(st.time); }      // not launched yet, at the time being shown
+    // Half of every orbit is night. Rather than arrive at something unseen, wait for its next sunrise.
+    if (roam?.on && o.body.tle && roam.pivot !== o) { const by = o.system.by, jd = t => t / 864e5 + 2440587.5; let t = st.time; while (!sunlit(o.body, by, jd(t + 5600)) && t - st.time < 45 * 6e4) t += 6e4; if (t > st.time) { t += 5 * 6e4; toast(`It was in Earth’s shadow, so time skipped ${Math.round((t - st.time) / 6e4)} minutes to its sunrise.`, 6000); setTime(t, false); o.system.update(t); } }
+  }
+  if (roam?.on) { if (o.kind === 'constellation') return; if (st.sel !== o) select(o); if (roam.pivot === o) return; keepPlace(); if (!roam.flyTo(o, reduced.matches ? 300 : 5600)) toast('A gravitational lens only works from Earth. Go back there to see it.'); else renderFacts(true); return; }
   if (dive.on && dive.target === o) { dive.fly(dive.there, reduced.matches ? 400 : 3600); return; }
   if (dive.on && dive.visit.system) { const next = visitOf(o, { cat, sky, time: st.time }); if (next?.system === dive.visit.system) return hopTo(o); }
   if (dive.on && o.inside && o.inside === dive.target || dive.on && holeOf(dive.visit.hole ?? {}) === o) { dive.fly(1, 2600); st.goCore = true; return; }
@@ -408,6 +607,7 @@ async function flyTo(o) {
 /* ---------- locking on: zoom at something and the view takes hold of it ---------- */
 /** Zoom about a point of the screen, catching whatever lies near it. */
 function zoomTo(fov, x, y) {
+  if (fov > view.fov && view.fov >= FOV_MAX * 0.999) return setOut('lift');
   const inward = fov < view.fov; if (!inward) { if (st.lock && fov > st.lock.fov * 2.5) st.lock = null; }
   else if (view.fov < 24 && !st.lock) lockOn(x, y);
   const L = st.lock;
@@ -479,7 +679,7 @@ async function lookUp(hor, radius) {
 function busy(text) { const b = $('busy'); b.hidden = !text; if (text) b.lastElementChild.textContent = text; }
 const pressTrack = () => $('tTrack').setAttribute('aria-pressed', String(st.track));
 let forceBodies = false, reserved = [], lastReserve = 0;
-const UI_SEL = ['.ident', '.tools', '#target', '#ruler', '.corner', '#compass'];
+const UI_SEL = ['.ident', '.tools', '#target', '#ruler', '#ladder', '.corner'];
 /** On phones the target sheet covers the lower half; lift the sky so the centre stays visible. */
 let stageShift = 0;
 function applyShift() {
@@ -489,7 +689,7 @@ function applyShift() {
   if (shift === stageShift) return;
   stageShift = shift;
   const tf = shift ? `translateY(${-shift}px)` : '';
-  $('stage').style.transform = tf; $('eyepiece').style.transform = tf;
+  $('stage').style.transform = tf;
 }
 /** Screen rectangles occupied by instruments; sky labels avoid them. */
 function reserveUI() {
@@ -589,7 +789,6 @@ function dirOfSel(o = st.sel) {
   return null;
 }
 function fovFor(o) {
-  if (st.scope) return view.fov;
   if (o.kind === 'constellation') return 55;
   if (o.kind === 'star') return 14;
   if (o.kind === 'dso') { const m = String(o.dim).match(/[\d.]+/); const a = m ? parseFloat(m[0]) / 60 : 0.2; return Math.max(0.6, Math.min(30, a * 4)); }
@@ -635,7 +834,7 @@ function center(o = st.sel, fov) {
 }
 function titleOf(o) {
   if (o.kind === 'star') return cat.starLabel(o);
-  if (o.kind === 'dso') return o.extra && !/^NGC/.test(o.id) ? o.id : o.name ? `${o.id} · ${o.name}` : o.id;
+  if (o.kind === 'dso') return o.lots ? o.name ? `${o.id} · ${o.name}` : o.id : o.extra && !/^NGC/.test(o.id) ? o.id : o.name ? `${o.id} · ${o.name}` : o.id;
   return o.name;
 }
 function altText(o) {
@@ -712,20 +911,25 @@ function renderFacts(fresh) {
   if (visit) type = visit.kind;
   document.documentElement.style.setProperty('--tint', visit?.tint ?? '#dfe6f5');
   $('tType').textContent = type;
-  $('tName').textContent = name;
-  $('tAlt').textContent = alt;
+  $('tName').textContent = name; $('tName').style.zoom = (long => long > 13 ? 13 / long : '')(Math.max(...name.split(/[\s-]/).map(w => w.length)));
+  // Another universe writes in letters of its own, so its names are spelled out in ours below.
+  const said = realm.ours ? '' : plain(name), host = o.far?.host ?? o.star?.far?.host; $('tAlt').textContent = [said && said !== name ? `Say “${said}”` : '', alt && plain(alt), host && !/^Home of/.test(titleOf(host)) ? `In the galaxy ${plain(titleOf(host))}` : ''].filter(Boolean).join(' · ');
   $('tLead').textContent = visit?.lead ?? '';
   $('tCompare').innerHTML = visit?.compare ?? '';
-  $('tStats').innerHTML = (visit?.stats ?? []).map(([k, v, s]) => `<div><dt>${k}</dt><dd>${v}${s ? `<small>${s}</small>` : ''}</dd></div>`).join('');
+  $('tStats').innerHTML = [...(visit?.stats ?? []), ...(o.also?.length && o.kind === 'dso' && o.type !== 'won' ? [['Also called', o.also.slice(0, 4).join(', ')]] : [])].map(([k, v, s]) => `<div><dt>${k}</dt><dd>${v}${s ? `<small>${s}</small>` : ''}</dd></div>`).join('');
+  // Nothing in another universe has ever been seen from Earth.
+  const theirs = !realm.ours; if (theirs) { $('tStats').querySelectorAll('dt').forEach(d => { if (d.textContent === 'Distance') d.textContent = 'From its middle'; else if (/shift$/.test(d.textContent)) d.parentNode.remove(); }); $('tLead').textContent = [o.words, o.kind === 'dso' ? `It exists only in the universe ${realmTitle()}.` : 'No telescope will ever see it: it shines in another universe.'].filter(Boolean).join(' '); }
   renderFamily(o, visit);
   $('tFacts').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
-  $('tMore').hidden = false;
+  $('tMore').hidden = theirs;
   $('tGo').hidden = !visit; $('tGo').querySelector('span').textContent = dive.on ? 'Back to the sky' : 'Fly there';
   $('tGo').classList.toggle('back', dive.on);
-  $('tCenter').hidden = dive.on || !!visit; $('tTrack').hidden = dive.on;
+  if (roam?.on) { const off = !visit || roam.pivot === o || roam.flight?.o === o || roam.stand?.o === o; $('tGo').hidden = off; $('tGo').classList.remove('back'); if (!off) $('tGo').querySelector('span').textContent = `Go, ${wayTo(o)}`; }
+  const floor = visit?.scene === 'world' && !visit.open.hole && !visit.open.body.craft && (visit.open.body.name !== 'Earth' || roam?.on) && roam?.stand?.o !== o; $('tPass').hidden = !(roam?.on && visit?.passed && Math.abs((visit.passed + 14 - 2440587.5) * 864e5 - st.time) > 40 * 864e5); if (visit?.passed) $('tPass').textContent = `See it by the Sun, ${new Date((visit.passed - 2440587.5) * 864e5).getUTCFullYear()}`; $('tStand').hidden = !floor; $('tRing').hidden = !(roam?.on && visit?.open.body?.rings && !visit.open.hole); if (floor) $('tStand').textContent = visit.open.body.kind === 'air' && visit.open.body.map !== 'earth' ? 'Float in its sky' : 'Stand on it';
+  const tale = roam?.on ? era.offer(o, visit) : ''; $('tAge').hidden = !tale; $('tAge').textContent = tale; $('tCenter').hidden = dive.on || !!visit || roam?.on; $('tTrack').hidden = dive.on || roam?.on;
   const hole = visit?.hole && holeOf(visit.hole);
   $('tHole').hidden = !hole; $('tHole').onclick = () => flyTo(hole);
-  $('tSim').textContent = visit?.made ?? '';
+  $('tSim').textContent = (visit?.made ?? '') + (theirs ? ` Names here are written in this universe’s own alphabet: ${alphabet()}` : '');
   $('tNote').textContent = note;
   $('tSrc').textContent = src;
 }
@@ -736,13 +940,16 @@ function renderFamily(o, visit) {
   if (key === familyKey) return; familyKey = key; const any = all.length || sys?.mates; el.hidden = !any; if (!any) { el.innerHTML = ''; return; }
   const star = o.owner ? o.owner : o.kind === 'star' || o.kind === 'sun' || o.kind === 'dso' ? o : o.star ?? cat.bodies[0], mates = sys?.mates?.stars ?? [], tone = b => b.bands ? b.bands[0] : b.crust ? (b.crust.sea > 0.4 ? b.crust.shelf : b.crust.tone) : b.tint.map(v => Math.min(1, v * 0.7));
   if ((star.kind === 'sun') !== (sys.name === 'Sun')) { el.hidden = true; familyKey = ''; return; } // mid-flight, card and scene can disagree for a moment
-  const shown = o.kind === 'world' && o.body.of ? all.filter(b => b.of === o.body.of || b.name === o.body.of) : sky.bodies[o.name] && o.kind === 'planet' ? all.filter(b => b.of === o.name || !b.of) : all.filter(b => !b.of || b.of === o.body?.name || b.name === 'Moon' && o.kind === 'moon');
-  el.innerHTML = `<h3>${o === star && !mates.length ? sys.hole ? 'Its blanets' : 'Its planets' : star.kind === 'sun' ? 'Nearby' : 'Same family'}${sys.drawn && !(mates.length && !sys.mates.drawn) ? ', imagined' : ''}</h3><div></div>`;
+  const ours = star.kind === 'sun', me = o.body?.name ?? o.name, moons = all.filter(b => b.of === me && (me === 'Earth' || !b.craft)), up = o.body?.of ?? (o.kind === 'moon' ? 'Earth' : null), wide = b => !b.of && !b.el;
+  const shown = !ours ? o.kind === 'world' && o.body.of ? all.filter(b => b.of === o.body.of || b.name === o.body.of) : all.filter(b => !b.of || b.of === me) : up ? all.filter(b => (b.of === up && !b.craft === !o.body?.craft || b.name === up)) : moons.length ? moons : o.body?.small ? all.filter(b => b.small && !!b.comet === !!o.body.comet && !b.craft === !o.body.craft) : all.filter(wide);
+  el.innerHTML = `<h3>${o === star && !mates.length ? sys.hole && !sys.quasar ? 'Its blanets' : 'Its planets' : ours ? moons.length ? me === 'Earth' ? 'Around it' : 'Its moons' : o.body?.craft ? 'Other spacecraft' : up ? 'Same family' : o.body?.comet ? 'Other comets' : o.body?.small ? 'Other small worlds' : 'Nearby' : 'Same family'}${sys.drawn && !(mates.length && !sys.mates.drawn) ? ', imagined' : ''}</h3><div></div>`;
   const row = el.lastElementChild, add = (name, size, color, obj) => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = `<i style="width:${size}px;height:${size}px;background:rgb(${color.map(v => Math.round(255 * Math.pow(Math.min(1, v), 1 / 2.2)))})"></i>${esc(name)}`; if (obj === o) b.setAttribute('aria-current', 'true'); else b.onclick = () => flyTo(obj); row.append(b); };
-  if (o !== star) add(star.kind === 'sun' ? 'Sun' : sys.hole ? sys.name : titleOf(star), 13, sys.hole ? [1, 0.45, 0.12] : sys.star.facts?.tone ?? blackbody(sys.star.T ?? 5772), star);
+  if (o !== star && !(ours && (up || moons.length || o.body?.small))) add(star.kind === 'sun' ? 'Sun' : sys.hole ? sys.name : titleOf(star), 13, sys.hole ? [1, 0.45, 0.12] : sys.star.facts?.tone ?? blackbody(sys.star.T ?? 5772), star);
   for (const m of mates) add(m.name ?? m.short, 13, m.tone, worldOf(sys, m, star));
   const most = Math.max(...shown.map(b => b.km));
-  for (const b of shown) { const obj = worldOf(sys, b, star) ?? cat.bodies.find(x => x.name === b.name); if (obj && !(obj === o && !dive.on)) add(b.short ?? b.name, Math.round(5 + 8 * Math.sqrt(b.km / most)), tone(b), obj); }
+  // A giant's crumbs are too many to list unasked.
+  const wee = shown.filter(b => b.mini && b !== o.body); if (wee.length) { const b = document.createElement('button'); b.type = 'button'; b.textContent = `and ${wee.length} small ${wee.length > 1 ? 'moons' : 'moon'}`; b.onclick = () => { b.remove(); for (const m of wee) add(m.short, 5, m.tint, worldOf(sys, m, star)); }; queueMicrotask(() => row.append(b)); }
+  for (const b of shown) { if (wee.includes(b)) continue; const obj = worldOf(sys, b, star) ?? cat.bodies.find(x => x.name === b.name); if (obj && !(obj === o && !dive.on)) add(b.short ?? b.name, Math.round(5 + 8 * Math.sqrt(b.km / most)), tone(b), obj); }
   el.hidden = !row.childElementCount;
 }
 function spectral(bv) {
@@ -770,23 +977,8 @@ function renderReadouts() {
     const v = dive.visit, km = dive.km;
     if (v.telescope && dive.u < 0.5) { $('fovRead').textContent = 'Through a telescope'; $('fovKind').textContent = 'from Earth'; }
     else { $('fovRead').textContent = distance(km); $('fovKind').textContent = v.surface === 1 && dive.alt < 3 ? v.over ?? 'above the surface' : v.scene === 'hole' && dive.alt < 60 ? 'from the horizon' : dive.alt < 1 && !v.surface ? 'from the center' : 'away'; }
-  } else { $('fovRead').textContent = fmtAngle(view.fov); $('fovKind').textContent = st.scope ? 'true field' : 'across'; }
+  } else { $('fovRead').textContent = fmtAngle(view.fov); $('fovKind').textContent = 'across'; }
   $('awayRead').textContent = dive.on ? `${$('fovRead').textContent} ${$('fovKind').textContent}` : '';
-  $('compassDir').textContent = `${compassPoint(view.az)} ${Math.round(view.az)}°`;
-  $('compassAlt').textContent = `${view.alt >= 0 ? '' : '−'}${Math.abs(Math.round(view.alt))}° up`;
-  if (st.scope) {
-    const D = Math.min(view.W, view.H) * 0.84;
-    const trueField = view.fov * D / view.W;
-    const mag = EYEPIECE_AFOV / trueField;
-    $('epField').textContent = fmtAngle(trueField);
-    $('epMag').textContent = `${Math.round(mag)}×`;
-    $('magOut').textContent = `${Math.round(mag)}×`;
-    const m = magToSlider(mag);
-    if (document.activeElement !== $('magRange')) $('magRange').value = m;
-    $('epSeeing').textContent = `${st.seeing.toFixed(1)}″ · simulated`;
-    const c = raDecFromVec(sky.toEqj(view.f));
-    $('epCoord').textContent = `${fmtRA(c.ra)}  ${fmtDec(c.dec)}`;
-  }
   // limit messages, once per kind
   const atLimit = !dive.on && view.fov <= view.minFov * 1.02 && st.limitNote;
   if (atLimit && limitShown !== st.limitNote.key) { limitShown = st.limitNote.key; toast(st.limitNote.text, 6000); }
@@ -805,88 +997,8 @@ function renderProvenance() {
 
 function renderStatus() {
   const net = navigator.onLine;
-  $('credits').innerHTML = `<p>${cat.pulsars ? `${cat.pulsars.length.toLocaleString()} neutron stars come from the ATNF Pulsar Catalogue. ` : ''}${cat.stars.length.toLocaleString()} stars and ${cat.dsos.length} deep-sky objects come with the page and work offline. Fainter stars stream from Gaia DR3 as you zoom, and dots you click are looked up in Gaia, GLADE+, HyperLEDA and Milliquas. ${cat.holes ? `${(cat.holes.length + cat.far.length).toLocaleString()} black holes, quasars and active galaxies come with the page too; a name found nowhere here is looked up in NASA’s Extragalactic Database. ` : ''}Only a position on the sky, or the name you searched for, is sent.</p><p>Planets, Moon and Sun are calculated in your browser by Astronomy Engine. No photographs of the sky are used. <a href="README.md" target="_blank" rel="noopener">All credits and limits</a></p>`;
+  $('credits').innerHTML = `<p>Orbits of moons, dwarf planets, comets and 19,000 asteroids: NASA/JPL Horizons and Small-Body Database. Paths of the space probes: JPL Horizons. Satellites and space stations: CelesTrak, December 2026; they drift from these places over some weeks. Asteroids are drawn far brighter than they are.</p><p>Places and sizes of the wonders come from Green 2024 (supernova remnants), Oei 2024 (Porphyrion), Predehl 2020 (the bubbles of the Milky Way), Norris 2022 (ORC 1), ALMA 2015 (HL Tauri), Reipurth 2019 (HH 212) and Koposov 2010 (GD-1). ${cat.pulsars ? `${cat.pulsars.length.toLocaleString()} neutron stars come from the ATNF Pulsar Catalogue. ` : ''}${cat.stars.length.toLocaleString()} stars and ${cat.dsos.length} deep-sky objects come with the page and work offline. The 43,475 nearest galaxies on the way out are real (2MASS Redshift Survey, Tempel 2016); farther ones, and the threads between them, come from a gravity simulation. The threads are dark matter and thin gas, which no eye could see. Fainter stars stream from Gaia DR3 as you zoom, and dots you click are looked up in Gaia, GLADE+, HyperLEDA and Milliquas. ${cat.holes ? `${(cat.holes.length + cat.far.length).toLocaleString()} black holes, quasars and active galaxies come with the page too; a name found nowhere here is looked up in NASA’s Extragalactic Database. ` : ''}Only a position on the sky, or the name you searched for, is sent.</p><p>Planets, Moon and Sun are calculated in your browser by Astronomy Engine. No photographs of the sky are used. <a href="README.md" target="_blank" rel="noopener">All credits and limits</a></p>`;
   document.body.classList.toggle('offline', !net);
-}
-
-/* =================================================================== telescope */
-
-const magToSlider = m => Math.round((Math.log(m / 10) / Math.log(600 / 10)) * 1000);
-const sliderToMag = v => 10 * Math.pow(600 / 10, v / 1000);
-function setScope(on) {
-  if (on) endDive();
-  st.scope = on;
-  document.body.classList.toggle('scope', on);
-  $('eyepiece').hidden = !on;
-  $('scopeCtl').hidden = !on;
-  $('scopeBtn').setAttribute('aria-pressed', String(on));
-  $('stage').classList.toggle('seeing', false);
-  $('stage').style.filter = '';
-  if (on) {
-    const mag = st.sel && (st.sel.kind === 'planet') ? 180 : st.sel && st.sel.kind === 'moon' ? 60 : st.sel && st.sel.kind === 'dso' ? 40 : 50;
-    const fov = fovForMag(mag);
-    if (st.sel) center(st.sel, fov); else view.glideTo({ fov }, 1200, reduced.matches);
-    say('Telescope mode. Use the magnification and seeing controls.');
-  } else {
-    view.glideTo({ fov: Math.min(FOV_MAX, Math.max(view.fov * 3, 40)) }, 1100, reduced.matches);
-  }
-  drawReticle();
-}
-const fovForMag = mag => EYEPIECE_AFOV / mag * view.W / (Math.min(view.W, view.H) * 0.84);
-function setMag(mag, glide) {
-  const fov = fovForMag(mag);
-  if (glide) view.glideTo({ fov }, 1200, reduced.matches); else { zoomAt(view, fov, view.W / 2, view.H / 2); }
-}
-function applySeeing(now) {
-  const pxPerArcsec = view.pxPerDeg() / 3600;
-  const sigma = st.seeing * pxPerArcsec / 2.355;
-  const stage = $('stage');
-  const shim = reduced.matches ? 0 : [0, 0.6, 1, 1.6][st.shimmer];
-  if (sigma < 0.25 && shim === 0) { stage.style.filter = ''; stage.classList.remove('seeing'); return; }
-  const blur = sigma >= 0.25 ? ` blur(${Math.min(12, sigma).toFixed(2)}px)` : '';
-  if (shim > 0 && sigma > 0.3) {
-    $('seeingMap').setAttribute('scale', (Math.min(10, sigma * 1.6) * shim).toFixed(2));
-    $('seeingNoise').setAttribute('seed', String(Math.floor(now / 90) % 997));
-    stage.style.filter = `url(#seeing)${blur}`;
-  } else stage.style.filter = blur.trim();
-}
-function drawReticle() {
-  const svg = $('scopeReticle');
-  if (!svg || !st.scope) { if (svg) svg.innerHTML = ''; return; }
-  const W = innerWidth, H = innerHeight, cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.42;
-  const ticks = [];
-  for (let i = 0; i < 72; i++) {
-    const a = i / 72 * Math.PI * 2, l = i % 18 === 0 ? 14 : i % 6 === 0 ? 8 : 4;
-    ticks.push(`M${cx + Math.cos(a) * (R - l)} ${cy + Math.sin(a) * (R - l)}L${cx + Math.cos(a) * R} ${cy + Math.sin(a) * R}`);
-  }
-  const g = R * 0.06;
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  svg.setAttribute('width', W); svg.setAttribute('height', H);
-  svg.innerHTML = `
-    <defs><mask id="ep"><rect width="${W}" height="${H}" fill="#fff"/><circle cx="${cx}" cy="${cy}" r="${R}" fill="#000"/></mask>
-    <radialGradient id="vig" cx="50%" cy="50%" r="50%"><stop offset="0.82" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.55"/></radialGradient></defs>
-    <rect width="${W}" height="${H}" fill="#010204" fill-opacity="0.94" mask="url(#ep)"/>
-    <circle cx="${cx}" cy="${cy}" r="${R}" fill="url(#vig)"/>
-    <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="rgba(214,222,236,.45)" stroke-width="1"/>
-    <path d="${ticks.join('')}" stroke="rgba(214,222,236,.5)" stroke-width="1" fill="none"/>
-    <path d="M${cx - R * 0.5} ${cy}H${cx - g}M${cx + g} ${cy}H${cx + R * 0.5}M${cx} ${cy - R * 0.5}V${cy - g}M${cx} ${cy + g}V${cy + R * 0.5}" stroke="rgba(236,240,248,.4)" stroke-width="1" fill="none"/>
-    <circle cx="${cx}" cy="${cy}" r="${g * 0.35}" fill="none" stroke="rgba(236,240,248,.5)" stroke-width="1"/>`;
-  const pos = (el, x, y, alignRight, alignBottom) => {
-    el.style.left = alignRight ? '' : `${x}px`; el.style.right = alignRight ? `${W - x}px` : '';
-    el.style.top = alignBottom ? '' : `${y}px`; el.style.bottom = alignBottom ? `${H - y}px` : '';
-    el.style.textAlign = alignRight ? 'right' : 'left';
-  };
-  const k = R * 0.72;
-  pos(document.querySelector('.ep-read--tl'), cx - k - 10, cy - k, true, false);
-  pos(document.querySelector('.ep-read--tr'), cx + k + 10, cy - k, false, false);
-  pos(document.querySelector('.ep-read--bl'), cx - k - 10, cy + k, true, true);
-  pos(document.querySelector('.ep-read--br'), cx + k + 10, cy + k, false, true);
-  if (W < 720) {
-    pos(document.querySelector('.ep-read--tl'), 14, cy - R - 60, false, false);
-    pos(document.querySelector('.ep-read--tr'), W - 14, cy - R - 60, true, false);
-    pos(document.querySelector('.ep-read--bl'), 14, cy + R + 64, false, true);
-    pos(document.querySelector('.ep-read--br'), W - 14, cy + R + 64, true, true);
-  }
 }
 
 /* =================================================================== time strip */
@@ -965,7 +1077,7 @@ function visOf(ev) {
 }
 function openEvent(ev) {
   const v = visOf(ev);
-  endDive(); st.playing = false;
+  if (roam?.on) comeHome(true); endDive(); st.playing = false;
   setTime(v.goTo, false);
   forceBodies = true;
   sky.update(st.time, st.loc, true);
@@ -1020,7 +1132,6 @@ function setTime(ms, announce = true) {
 }
 function setLocation(loc, note) {
   st.loc = loc;
-  if (loc.lp) setLP(loc.lp);
   store.set('loc', loc);
   forceBodies = true;
   visCache.clear();
@@ -1035,11 +1146,7 @@ function renderPlace() {
   $('placeCoord').textContent = fmtLatLon(st.loc.lat, st.loc.lon);
   $('presets').querySelectorAll('button').forEach(b => b.setAttribute('aria-current', String(b.dataset.id === st.loc.id)));
 }
-function setLP(lp) {
-  st.lp = lp; savePrefs();
-  $('lpSel').querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.lp === lp)));
-}
-function savePrefs() { store.set('prefs', { layers: st.layers, shimmer: st.shimmer, lp: st.lp }); }
+function savePrefs() { store.set('prefs', { layers: st.layers }); }
 
 /* =================================================================== UI wiring */
 
@@ -1047,7 +1154,7 @@ let openSheetId = null;
 function openSheet(id) {
   if (openSheetId && openSheetId !== id) closeSheet(openSheetId, false);
   const el = $(id);
-  el.hidden = false; openSheetId = id;
+  el.hidden = false; openSheetId = id; if (id === 'exploreSheet' && exploreOld) renderExplore();
   document.querySelectorAll(`[aria-controls="${id}"]`).forEach(b => b.setAttribute('aria-expanded', 'true'));
   const first = el.querySelector('[data-close]');
   if (first && !el.contains(document.activeElement)) setTimeout(() => (el.querySelector('input,select,button:not([data-close])') || first).focus({ preventScroll: true }), 30);
@@ -1080,12 +1187,13 @@ function initUI() {
   // sky interaction
   const skyEl = $('sky');
   Object.assign(hooks, {
-    dive, onDeeper: deeper, onTouch() { if (dive.flight) { dive.goal = dive.u; dive.flight = null; } },
+    dive: { get on() { return dive.on || roam?.on; }, drag: (...a) => roam?.on ? roam.drag(...a) : dive.drag(...a), zoom: (f, x, y) => roam?.on ? roam.zoom(f, x, y) : dive.zoom(f) }, onDeeper: deeper, onTouch() { if (dive.flight) { dive.goal = dive.u; dive.flight = null; } },
     yOff: () => stageShift,
     onManual() { st.lock = null; if (st.track) { st.track = false; $('tTrack').setAttribute('aria-pressed', 'false'); } },
-    onZoom() { if (st.scope) { /* magnification follows the field */ } },
     zoomTo,
     async onClick(x, y) {
+      if (roam?.flight?.tour) { roam.flight.rush = 5; return; }      // a touch hurries a long journey along
+      if (roam?.on) { const o = overlay.pick(x, y) ?? roam.pick(x, y); if (o && (o !== roam.pivot || $('target').hidden)) select(o); else if (!o && st.sel && st.sel !== roam.pivot) select(null); return; }
       if (dive.on) { const o = overlay.pick(x, y); if (o && o !== dive.target) flyTo(o); return; }
       const o = overlay.pick(x, y);
       if (o) return follow(o);
@@ -1095,6 +1203,8 @@ function initUI() {
       if (found) return follow(found);
       if (st.sel) select(null);
     },
+    /** Twice on anything in space: go there. On nothing: go that way. */
+    onDoubleSpace(x, y) { if (!roam?.on) return; const o = overlay.pick(x, y) ?? roam.pick(x, y); if (o && o.kind !== 'constellation' && o !== roam.pivot) flyTo(o); else roam.zoom(1, x, y); },
     onDouble(hd) {
       const p = azAltFromHor(hd);
       view.glideTo({ az: p.az, alt: p.alt, fov: Math.max(view.minFov, view.fov / 2) }, 900, reduced.matches);
@@ -1105,6 +1215,7 @@ function initUI() {
   skyEl.addEventListener('keydown', e => {
     const step = (e.shiftKey ? 3 : 1) * Math.max(0.01, view.fov / 18);
     const keys = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+    if (keys[e.key] && roam?.on) { e.preventDefault(); roam.drag(-keys[e.key][0] * 40, keys[e.key][1] * 40); return; }
     if (keys[e.key] && dive.on) { e.preventDefault(); dive.drag(-keys[e.key][0] * 40, keys[e.key][1] * 40); return; }
     if (keys[e.key]) {
       e.preventDefault();
@@ -1122,8 +1233,8 @@ function initUI() {
     if (e.key === 'Escape') {
       if ($('searchList').hidden === false) return closeSearch();
       if (openSheetId) return closeSheet(openSheetId);
+      if (roam?.on) { if (st.sel) select(null); return; }
       if (dive.on) { if (dive.held) endDive(); else goHome(); return; }
-      if (st.scope) return setScope(false);
       if (st.sel) return select(null);
       return;
     }
@@ -1132,11 +1243,12 @@ function initUI() {
     if (k === '/') { e.preventDefault(); $('searchInput').focus(); return; }
     if (k === '+' || k === '=') { zoomBy(0.34); return; }
     if (k === '-' || k === '_') { zoomBy(-0.34); return; }
-    const L = { c: 'lines', v: 'cnames', s: 'snames', d: 'dsos', z: 'azgrid', e: 'eqgrid', g: 'ground', a: 'atmosphere' }[k.toLowerCase()];
+    // Moving always works: from the ground it lifts off, beside a thing it lets go of it.
+    const go = k.toLowerCase(); if (!e.ctrlKey && !e.metaKey && !e.altKey) downKeys.add(go); if ('wasd'.includes(go) || roam?.on && 'qerf'.includes(go)) { e.preventDefault(); if (e.repeat && roam?.keys.has(go)) return; if (roam?.on) { roam.keys.add(go); if (roam.pivot || roam.stand) { roam.free(); if (st.sel) renderFacts(true); } } else if (!e.repeat) { setOut(dive.on ? 'loose' : 'lift').then(ok => { if (ok) { roam.free(); for (const h of downKeys) roam.keys.add(h); } }); } return; }
+    if (k === 'Shift') { roam?.keys.add('shift'); return; }
+    const L = (roam?.on ? ['snames', 'orbits', 'far', 'blur', 'swarm'] : ['snames', 'lines', 'cnames', 'dsos', 'ground', 'atmosphere'])[+k - 1];
     if (L) { toggleLayer(L); return; }
-    if (k === 't' || k === 'T') setScope(!st.scope);
-    else if (k === 'n' || k === 'N') toggleNight();
-    else if (k === 'k' || k === 'K' || (k === ' ' && document.activeElement === skyEl)) { e.preventDefault(); togglePlay(); }
+    if (k === 'k' || k === 'K' || (k === ' ' && document.activeElement === skyEl)) { e.preventDefault(); togglePlay(); }
     else if (k === '[') stepTime(-86400);
     else if (k === ']') stepTime(86400);
     else if (k === ',') stepTime(-3600);
@@ -1145,14 +1257,22 @@ function initUI() {
     else if (k === 'r' || k === 'R') resetView();
   });
 
+  addEventListener('keyup', e => { downKeys.delete(e.key.toLowerCase()); roam?.keys.delete(e.key.toLowerCase()); }); addEventListener('blur', () => { downKeys.clear(); roam?.keys.clear(); });
+  $('leaveBtn').addEventListener('click', () => setOut('orbit')); $('roamHome').addEventListener('click', homeward); $('roamShare').addEventListener('click', share);
+  // Reaching for the address bar takes the page's focus away: that is when a link is about to be copied.
+  addEventListener('blur', () => setTimeout(() => document.activeElement?.tagName !== 'IFRAME' && leaveShot(), 60)); $('tStand').addEventListener('click', () => standOn(st.sel)); $('tRing').addEventListener('click', () => intoRing(st.sel)); $('roamAge').addEventListener('click', () => { era.start(roam.pivot); $('roamAge').hidden = true; }); $('tAge').addEventListener('click', () => { era.start(st.sel); renderFacts(true); });
+  $('roamPad').querySelectorAll('button').forEach(b => { b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); if (roam.pivot || roam.stand) roam.free(); roam.push = [0, 0, +b.dataset.push]; }); for (const k of ['pointerup', 'pointercancel']) b.addEventListener(k, () => (roam.push = [0, 0, 0])); });
+
   // layers
   document.querySelectorAll('.rail__btn[data-layer]').forEach(b => {
     b.setAttribute('aria-pressed', String(!!st.layers[b.dataset.layer]));
     b.addEventListener('click', () => toggleLayer(b.dataset.layer));
   });
-  $('nightBtn').addEventListener('click', toggleNight);
-  $('skyBtn').addEventListener('click', () => toggleSheet('skySheet'));
-  $('compass').addEventListener('click', resetView);
+  $('roamToday').addEventListener('click', () => { goNow(); familyKey = ''; renderFacts(true); });
+  $('skyBtn').addEventListener('click', () => toggleSheet('skySheet')); $('dateBtn').addEventListener('click', () => $('clockBtn').click());
+  $('ladder').innerHTML = LEVELS.map(([n]) => `<button type="button"><span>${n}</span></button>`).join(''); $('ladder').querySelectorAll('button').forEach((b, i) => b.addEventListener('click', () => goLevel(i)));
+  $('roamPlace').addEventListener('click', () => document.body.classList.toggle('climbing')); skyEl.addEventListener('pointerdown', () => document.body.classList.remove('climbing'));
+  $('tPass').addEventListener('click', () => { const o = st.sel, v = visitOf(o, { cat, sky, time: st.time }); if (!v?.passed || !roam?.on) return; keepPlace(); st.rate = 1; setTime((v.passed + 14 - 2440587.5) * 864e5, false); v.system.update(st.time); roam.flyTo(o, 3200); familyKey = ''; renderFacts(true); });
 
   // sky sheet
   const segInit = (id, attr, current, fn) => {
@@ -1169,10 +1289,6 @@ function initUI() {
       n.focus(); n.click();
     });
   };
-  segInit('lpSel', 'lp', st.lp, setLP);
-  $('shimRange').value = st.shimmer;
-  $('shimOut').textContent = SHIMMER[st.shimmer];
-  $('shimRange').addEventListener('input', e => { st.shimmer = +e.target.value; $('shimOut').textContent = SHIMMER[st.shimmer]; savePrefs(); });
 
   // search
   const input = $('searchInput'), list = $('searchList');
@@ -1215,11 +1331,12 @@ function initUI() {
     const r = results[i]; if (!r) return;
     closeSearch(); input.value = ''; input.blur();
     if (r.random) { explorer.show(null); return explorer.any(); } if (r.find) { openSheet('exploreSheet'); return explorer.show(r.find); }
-    follow(r.obj);
+    // Out in space, naming a place is asking to go there.
+    if (roam?.on && r.obj.kind !== 'constellation' && visitOf(r.obj, { cat, sky, time: st.time })) flyTo(r.obj); else follow(r.obj);
     $('sky').focus({ preventScroll: true });
   };
   input.addEventListener('input', () => { go = false; show(); });
-  input.addEventListener('focus', () => { if (input.value) show(); });
+  input.addEventListener('focus', () => { void cat.ready; if (input.value) show(); });
   input.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
@@ -1257,11 +1374,9 @@ function initUI() {
   $('tGo').addEventListener('click', () => dive.on ? dive.held ? dive.fly(0, 2600) : goHome() : flyTo(st.sel));
   $('exploreBtn').addEventListener('click', () => toggleSheet('exploreSheet'));
   explorer = new Explorer({ cat, els: { root: $('finder'), list: $('exploreList') }, far: lightYears, ready: () => cat.ready ?? new Promise(r => setTimeout(r, 2500)),
-    ours: () => solarSystem(sky).bodies, go: (o, lucky) => { closeSheet('exploreSheet', false); if (lucky) toast(`Off to ${lucky.name}${lucky.near ? '' : `, ${lightYears(lucky.pc)} away`}.`); flyTo(o); } });
-  $('exploreList').addEventListener('click', e => { const b = e.target.closest('button[data-find]'); if (!b) return; const o = cat.search(b.dataset.find, 1)[0]?.obj; if (o) { closeSheet('exploreSheet', false); flyTo(o); } });
-  $('scopeBtn').addEventListener('click', () => setScope(!st.scope));
-  $('magRange').addEventListener('input', e => setMag(sliderToMag(+e.target.value), false));
-  $('seeRange').addEventListener('input', e => { st.seeing = +e.target.value / 10; $('seeOut').textContent = `${st.seeing.toFixed(1)}″`; });
+    at: () => roam?.on ? roam.P : [0, 0, 0], ours: () => solarSystem(sky).bodies, go: (o, lucky) => { closeSheet('exploreSheet', false); if (lucky) toast(`Off to ${lucky.name}${lucky.near ? '' : `, ${lightYears(lucky.pc)} away`}.`); flyTo(o); } });
+  explorer.anywhere = anywhere;
+  $('exploreList').addEventListener('click', e => { const mo = e.target.closest('button[data-moment]'); if (mo) return goMoment(MOMENTS[+mo.dataset.moment]); const b = e.target.closest('button[data-find]'); if (!b) return; const o = cat.search(b.dataset.find, 1)[0]?.obj; if (o) { closeSheet('exploreSheet', false); flyTo(o); } });
 
   // time
   $('playBtn').addEventListener('click', togglePlay);
@@ -1386,6 +1501,8 @@ function initUI() {
 }
 
 function zoomBy(folds, ms = 0) {
+  if (roam?.on) return roam.zoom(folds * 1.2);
+  if (folds < 0 && view.fov >= FOV_MAX * 0.999 && !dive.on) return setOut('lift');
   if (dive.on) return dive.zoom(folds * 1.6);
   if (folds > 0 && view.fov <= view.minFov * 1.002) return deeper(folds);
   const fov = Math.max(view.minFov, Math.min(FOV_MAX, view.fov * Math.exp(-folds)));
@@ -1432,7 +1549,12 @@ function initRuler() {
 /* =================================================================== places worth going */
 
 const PLACES = [
-  ['Our neighbors', ['Moon', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Venus']],
+  ['Wonders', ['Porphyrion', 'Fermi Bubbles', 'Cassiopeia A', 'SN 1987A', 'Homunculus Nebula', 'HL Tauri', 'HH 212', 'Zeta Ophiuchi’s Bow Shock', 'V838 Monocerotis', 'Hanny’s Voorwerp', 'Bullet Cluster', 'Perseus Cluster Bubbles', 'ORC 1', 'LAB-1', 'Sagittarius Stream', 'GD-1 Stream']],
+  ['About to collide', ['Theia', 'HD 172555', 'ASASSN-21qj', 'BD+20 307', 'V1309 Scorpii', 'HM Cancri', 'GW170817', 'GW150914', 'GW190521', 'PKS 2131-021', 'SDSS J1430+2303']],
+  ['Great voids', ['Local Void', 'Boötes Void', 'Sculptor Void', 'Giant Void', 'Eridanus Supervoid']],
+  ['Our neighbors', ['Moon', 'Mars', 'Jupiter', 'Saturn', 'Titan', 'Enceladus', 'Triton', 'Pluto', 'Ceres']],
+  ['Made by people', ['ISS', 'Hubble', 'Webb', 'Tiangong', 'Voyager 1', 'Voyager 2', 'New Horizons', 'Parker Solar Probe', 'Europa Clipper']],
+  ['Comets and visitors', ['Halley', 'Hale-Bopp', '67P', 'Encke', 'Tsuchinshan-ATLAS', '3I/ATLAS', 'Oumuamua', 'Bennu']],
   ['Stars with planets', ['TRAPPIST-1', '51 Peg', 'HR 8799', 'Kepler-90', '55 Cnc', 'HD 189733']],
   ['Black holes', ['M87*', 'Sgr A*', 'Cygnus X-1', 'Gaia BH1', 'Phoenix A', 'TON 618', 'Holmberg 15A*', 'OJ 287', 'LMC X-1']],
   ['Jets from both poles', ['3C 273', 'M87*', 'Cygnus A*', '3C 120*', 'OJ 287']],
@@ -1445,9 +1567,23 @@ const PLACES = [
   ['Clusters', ['M 45', 'M 13', 'NGC 5139', 'NGC 869']],
   ['Nebulae', ['M 42', 'M 1', 'M 57', 'NGC 7293', 'M 16']],
 ];
+/** Things that happened, or will: where to be, and when. */
+const MOMENTS = [
+  ['The Moon’s shadow crosses Egypt', '2027-08-02T10:07Z', 'Earth', 'sun'], ['The Moon’s shadow crosses Texas', '2024-04-08T18:40Z', 'Earth', 'sun'], ['Voyager 1 nears Jupiter', '1979-03-04T06:00Z', 'Voyager 1'], ['Voyager 2 nears Neptune', '1989-08-24T14:00Z', 'Voyager 2'], ['New Horizons nears Pluto', '2015-07-14T09:40Z', 'New Horizons'], ['Halley comes by the Sun', '1986-02-23T00:00Z', 'Halley'], ['Parker grazes the Sun', '2024-12-24T11:50Z', 'Parker Solar Probe'], ['The great comet of 1997', '1997-04-15T00:00Z', 'Hale-Bopp'],
+];
+async function goMoment([, when, name, how]) {
+  closeSheet('exploreSheet', false); if (!roam?.on || leaving) return; await flights(); if (!realm.ours) await crossTo(''); const o = cat.search(name, 2)[0]?.obj; if (!o) return; keepPlace(); st.rate = 1; setTime(Date.parse(when), false); const v = visitOf(o, { cat, sky, time: st.time }); v.system.update(st.time);
+  select(o); roam.flyTo(o, 5200); if (how === 'sun' && roam.flight) {      // from over the shoulder of the Moon, so its shadow is in full view
+    const u = d => { const l = Math.hypot(...d); return d.map(x => x / l); }, m = v.system.by.Moon, b = v.open.body, n = u(m.p.map((x, i) => x - b.p[i])), k = u([n[1], -n[0], 0]); roam.flight.n1 = u(n.map((x, i) => x + k[i] * 0.42 + (i === 2 ? 0.12 : 0)));
+  }
+  familyKey = ''; renderFacts(true); toast(fmtDate(st.time, st.loc.tz));
+}
 let explorer = null;
+/** Over a hundred searches, so only when someone opens the list, and again only if more has arrived since. */
+let exploreOld = true;
 function renderExplore() {
-  $('exploreList').innerHTML = PLACES.map(([title, ids]) => `<section><h3>${title}</h3>${ids.map(id => {
+  exploreOld = true; if ($('exploreSheet').hidden) return; exploreOld = false;
+  $('exploreList').innerHTML = `<section><h3>Moments</h3>${MOMENTS.map(([t, d], i) => `<button type="button" data-moment="${i}"><i style="background:#ffd9a0"></i><b>${esc(t)}</b><span>${d.slice(0, 4)}</span></button>`).join('')}</section>` + PLACES.map(([title, ids]) => `<section><h3>${title}</h3>${ids.map(id => {
     const o = cat.search(id, 1)[0]?.obj; if (!o) return '';
     const v = visitOf(o, { cat, sky, time: st.time }), label = o.kind === 'dso' && !o.extra && o.name ? o.name : titleOf(o).split(' · ')[0];
     return `<button type="button" data-find="${esc(id)}"><i style="background:${v?.tint ?? '#fff'}"></i><b>${esc(label)}</b><span>${v?.stats?.[0]?.[0] === 'Distance' ? esc(v.stats[0][1]) : v?.true ? /minutes|hours|seconds/.exec(v.lead) ? esc(v.lead.match(/[\d.,]+ (seconds|minutes|hours)/)[0].replace(/(\d) /, '$1 light‑')) : '' : ''}</span></button>`;
@@ -1463,31 +1599,24 @@ function toggleLayer(k) {
   st.layers[k] = !st.layers[k];
   document.querySelector(`.rail__btn[data-layer="${k}"]`)?.setAttribute('aria-pressed', String(st.layers[k]));
   savePrefs();
-  const names = { lines: 'Constellation figures', cnames: 'Constellation names', snames: 'Star names', dsos: 'Deep-sky objects', azgrid: 'Alt/az grid', eqgrid: 'Equatorial grid', ground: 'Ground', atmosphere: 'Atmosphere' };
+  const names = { lines: 'Constellation figures', cnames: 'Constellation names', snames: 'Star names', dsos: 'Deep-sky objects', far: 'Constellation lines', orbits: 'Orbits', swarm: 'Satellites', blur: 'Motion blur', ground: 'Ground', atmosphere: 'Atmosphere' };
   say(`${names[k]} ${st.layers[k] ? 'on' : 'off'}`);
   if (k === 'ground' && !st.layers[k]) toast('Ground off: you can now see objects below the horizon.');
   if (k === 'atmosphere' && !st.layers[k]) toast('Atmosphere off: no sky glow, extinction or twinkle, so stars show even in daylight.');
 }
-function toggleNight() {
-  const on = !document.body.classList.contains('night');
-  document.body.classList.toggle('night', on);
-  $('nightBtn').setAttribute('aria-pressed', String(on));
-  say(on ? 'Red night-vision light on' : 'Red light off');
-}
 function togglePlay() { st.playing = !st.playing; if (st.playing && st.rate === 0) st.rate = 1; }
 function stepTime(sec) { setTime(st.time + sec * 1000, false); }
 function goNow() {
-  st.rate = 1; st.playing = true; $('rateSel').value = '1'; $('rateSel2').value = '1';
+  st.rate = 1; st.playing = true; $('rateSel').value = '1';
   setTime(Date.now(), false); st.focus = null;
   say('Returned to the present moment.');
 }
 function resetView() {
   endDive();
-  if (st.scope) setScope(false);
   st.track = false; $('tTrack').setAttribute('aria-pressed', 'false');
   view.glideTo({ az: 180, alt: innerWidth > innerHeight ? 26 : 30, fov: innerWidth > innerHeight ? 100 : 70 }, 1300, reduced.matches);
   say('View reset: facing south.');
 }
 
-window.__orb = { dive, view, st, sky, get gaia() { return gaia; }, get sketches() { return sketches; }, get cat() { return cat; }, flyTo };
+window.__orb = { tune, dive, view, st, sky, get gaia() { return gaia; }, get sketches() { return sketches; }, get cat() { return cat; }, get gl() { return gl; }, get roam() { return roam; }, setOut, standOn, comeHome, flyTo, crossTo, lodger, leaveShot, realm, select, era };
 boot();

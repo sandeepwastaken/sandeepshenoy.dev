@@ -4,6 +4,10 @@ Options -Indexes
 # Repo tooling is not part of the public site.
 RewriteRule ^\.(githooks|tools)(/|$) - [F,L]
 
+# Orbitarium links that say where one is get a preview of that place.
+RewriteCond %{QUERY_STRING} (^|&)(at|u)=
+RewriteRule ^projects/orbitarium/?(index\.html)?$ projects/orbitarium/place.php [L]
+
 AddDefaultCharset UTF-8
 
 # ---- Caching: code is never served stale ----

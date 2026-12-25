@@ -13,3 +13,5 @@ rso/archive/
 projects/gpt/keys/*
 !projects/gpt/keys/index.html
 !projects/gpt/keys/.htaccess
+projects/orbitarium/shots/*
+!projects/orbitarium/shots/.htaccess

@@ -1,10 +1,10 @@
 // The far half of the zoom: a real journey from Earth to the thing itself, with one number (u) for
 // how much of it is done. Only the thing is drawn here; the live sky stays behind it untouched.
-import { Engine, cross, unit } from './engine.js?v=cd27b04083';
-import { PC_KM } from './physics.js?v=67a626209c';
+import { Engine, cross, unit } from './engine.js?v=8dbc65ad37';
+import { PC_KM } from './physics.js?v=6eb61a9070';
 
-const SCENES = { star: () => import('./star.js?v=d32b55f061'), hole: () => import('./hole.js?v=310f3dcb7f'), galaxy: () => import('./galaxy.js?v=6e4d66aced'), cloud: () => import('./cloud.js?v=2dd4b44257'), lens: () => import('./lens.js?v=dfd98dd8fb'), world: () => import('./worlds.js?v=366afecba1'), neutron: () => import('./neutron.js?v=e0691714a5') };
-const NAMES = { star: 'Star', hole: 'Hole', galaxy: 'Galaxy', cloud: 'Cloud', lens: 'Lens', world: 'World', neutron: 'Neutron' };
+const SCENES = { star: () => import('./star.js?v=933d9cb5b9'), hole: () => import('./hole.js?v=2ae4bac965'), galaxy: () => import('./galaxy.js?v=20a4162c5f'), cloud: () => import('./cloud.js?v=7f94d7301a'), lens: () => import('./lens.js?v=c350bdc27d'), world: () => import('./worlds.js?v=7622233273'), smash: () => import('./smash.js?v=9d656f56d5'), merge: () => import('./merge.js?v=cd6b1b868c'), neutron: () => import('./neutron.js?v=8f199d9616') };
+const NAMES = { star: 'Star', hole: 'Hole', galaxy: 'Galaxy', cloud: 'Cloud', lens: 'Lens', world: 'World', neutron: 'Neutron', smash: 'Smash', merge: 'Merge' };
 const FOLDS = 15, QUICK = 0.2, OPEN = 0.35;
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -170,7 +170,15 @@ export class Dive {
     const a = Math.acos(clamp(dot(look, this.toward), -1, 1)), k = a < 1e-6 ? 0 : 1 - Math.exp(-a / OPEN);
     return 1 / ((1 / perRad) * (1 - k) + (1 / Math.min(perRad, this.focal)) * k);
   }
+  /** Low over a world the camera travels with the ground, as anything flying there would. From far out the world is seen turning. */
+  ride() {
+    const v = this.visit, b = v.open.body, F = b?.frame, was = this.under; this.under = F ? { b, F } : null;
+    if (!F || was?.b !== b || was.F === F || this.look || this.held) return; const k = ease(1.6, 0.25, this.alt); if (k <= 0) return;
+    const go = p => { const q = [0, 3, 6].map(i => dot(was.F.slice(i, i + 3), p)); return [0, 1, 2].map(i => F[i] * q[0] + F[i + 3] * q[1] + F[i + 6] * q[2]); };
+    const n = go(this.n), up = go(this.up); this.n = unit(this.n.map((x, i) => x + (n[i] - x) * k)); this.up = square(this.up.map((x, i) => x + (up[i] - x) * k), this.n); this.right = cross(this.up, this.n);
+  }
   render(dt) {
+    this.ride();
     const v = this.visit, cam = this.now = this.eye();
     cam.far = this.km / PC_KM; cam.left = this.left; cam.stretch = v.telescope && this.u >= 0.5 ? this.left : 1;
     cam.seen = this.hopped ? Math.max(ease(0.02, 0.12, this.u), this.look ? 1 : 0) : ease(0.02, 0.14, this.u);

@@ -1,8 +1,10 @@
 // Catalog: bundled stars / constellations / deep-sky objects plus the Solar System bodies,
 // with a small search index over common names and catalog identifiers.
+import { bangs } from './bangs.js?v=a8962b391b';
+import { wonders } from './wonders.js?v=b7e18dd681';
 import { vecFromRaDec, BODIES } from './astro.js?v=8054998e71';
-import { linear } from './physics.js?v=67a626209c';
-import { named } from './endless.js?v=8c5e661576';
+import { linear } from './physics.js?v=6eb61a9070';
+import { named, called } from './endless.js?v=8ec3379857';
 import { Fuzzy } from './fuzzy.js?v=ac8e7aefb1';
 
 const GREEK = {
@@ -15,11 +17,11 @@ export const DSO_TYPES = {
   i: 'Irregular galaxy', e: 'Elliptical galaxy', oc: 'Open cluster', gc: 'Globular cluster', dn: 'Dark nebula',
   bn: 'Bright nebula', sfr: 'Star-forming region', rn: 'Reflection nebula', en: 'Emission nebula',
   pn: 'Planetary nebula', snr: 'Supernova remnant', pos: 'Reference direction', ds: 'Double star', as: 'Asterism', '**': 'Double star', '*': 'Star',
-  bh: 'Black hole', ns: 'Neutron star', qso: 'Quasar', lens: 'Gravitational lens',
+  bh: 'Black hole', ns: 'Neutron star', qso: 'Quasar', lens: 'Gravitational lens', won: 'Wonder',
 };
 const BODY_KIND = { Sun: 'Star · our Sun', Moon: 'Natural satellite', Mercury: 'Planet', Venus: 'Planet', Mars: 'Planet', Jupiter: 'Planet', Saturn: 'Planet', Uranus: 'Planet', Neptune: 'Planet' };
 
-const norm = s => s.normalize('NFKD').toLowerCase()
+const norm = s => s.normalize('NFKD').toLowerCase().replace(/['’‘ʻ]/g, '')
   .replace(/[αβγδεζηθικλμνξοπρστυφχψω]/g, c => GREEK[c] + ' ')
   .replace(/[̀-ͯ]/g, '').replace(/[  ]/g, ' ')
   .replace(/[^a-z0-9+\-. ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -43,6 +45,7 @@ const WEIGHED = [
   [107259, 641, 'One of the largest stars visible to the eye, and one of the reddest.', ['Mu Cephei']], [110504, 3400, 'One of the largest stars known. In 2022 a cloud of its own dust dimmed it to a third of its light.', ['RW Cephei', 'RW Cep']],
   [76976, 0, 'One of the oldest stars known, formed when the universe was very young.', ['Methuselah Star', 'HD 140283']],
 ];
+const SPELLED = { alf: 'Alpha', bet: 'Beta', gam: 'Gamma', del: 'Delta', eps: 'Epsilon', zet: 'Zeta', eta: 'Eta', tet: 'Theta', iot: 'Iota', kap: 'Kappa', lam: 'Lambda', mu: 'Mu', nu: 'Nu', xi: 'Xi', ksi: 'Xi', omi: 'Omicron', pi: 'Pi', rho: 'Rho', sig: 'Sigma', tau: 'Tau', ups: 'Upsilon', phi: 'Phi', chi: 'Chi', psi: 'Psi', ome: 'Omega' };
 export class Catalog {
   /** The 61,816 stars of HYG 4.1 to magnitude 8.5, with distances and spectra. */
   addDepth(s) {
@@ -71,10 +74,11 @@ export class Catalog {
     for (const o of this.stars) { const y = Math.abs(o.dec - dec); if (y > best) continue; const x = Math.abs(o.ra - ra) * c; if (x > best) continue; const far = Math.hypot(x, y); if (far < best && !(r && r.mag !== null && Math.abs(o.mag - r.mag) > 1)) { best = far; at = o; } } return at;
   }
   near(i, v) { return this.starPos[i * 3] * v[0] + this.starPos[i * 3 + 1] * v[1] + this.starPos[i * 3 + 2] * v[2] > 0.9999985; }
-  addDeep({ more, facts }) {
-    for (const [id, name, type, ra, dec, mag, dim, alt] of more) this.dsos.push({ kind: 'dso', id, name, type, typeName: DSO_TYPES[type], ra, dec, mag: mag > 90 ? null : mag, dim, alt, v: vecFromRaDec(ra, dec), extra: true });
-    for (const d of this.dsos) d.deep = facts[d.id] ?? null;
+  addDeep({ more, facts, also = {} }) {
+    for (const [id, name, type, ra, dec, mag, dim, alt] of more) this.dsos.push({ kind: 'dso', id, name, type, typeName: DSO_TYPES[type], ra, dec, mag: mag > 90 ? null : mag, dim, alt, v: vecFromRaDec(ra, dec), extra: true, lots: this.dsos.length >= 155 });
+    for (const d of this.dsos) { d.deep = facts[d.id] ?? null; d.also = also[d.id]; }
     this.dsos = this.dsos.filter(d => d.id !== 'GC');
+    this.wonders = [...wonders(this), ...bangs()]; const veil = this.dsos.find(d => d.id === 'NGC 6960'); if (veil?.deep) veil.deep.what = 'loop';      // no pulsar was left there, only the wave
     this.buildIndex();
   }
   /** Black holes: the weighed and the nearby as drawn objects, then the bright quasars, a few thousand at a time so nothing stutters. */
@@ -130,6 +134,8 @@ export class Catalog {
       const strong = sure[0]?.score >= 60;
       for (const r of this.fuzzy.search(q, limit)) { if (!sure.length) near = Math.max(near, r.quality); if (seen.has(r.obj) || strong && r.quality < 0.68) continue; seen.add(r.obj); sure.push({ ...r, close: true }); if (sure.length >= limit) break; }
     }
+    // A slip in a real name can happen to spell something nobody has listed.
+    const near_ = sure[0]?.made && !/\d|-|^umbra /i.test(q) ? sure.findIndex(r => r.close && r.quality > 0.78) : -1; if (near_ > 0) sure.unshift(...sure.splice(near_, 1));
     // A planet's letter after a star's name that was not quite right.
     const at = near && norm(q).match(/^(.*\d) ?([b-n])$/), host = at && this.familyOf && this.fuzzy.search(at[1], 3).find(r => r.obj.kind === 'star' && r.quality > 0.75), world = host && this.familyOf(host.obj, at[2]);
     if (world && !seen.has(world)) { sure.unshift({ obj: world, label: world.name, quality: host.quality, close: true }); near = host.quality; }
@@ -140,11 +146,14 @@ export class Catalog {
     this.methods = methods; this.hosts = new Map(); this.faint = [];
     for (const h of hosts) {
       if (h.n === 'KOI-351') h.n = 'Kepler-90';
+      // The archive shortens names: "Proxima Cen", "55 Cnc", "ups And". They are found by either, and shown in full.
+      const short = h.n, cut = short.match(/^(.+) ([A-Z][A-Za-z]{2})( [A-D])?$/), whole = cut && this.constellations.find(c => c.id === cut[2]);
+      if (whole) h.short = short; if (whole) h.n = `${cut[1].replace(/^([a-z]+)(\d*)$/, (m, g, d) => (SPELLED[g] ?? g) + (d ? ` ${d}` : ''))} ${whole.gen}${cut[3] ?? ''}`;
       if (h.h) this.hosts.set('h' + h.h, h); if (h.g) this.hosts.set('g' + h.g, h);
       const own = h.h && this.byHip.get(h.h);
-      if (own) { own.host = h; if (!own.name && !own.desig) own.label = h.n; this.index.push({ k: norm(h.n), obj: own, label: this.starLabel(own), w: 5 }); continue; }
+      if (own) { own.host = h; if (!own.name && !own.desig) own.label = h.n; this.index.push({ k: norm(h.n), obj: own, label: this.starLabel(own), w: 5 }); if (short !== h.n) this.index.push({ k: norm(short), obj: own, label: this.starLabel(own), w: 5 }); continue; }
       const T = h.s[0] ?? 5000, mag = h.m ?? 14, o = { kind: 'star', i: 'host' + h.n, hip: 0, gaia: h.g, name: '', desig: '', label: h.n, ra: h.p[0], dec: h.p[1], mag, bv: Math.max(-0.2, Math.min(1.9, 8600 / T - 0.85)), teff: h.s[0], dist: h.d ?? 1e5, spect: '', v: vecFromRaDec(...h.p), host: h, found: 'NASA Exoplanet Archive' };
-      this.faint.push(o); this.index.push({ k: norm(h.n), obj: o, label: h.n, w: 5 });
+      this.faint.push(o); this.index.push({ k: norm(h.n), obj: o, label: h.n, w: 5 }); if (short !== h.n) this.index.push({ k: norm(short), obj: o, label: h.n, w: 5 });
     }
   }
   /** White dwarfs whose own thin skin of gas gives them a color no glowing body has. */
@@ -166,6 +175,8 @@ export class Catalog {
     for (const [hip, pc, tale, names] of WEIGHED) { const o = this.byHip.get(hip); if (!o) continue; if (pc) o.dist = pc; o.tale = tale; for (const n of names) this.index.push({ k: norm(n), obj: o, label: `${this.starLabel(o)} · ${n}`, w: 6 }); }
   }
   extra = [];
+  /** The moons, dwarf planets, asteroids and comets of our own family. */
+  addOurs(rows) { for (const [o, also] of rows) if (o) for (const n of [o.name, ...(also ?? [])]) this.index.push({ k: norm(n), obj: o, label: o.name === n ? n : `${o.name} · ${n}`, w: 24 }); this.fuzzy = null; }
 
   async load(url, onProgress) {
     const res = await fetch(url, { cache: 'force-cache' });
@@ -233,11 +244,12 @@ export class Catalog {
       }
       add(`HIP ${s.hip}`, s, label, -4);
     }
+    for (const d of this.wonders ?? []) for (const n of [d.id, d.typeName, ...d.also]) add(n, d, d.id, n === d.typeName ? 1 : 13);
     for (const d of this.dsos) {
       const label = d.name ? `${d.id} · ${d.name}` : d.id;
       add(d.id, d, label, 10);
       add(d.id.replace(' ', ''), d, label, 10);
-      if (d.name) add(d.name, d, label, 14);
+      if (d.name) add(d.name, d, label, 14); for (const n of d.also ?? []) add(n, d, `${d.id} · ${n}`, 11);
       if (d.alt) { add(d.alt, d, label, 6); add(d.alt.replace(' ', ''), d, label, 6); }
     }
     this.index = idx;
@@ -247,15 +259,26 @@ export class Catalog {
 
   /** Worlds are found by their star's name and their letter, moons and Earth by their own. */
   search(q, limit = 9) {
+    const known = this.listed(q, limit), told = this.told(q); if (!told) return known;
+    // A real name always comes first; one that is only a slip away from a real one comes after what was asked for.
+    const k = norm(q), sure = !k || known.length && !/[\d-]|^umbra /i.test(q) && !told.obj.far || known.some(r => r.score >= 100 || r.label.split(' · ').some(l => norm(l).startsWith(k))) || this.index.some(e => e.k.startsWith(k)); return (sure ? [...known.slice(0, Math.max(1, limit - 1)), told] : [told, ...known]).slice(0, limit);
+  }
+  /** Something nobody has listed, by the name it goes by here. */
+  told(q) {
+    q = q.trim(); if (q.length < 4 || q.length > 80) return null; const as = s => this.met?.get(s.toLowerCase()) ?? called(s); let o = as(q), m, part = null;
+    if (!o && (m = q.match(/^(.+?)(?:\*? )([A-D][a-c]?[12]?|[b-p](?: [IVXLCivxlc]+)?)$/)) && (o = as(m[1]))) part = m[2]; if (!o) return null; o = o.far ? o : this.unlisted(o);
+    const w = part && this.familyOf ? this.familyOf(o, part, /^[A-D]/.test(part)) : null, x = w ?? o; if (part && !w) return null; return { obj: x, label: x.label ?? (x.name || x.id), score: 99, made: !o.far };
+  }
+  listed(q, limit) {
     // Unlisted stars and holes are not in any index: their names say how to grow them.
-    const far = /^f[sh] ?/i.test(q.trim()) && q.trim().match(/^(F[SH] ?(?:J[\d.]+[+\-−]\d+|[0-9A-Z]{1,5}-?[0-9A-Z]{4}))(?:\*? ?([A-D][a-c]?[12]?|[b-p](?: [IVXivx]+)?))?$/i);
+    const far = /^f[shlg] ?/i.test(q.trim()) && q.trim().match(/^(FL ?[0-9A-Z]{6,12}-[0-9A-Z]{2}|F[SHG] ?(?:J[\d.]+[+\-−]\d+|[0-9A-Z]{1,6}-?[0-9A-Z]{4}))(?:\*? ?([A-D][a-c]?[12]?|[b-p](?: [IVXLCivxlc]+)?))?$/i);
     if (far) { const o = this.unlisted(named(far[1])); if (o) { const w = far[2] && this.familyOf ? this.familyOf(o, far[2], /^[A-D]/.test(far[2])) : null, x = w ?? o; return [{ obj: x, label: x.label ?? x.name ?? x.id, score: 101 }]; } }
     // A capital letter after a star's name is another star: Sirius B, Castor Ba.
     const two = q.trim().match(/^(.{3,}?) ?([A-D][a-c]?[12]?)$/); if (two && this.familyOf && this.pairs) { const k = norm(two[1]), host = this.index.find(e => e.k === k && e.obj.kind === 'star'), sun = host && this.familyOf(host.obj, two[2], true); if (sun?.mate) return [{ obj: sun, label: sun.label, score: 101 }, ...this.find(q, limit)].slice(0, limit); }
-    const n = norm(q), found = this.find(q, limit), at = n.match(/^(.{3,}?)\*? ?([b-n](?: [ivx]+)?)$/), own = this.worlds?.(n);
+    const n = norm(q), found = this.find(q, limit), at = n.match(/^(.{3,}?)\*? ?([b-n](?: [ivxlc]+)?)$/), own = this.worlds?.(n);
     if (own) return [{ obj: own, label: own.name, score: 100 }, ...found].slice(0, limit);
     if (at && this.familyOf && !found.some(r => norm(r.label) === n)) {
-      const host = this.index.find(e => e.k === at[1] && (e.obj.kind === 'star' || e.obj.type === 'bh')), world = host && this.familyOf(host.obj, at[2]); if (world) return [{ obj: world, label: world.name, score: 100 }, ...found].slice(0, limit);
+      const host = this.index.find(e => e.k === at[1] && (e.obj.kind === 'star' || e.obj.type === 'bh' || e.obj.type === 'qso')), world = host && this.familyOf(host.obj, at[2]); if (world) return [{ obj: world, label: world.name, score: 100 }, ...found].slice(0, limit);
     }
     return found;
   }

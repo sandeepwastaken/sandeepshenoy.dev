@@ -95,6 +95,12 @@ const PRIME = [[0.075, 2100, 0.1, 19.5], [0.08, 2400, 0.105, 18.5], [0.09, 2650,
 const along = (key, x, log) => { const up = PRIME.at(-1)[key] > PRIME[0][key], f = v => log ? Math.log(v) : v; let i = 1; while (i < PRIME.length - 1 && (up ? PRIME[i][key] < x : PRIME[i][key] > x)) i++; const a = PRIME[i - 1], b = PRIME[i], t = Math.max(0, Math.min(1, (f(x) - f(a[key])) / (f(b[key]) - f(a[key])))); return a.map((v, k) => k === 3 ? v + (b[k] - v) * t : Math.exp(Math.log(v) + Math.log(b[k] / v) * t)); };
 /** A star in its prime, by weight. */
 export function prime(M) { const [m, T, R] = along(0, M, true); return finish(R, T, R * R * (T / SUN_T) ** 4, m, '', false, false); }
+/** A star of some absolute magnitude. Past the Sun's own brightness, a share of them are swollen with age. */
+export function bright(m, luck) {
+  if (m > -1.5 && m < 2.6 && luck < 0.62 - 0.12 * m) { const T = 4850 - 330 * (1.2 - m) + 160 * luck, L = 10 ** (-0.4 * (m - 0.45 - 4.74)); return finish(Math.sqrt(L) * (SUN_T / T) ** 2, T, L, 1.3, 'K1III', false, false); }
+  if (m < -3 && luck < 0.25) { const T = 3650, L = 10 ** (-0.4 * (m - 1.4 - 4.74)); return finish(Math.sqrt(L) * (SUN_T / T) ** 2, T, L, 15, 'M2Iab', false, false); }
+  const [M, T, R] = along(3, Math.max(-6.1, m)); return finish(R, T, R * R * (T / SUN_T) ** 4, M, '', false, false);
+}
 /** The size of a dead star's ember, from its weight: the heavier, the smaller. */
 const ember = (M, T, spect = 'DA') => { const R = 0.0127 * Math.cbrt(0.6 / M) * Math.sqrt(Math.max(0.05, 1 - (M / 1.44) ** (4 / 3))) / 0.83; return finish(R, T, R * R * (T / SUN_T) ** 4, M, spect, false, false); };
 /** What a companion is like, from whatever is known of it: { known: [R, T, M], M, mag: absolute, sp, near: its partner, ember }. */

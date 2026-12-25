@@ -22,9 +22,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=bfb5b8bfff">
+<link rel="stylesheet" href="styles.css?v=e1937ace74">
 <link rel="stylesheet" href="/css/transitions.css?v=69da448ce8" />
-  <script src="/js/pace.js?v=aa32714bb3"></script>
+  <script src="/js/pace.js?v=681d0dd63a"></script>
   <script src="/js/passage.js?v=b0f6fc5f67"></script>
 </head>
 <body>
@@ -33,30 +33,14 @@
     <canvas id="gl"></canvas>
     <!-- The thing being visited, drawn over the same sky -->
     <canvas id="dive" hidden></canvas>
+    <!-- The last view, melting into the next -->
+    <canvas id="ghost" hidden></canvas>
     <canvas id="overlay"></canvas>
   </div>
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-    <filter id="seeing" x="-5%" y="-5%" width="110%" height="110%">
-      <feTurbulence id="seeingNoise" type="fractalNoise" baseFrequency="0.012 0.018" numOctaves="2" seed="7"/>
-      <feDisplacementMap id="seeingMap" in="SourceGraphic" scale="0" xChannelSelector="R" yChannelSelector="G"/>
-    </filter>
-  </svg>
-
-
   <div id="sky" role="application" tabindex="0"
        aria-label="Sky view. Drag or use arrow keys to look around, plus and minus to zoom, slash to search, Enter to fly to the selected object."
        aria-describedby="skyStatus"></div>
   <p id="skyStatus" class="sr-only" aria-live="polite"></p>
-
-  <!-- Telescope eyepiece (shown in telescope mode) -->
-  <div id="eyepiece" hidden>
-    <svg id="scopeReticle" aria-hidden="true"></svg>
-    <div class="ep-read ep-read--tl"><span class="k">Field</span><span class="v" id="epField">—</span></div>
-    <div class="ep-read ep-read--tr"><span class="k">Magnification</span><span class="v" id="epMag">—</span></div>
-    <div class="ep-read ep-read--bl"><span class="k">Seeing</span><span class="v" id="epSeeing">—</span></div>
-    <div class="ep-read ep-read--br"><span class="k">RA / Dec J2000</span><span class="v" id="epCoord">—</span></div>
-  </div>
-
 
   <header class="ident">
     <a class="icon-btn" href="/projects/" aria-label="Back to projects"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
@@ -72,7 +56,7 @@
     </div>
     <button type="button" class="pill" id="exploreBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="exploreSheet">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg><span>Places to go</span></button>
-    <button type="button" class="pill pill--icon" id="skyBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="skySheet" aria-label="Sky settings">
+    <button type="button" class="pill pill--icon" id="skyBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="skySheet" aria-label="Settings">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
   </div>
 
@@ -89,6 +73,10 @@
       <button type="button" class="btn btn--main" id="tGo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12.5 6.5L18 12l-5.5 5.5"/></svg><span>Fly there</span></button>
       <button type="button" class="btn" id="tCenter">Center</button>
       <button type="button" class="btn" id="tTrack" aria-pressed="false">Track</button>
+      <button type="button" class="btn" id="tStand">Stand on it</button>
+      <button type="button" class="btn" id="tRing" hidden>Fly into its rings</button>
+      <button type="button" class="btn" id="tAge" hidden></button>
+      <button type="button" class="btn" id="tPass" hidden></button>
       <button type="button" class="btn" id="tHole">Visit its black hole</button>
     </div>
     <div class="family" id="tFamily" hidden></div>
@@ -117,8 +105,29 @@
       <b id="clockTime">—</b><span><span id="clockDate">—</span> <span id="clockZone"></span></span></button>
     <button type="button" class="pill" id="placeBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="placeSheet">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s6.5-6 6.5-11a6.5 6.5 0 10-13 0c0 5 6.5 11 6.5 11z"/><circle cx="12" cy="10" r="2.2"/></svg><span id="placeName">Leander, Texas</span><span class="sr-only" id="placeCoord"></span></button>
+    <button type="button" class="pill" id="leaveBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6M6.5 11.5L12 6l5.5 5.5"/></svg><span>Back to space</span></button>
   </div>
-  <button type="button" id="compass" title="Face south again (R)" aria-label="Reset the view to face south"><b id="compassDir">S</b><span id="compassAlt">35°</span></button>
+  <div id="roamBar" hidden>
+    <button type="button" id="roamPlace" aria-controls="ladder" title="How far out"><b id="roamWhere"></b><span id="roamFar"></span></button>
+    <button type="button" class="icon-btn" id="roamShare" aria-label="Share this place" title="Share this place"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 7.5L12 3.5l4 4M6 11v8.5h12V11"/></svg></button>
+    <button type="button" class="btn" id="roamAge" hidden>Let time run</button>
+    <button type="button" class="btn" id="roamToday" hidden>Today</button>
+    <button type="button" class="btn" id="roamHome" aria-label="Back to Earth"><span class="roomy">Back to </span>Earth</button>
+  </div>
+  <div id="ages" role="group" aria-label="Letting time run" hidden>
+    <button type="button" class="icon-btn" id="ageGo" aria-label="Let it run"><svg viewBox="0 0 24 24" class="ic-pause" aria-hidden="true"><path d="M9 6v12M15 6v12"/></svg><svg viewBox="0 0 24 24" class="ic-play" aria-hidden="true"><path d="M8 5.5l11 6.5-11 6.5z"/></svg></button>
+    <p><b id="ageAt"></b><span id="ageSay"></span></p>
+    <label class="rate"><span class="sr-only">Speed</span><select id="ageRate"><option value="0.02">1 week a second</option><option value="1">1 year a second</option><option value="100" selected>100 years a second</option><option value="1000">1,000 years a second</option><option value="1e9">As fast as it can</option></select></label>
+    <button type="button" class="btn" id="ageAgain">Again</button>
+    <button type="button" class="btn" id="ageOn">Go on</button>
+    <button type="button" class="btn" id="ageBack">Back to today</button>
+  </div>
+  <nav id="ladder" aria-label="How far out"></nav>
+  <p id="roamHint" hidden></p>
+  <div id="roamPad" hidden>
+    <button type="button" class="icon-btn" data-push="1" aria-label="Fly forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14l6-6 6 6"/></svg></button>
+    <button type="button" class="icon-btn" data-push="-1" aria-label="Fly backward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10l6 6 6-6"/></svg></button>
+  </div>
   <p id="provenance"></p>
   <p id="awayRead" aria-hidden="true"></p>
   <p id="busy" role="status" hidden><i aria-hidden="true"></i><span></span></p>
@@ -167,13 +176,13 @@
       <input type="datetime-local" id="dtIn" step="60" required><button class="btn" type="submit">Go</button>
       <p class="fine" id="dtHint"></p><p class="error" id="dtErr" role="alert"></p>
     </form>
-    <div class="quick" role="group" aria-label="Jump to">
+    <div class="quick on-ground" role="group" aria-label="Jump to">
       <button type="button" class="btn" data-jump="sunset">Next sunset</button>
       <button type="button" class="btn" data-jump="dark">Astronomical dark</button>
       <button type="button" class="btn" data-jump="sunrise">Next sunrise</button>
       <button type="button" class="btn" data-jump="moonrise">Next moonrise</button>
     </div>
-    <button type="button" class="btn btn--wide" id="eventsBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="eventsSheet">Eclipses, meteor showers and other events</button>
+    <button type="button" class="btn btn--wide on-ground" id="eventsBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="eventsSheet">Eclipses, meteor showers and other events</button>
   </div>
 
   <div class="sheet sheet--wide" id="eventsSheet" role="dialog" aria-modal="false" aria-labelledby="eventsTitle" hidden>
@@ -199,47 +208,67 @@
 
 
   <div class="sheet" id="skySheet" role="dialog" aria-modal="false" aria-labelledby="skyTitle" hidden>
-    <header class="sheet__head"><h2 id="skyTitle">Your sky</h2><button type="button" class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+    <header class="sheet__head"><h2 id="skyTitle">Settings</h2><button type="button" class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
     <ul class="layers">
-      <li><button type="button" class="rail__btn switch" data-layer="lines" aria-pressed="false"><span>Constellation figures</span><kbd aria-hidden="true">C</kbd><i aria-hidden="true"></i></button></li>
-      <li><button type="button" class="rail__btn switch" data-layer="cnames" aria-pressed="false"><span>Constellation names</span><kbd aria-hidden="true">V</kbd><i aria-hidden="true"></i></button></li>
-      <li><button type="button" class="rail__btn switch" data-layer="snames" aria-pressed="false"><span>Star names</span><kbd aria-hidden="true">S</kbd><i aria-hidden="true"></i></button></li>
-      <li><button type="button" class="rail__btn switch" data-layer="dsos" aria-pressed="false"><span>Galaxies, clusters, black holes</span><kbd aria-hidden="true">D</kbd><i aria-hidden="true"></i></button></li>
-      <li><button type="button" class="rail__btn switch" data-layer="ground" aria-pressed="false"><span>Ground</span><kbd aria-hidden="true">G</kbd><i aria-hidden="true"></i></button></li>
-      <li><button type="button" class="rail__btn switch" data-layer="atmosphere" aria-pressed="false"><span>Air and daylight</span><kbd aria-hidden="true">A</kbd><i aria-hidden="true"></i></button></li>
-      <li><button type="button" class="rail__btn switch" data-layer="azgrid" aria-pressed="false"><span>Height and direction grid</span><kbd aria-hidden="true">Z</kbd><i aria-hidden="true"></i></button></li>
-      <li><button type="button" class="rail__btn switch" data-layer="eqgrid" aria-pressed="false"><span>Celestial grid</span><kbd aria-hidden="true">E</kbd><i aria-hidden="true"></i></button></li>
-      <li><button type="button" class="switch" id="nightBtn" aria-pressed="false"><span>Red light, to keep your night vision</span><kbd aria-hidden="true">N</kbd><i aria-hidden="true"></i></button></li>
-      <li><button type="button" class="switch" id="scopeBtn" aria-pressed="false"><span>Telescope eyepiece</span><kbd aria-hidden="true">T</kbd><i aria-hidden="true"></i></button></li>
+      <li><button type="button" class="rail__btn switch" data-layer="snames" aria-pressed="false"><span>Names</span><kbd aria-hidden="true">1</kbd><i aria-hidden="true"></i></button></li>
+      <li class="in-space"><button type="button" class="rail__btn switch" data-layer="orbits" aria-pressed="false"><span>Orbits</span><kbd aria-hidden="true">2</kbd><i aria-hidden="true"></i></button></li>
+      <li class="in-space"><button type="button" class="rail__btn switch" data-layer="far" aria-pressed="false"><span>Constellation lines</span><kbd aria-hidden="true">3</kbd><i aria-hidden="true"></i></button></li>
+      <li class="in-space"><button type="button" class="rail__btn switch" data-layer="blur" aria-pressed="false"><span>Motion blur</span><kbd aria-hidden="true">4</kbd><i aria-hidden="true"></i></button></li>
+      <li class="in-space"><button type="button" class="rail__btn switch" data-layer="swarm" aria-pressed="false"><span>Satellites</span><kbd aria-hidden="true">5</kbd><i aria-hidden="true"></i></button></li>
+      <li class="on-ground"><button type="button" class="rail__btn switch" data-layer="lines" aria-pressed="false"><span>Constellation lines</span><kbd aria-hidden="true">2</kbd><i aria-hidden="true"></i></button></li>
+      <li class="on-ground"><button type="button" class="rail__btn switch" data-layer="cnames" aria-pressed="false"><span>Constellation names</span><kbd aria-hidden="true">3</kbd><i aria-hidden="true"></i></button></li>
+      <li class="on-ground"><button type="button" class="rail__btn switch" data-layer="dsos" aria-pressed="false"><span>Galaxies, clusters, black holes</span><kbd aria-hidden="true">4</kbd><i aria-hidden="true"></i></button></li>
+      <li class="on-ground"><button type="button" class="rail__btn switch" data-layer="ground" aria-pressed="false"><span>Ground</span><kbd aria-hidden="true">5</kbd><i aria-hidden="true"></i></button></li>
+      <li class="on-ground"><button type="button" class="rail__btn switch" data-layer="atmosphere" aria-pressed="false"><span>Air and daylight</span><kbd aria-hidden="true">6</kbd><i aria-hidden="true"></i></button></li>
     </ul>
-    <p class="sheet__k" id="lpLabel">How dark is it where you stand?</p>
-    <div class="seg" role="radiogroup" aria-labelledby="lpLabel" id="lpSel">
-      <button type="button" role="radio" aria-checked="false" data-lp="dark">Dark site</button>
-      <button type="button" role="radio" aria-checked="true" data-lp="rural">Rural</button>
-      <button type="button" role="radio" aria-checked="false" data-lp="suburban">Suburban</button>
-      <button type="button" role="radio" aria-checked="false" data-lp="city">City</button>
-    </div>
-    <label class="scale"><span class="scale__k">Twinkling <output id="shimOut">Subtle</output></span>
-      <input type="range" id="shimRange" min="0" max="3" step="1" value="1" aria-label="Twinkling"></label>
-    <div class="fine" id="credits"></div>
+    <button type="button" class="btn btn--wide in-space" id="dateBtn">Date and speed of time</button>
+    <details class="about"><summary>Sources</summary><div class="fine" id="credits"></div></details>
   </div>
-
-    <div class="scope-ctl" id="scopeCtl" hidden>
-      <label class="scale">
-        <span class="scale__k">Magnification <output id="magOut">50×</output></span>
-        <input type="range" id="magRange" min="0" max="1000" step="1" value="400" aria-label="Magnification">
-      </label>
-      <label class="scale">
-        <span class="scale__k">Seeing <output id="seeOut">2.0″</output></span>
-        <input type="range" id="seeRange" min="5" max="50" step="1" value="20" aria-label="Atmospheric seeing in tenths of an arcsecond">
-      </label>
-    </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   <div class="boot" id="boot"><p class="boot__name">Orbitarium</p><p class="boot__msg" id="bootMsg" role="status" aria-live="polite">Loading the star catalog</p></div>
 </div>
 
+<link rel="modulepreload" href="src/engine.js?v=8dbc65ad37">
+<link rel="modulepreload" href="src/gpu.js?v=4347bdabb9">
+<link rel="modulepreload" href="src/physics.js?v=6eb61a9070">
+<link rel="modulepreload" href="src/convection.js?v=0649119364">
+<link rel="modulepreload" href="src/galaxy.js?v=20a4162c5f">
+<link rel="modulepreload" href="src/cloud.js?v=7f94d7301a">
+<link rel="modulepreload" href="src/universe.js?v=0aa567a5f6">
+<link rel="modulepreload" href="src/kinds.js?v=a97022b44f">
+<link rel="modulepreload" href="src/endless.js?v=8ec3379857">
+<link rel="modulepreload" href="src/small.js?v=cc60246053">
+<link rel="modulepreload" href="src/many.js?v=035b858598">
+<link rel="modulepreload" href="src/names.js?v=d1a555749b">
+<link rel="modulepreload" href="src/astro.js?v=8054998e71">
+<link rel="modulepreload" href="src/wonders.js?v=b7e18dd681">
+<link rel="modulepreload" href="src/view.js?v=0b2f29b5fc">
+<link rel="modulepreload" href="src/catalog.js?v=15c6d60eaf">
+<link rel="modulepreload" href="src/cosmos.js?v=05f9d1543f">
+<link rel="modulepreload" href="src/roam.js?v=c4ae48bdae">
+<link rel="modulepreload" href="src/visit.js?v=a4e76297a2">
+<link rel="modulepreload" href="src/system.js?v=db3936bdf3">
+<link rel="modulepreload" href="src/rings.js?v=c41b25456b">
+<link rel="modulepreload" href="src/moons.js?v=6f4b9467e7">
+<link rel="modulepreload" href="src/craft.js?v=3cdaffa34f">
+<link rel="modulepreload" href="src/dive.js?v=537d9967fb">
+<link rel="modulepreload" href="src/skygl.js?v=b1bc6e0594">
+<link rel="modulepreload" href="src/mates.js?v=0f56e19774">
+<link rel="modulepreload" href="src/blanets.js?v=2c7582d04c">
+<link rel="modulepreload" href="src/identify.js?v=1088a0ca9c">
+<link rel="modulepreload" href="src/fuzzy.js?v=ac8e7aefb1">
+<link rel="modulepreload" href="src/overlay.js?v=fe45848ca8">
+<link rel="modulepreload" href="src/worlds.js?v=7622233273">
+<link rel="modulepreload" href="src/star.js?v=933d9cb5b9">
+<link rel="modulepreload" href="src/storm.js?v=9cab67f6b1">
+<link rel="modulepreload" href="src/land.js?v=da226080be">
+<link rel="modulepreload" href="src/relief.js?v=239797cd0a">
+<link rel="modulepreload" href="src/flora.js?v=94b62b40ae">
+<link rel="modulepreload" href="src/bangs.js?v=a8962b391b">
+<link rel="modulepreload" href="src/era.js?v=a117f4461b">
+<link rel="modulepreload" href="src/glow.js?v=172687e044">
 <script src="vendor/astronomy-2.1.19.min.js?v=c5e4e5d5c1"></script>
-<script type="module" src="src/main.js?v=edc87d13be"></script>
+<script type="module" src="src/main.js?v=82cb2d13e3"></script>
 </body>
 </html>

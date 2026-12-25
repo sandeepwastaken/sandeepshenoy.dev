@@ -2,8 +2,9 @@
 // solution, 1963), so the shadow, its flattened side, the ring of light, the lopsided glow, the
 // doubled stars and the color shifts all come from the same physics, and from that hole's own
 // spin and tilt. Outside the shader, lengths are in Schwarzschild radii (twice the mass).
-import { cross, unit } from './engine.js?v=cd27b04083';
-import { Worlds } from './worlds.js?v=366afecba1';
+import { cross, unit } from './engine.js?v=8dbc65ad37';
+import { Worlds } from './worlds.js?v=7622233273';
+import { Donor } from './donor.js?v=8ab9fecbc2';
 import { compileAll, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
 
 const STEPS = 84;
@@ -219,8 +220,9 @@ export class Hole {
     return Object.assign(new Hole(), { e: engine, worlds: await Worlds.create(engine) }, await compileAll(engine.gl, { pass: [FULL_VS, FS] }));
   }
   /** spin: 0 to 1. thin, puffy, jet: how much of each kind of gas. hot: the disc's peak, K. gap: where the disc ends inside, in masses. */
-  open({ at, spin = 0, thin = 0, puffy = 0, jet = 0, radio, hot = 9000, gap, outer = 34, high = 0.085, axis, system }) {
-    this.system = system;
+  async open({ donor, at, spin = 0, thin = 0, puffy = 0, jet = 0, radio, hot = 9000, gap, outer = 34, high = 0.085, axis, system }) {
+    this.system = system; if (system?.mates) { const { Star, squint } = await import('./star.js?v=933d9cb5b9'), s = this.sun ??= await Star.create(this.e), m = system.lamp; s.open({ facts: m.facts, seed: m.seed, facing: [1, 0, 0], system }); Object.assign(this.worlds, { star: s, squint }); }
+    this.giver = donor ? this.star ??= await Donor.create(this.e) : null; this.giver?.open(donor, axis);
     Object.assign(this, { at, spin: Math.min(0.998, spin), thin, puffy, jet, radio, hot, outer, high, axis }); this.budget = puffy ? 1.3 : thin || jet ? 1.6 : 2.4;
     this.inner = gap ?? innermost(this.spin);
   }
@@ -230,7 +232,7 @@ export class Hole {
     // How wide the dark disc looks (Synge, 1966).
     const sin = Math.min(1, 1.5 * Math.sqrt(3) * Math.sqrt(1 - 1 / r0) / r0), shadow = e.focal * Math.tan(Math.min(r0 < 1.5 ? 1.5 : Math.asin(sin), 1.5));
     if (lit && shadow > 1) e.boil(3);
-    gl.disable(gl.BLEND); const u = e.use(this.pass, cam); gl.uniform4fv(u.uVeil, cam.veil ?? [0, 0, 0, 0]);
+    const giver = !cam.veil && !cam.held && this.giver; gl.disable(gl.BLEND); const u = e.use(this.pass, cam); gl.uniform4fv(u.uVeil, cam.veil ?? [0, 0, 0, 0]);
     gl.uniform3fv(u.uAxis, this.axis); gl.uniform1f(u.uR0, 2 * r0); gl.uniform1f(u.uSpin, this.spin); gl.uniform1f(u.uAll, cam.held ? 1 : 0); gl.uniform2fv(u.uSlide, cam.slide ?? [0, 0]);
     const grow = cam.grow ?? 1; gl.uniform1f(u.uGrow, grow); gl.uniform1f(u.uStars, cam.held ? Math.min(1, Math.max(0, (grow - 2) / 4)) : 0); bind(gl, this.pass, 'uCrowd', 5, e.crowd ?? e.black);
     gl.uniform1f(u.uHot, this.hot); gl.uniform1f(u.uInner, this.inner); gl.uniform1f(u.uOuter, this.outer);
@@ -243,7 +245,7 @@ export class Hole {
       const T = this.hot * 0.92, a = this.axis, s = unit(cross(a, Math.abs(a[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0])); gl.uniform1f(u.uGain, (Math.exp(14388 / (0.56 * T)) - 1) / 2.2);
       gl.uniform3fv(u.uSide, s); gl.uniform3fv(u.uFront, cross(s, a)); gl.uniform3fv(u.uJetTone, [0.13, 0.36, 0.85]);
     }
-    e.full();
+    e.full(); if (giver) giver.draw(cam);
     // Whatever planets circle it: they stand far outside the gas.
     let marks = []; if (this.system && !cam.veil && !cam.held) { this.worlds.draw(cam, this.system, null, { star: false }); marks = this.worlds.marks; }
     return { marks, disc: shadow, tint: this.radio ? [1, 0.6, 0.3] : [1, 0.9, 0.78], glare: lit ? Math.max(0, 1 - shadow / 14) * (this.puffy && !this.thin ? 0.4 : 1) : 0, bloom: 1.1 };

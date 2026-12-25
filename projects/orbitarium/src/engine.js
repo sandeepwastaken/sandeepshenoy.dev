@@ -2,6 +2,7 @@
 // light into a picture. What is being looked at is a scene plugged into it; everything behind
 // that scene is the sky itself, so nothing changes back there when a journey begins.
 import { Convection } from './convection.js?v=0649119364';
+import { tune, Watch } from './tune.js?v=c7bf265e6d';
 import { compileAll, target, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
 
 // Read the map of the sky: the haze comes off by brightness, so no false color is left in the dark.
@@ -13,7 +14,7 @@ precision highp float;
 uniform sampler2D uSrc; uniform vec2 uTexel; out vec4 o;
 void main() {
   vec2 p = gl_FragCoord.xy * 2.0 * uTexel; vec3 c = vec3(0.0);
-  for (int y = -1; y <= 1; y += 2) for (int x = -1; x <= 1; x += 2) c += min(texture(uSrc, p + vec2(x, y) * uTexel).rgb, 12.0);
+  for (int y = -1; y <= 1; y += 2) for (int x = -1; x <= 1; x += 2) c += clamp(texture(uSrc, p + vec2(x, y) * uTexel).rgb, 0.0, 12.0);      // one bad point must not spread into a dark block
   o = vec4(c * 0.25, 1.0);
 }`;
 const UP = `#version 300 es
@@ -41,9 +42,18 @@ const FINISH = `#version 300 es
 precision highp float;
 uniform sampler2D uSrc, uBloom, uHeat;
 uniform vec2 uSize, uCenter;
-uniform float uGrain, uDisc, uTime, uDpr, uGlare, uHaze, uFrame, uLimb, uGlow, uExpose, uSolid;
+uniform float uSharp, uGrain, uDisc, uTime, uDpr, uGlare, uHaze, uFrame, uLimb, uGlow, uExpose, uSolid;
 uniform vec3 uTint;
+uniform vec3 uR, uU, uL, uWasR, uWasU, uWasL, uCam, uMove; uniform vec2 uTan; uniform float uBlur, uAlt, uFlat;
 out vec4 o;
+// How far what shows here slid across the picture while the shutter was open, in pixels: the point on the thing itself is
+// found, and then looked at from where the camera was.
+vec2 slid(vec2 px) {
+  vec2 v = px / uSize * 2.0 - 1.0; vec3 e = normalize(uL + uR * v.x * uTan.x + uU * v.y * uTan.y); float b = dot(uCam, e), t = -b;
+  if (uFlat < 0.5) { float q = uAlt * (2.0 + uAlt), s = b * b - q; if (s > 0.0 && b < 0.0) t = q / (sqrt(s) - b); }
+  vec3 w = t > 0.0 ? e * t + uMove : e; float z = dot(w, uWasL); if (z <= 0.0) return vec2(0.0);
+  vec2 d = (v - vec2(dot(w, uWasR), dot(w, uWasU)) / z / uTan) * 0.5 * uSize * uBlur; float l = length(d), most = uSize.y * 0.055; return d * min(1.0, most / max(l, 1e-4));
+}
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main() {
   vec2 px = gl_FragCoord.xy, d = px - uCenter;
@@ -56,6 +66,13 @@ void main() {
   bend += (vec2(textureLod(uHeat, q / 330.0 + vec2(0.6, -uTime * 0.05), 4.0).r, textureLod(uHeat, q / 390.0 + vec2(0.1, uTime * 0.043), 4.0).r) - 0.5) * 0.5;
   vec2 way = bend * (limb * 15.0 + haze * 14.0) * uDpr, split = way * 0.38 + dir * limb * 1.3 * uDpr;
   vec3 c = vec3(texture(uSrc, (px + way + split) / uSize).r, texture(uSrc, (px + way) / uSize).g, texture(uSrc, (px + way - split) / uSize).b);
+  float solid = texture(uSrc, (px + way) / uSize).a;
+  // Drawn smaller than it is shown: edges are drawn tight again, never past what lies beside them.
+  if (uSharp > 0.0) { vec2 at = (px + way) / uSize, t = 1.0 / vec2(textureSize(uSrc, 0)); vec3 n = texture(uSrc, at + vec2(0.0, t.y)).rgb, s_ = texture(uSrc, at - vec2(0.0, t.y)).rgb, e_ = texture(uSrc, at + vec2(t.x, 0.0)).rgb, w = texture(uSrc, at - vec2(t.x, 0.0)).rgb;
+    c = clamp(c + (c - (n + s_ + e_ + w) * 0.25) * uSharp, min(c, min(min(n, s_), min(e_, w))), max(c, max(max(n, s_), max(e_, w)))); }
+  if (uBlur > 0.0) { vec2 run = slid(px); float l = length(run); if (l > 0.8) {
+    vec4 sum = vec4(0.0); float n = clamp(ceil(l * 0.45), 4.0, 14.0), at = hash(px + uFrame * 3.7); for (float i = 0.0; i < n; i++) sum += min(texture(uSrc, (px + way + run * ((i + at) / n - 0.5)) / uSize), 40.0);
+    float k = smoothstep(0.8, 2.0, l); c = mix(c, sum.rgb / n, k); solid = mix(solid, sum.a / n, k); } }
   c += texture(uBloom, px / uSize).rgb * 0.11 * uGlow;
   if (uGlare > 0.0) {
     float l = r / uDpr, g = uGlare, R = uDisc / uDpr;
@@ -71,7 +88,7 @@ void main() {
   c = pow(c, vec3(1.0 / 2.2));
   c += (hash(px + uFrame * 7.1) - 0.5) * uGrain * (0.35 + c) * smoothstep(0.0, 0.1, max(c.r, max(c.g, c.b)));
   // What covers the sky hides it; what only glows lets it through.
-  float a = clamp(max(texture(uSrc, (px + way) / uSize).a, max(c.r, max(c.g, c.b))), 0.0, 1.0);
+  float a = clamp(max(solid, max(c.r, max(c.g, c.b))), 0.0, 1.0);
   o = vec4(clamp(c, 0.0, 1.0), max(a, uSolid));
 }`;
 
@@ -95,16 +112,18 @@ export class Engine {
     e.rand = e.picture(256, 256, noise(256)); e.coarse = e.picture(32, 32, noise(32));
     e.black = e.picture(1, 1, new Uint8Array(4));
     Object.assign(e, await compileAll(gl, { down: [FULL_VS, DOWN], up: [FULL_VS, UP], spread: [FULL_VS, SPREAD], finish: [FULL_VS, FINISH] }));
+    if (window.Pace?.slowContext(gl)) tune.hopeless(); e.watch = new Watch(gl);
     e.gas = await Convection.create(gl, e.coarse, (window.Pace?.level ?? 0) ? 256 : 512);
     e.none = gl.createVertexArray();
-    e.scale = (window.Pace?.level ?? 0) ? 0.55 : 0.8; e.gaps = []; e.time = 0; e.frame = 0; e.rest = 0; e.wait = 1;
-    for (let i = 0; i < 24; i++) { for (let k = 0; k < 3; k++) e.gas.draw(0.06); await idle(); }
+    e.scale = 1; e.time = 0; e.frame = 0; e.rest = 0;
+    for (let i = 0; i < 9; i++) { for (let k = 0; k < 8; k++) e.gas.draw(0.06); await idle(); }
     return e;
   }
   picture(w, h, data) {
     const gl = this.gl, t = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, t);
-    if (data.BYTES_PER_ELEMENT) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    if (data instanceof Float32Array) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.FLOAT, data);
+    else if (data.BYTES_PER_ELEMENT) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
     else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, data);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
@@ -133,23 +152,16 @@ export class Engine {
   resize(w, h, dpr) { this.cssW = w; this.cssH = h; this.dprFull = dpr; this.build(); }
   build() {
     // Each scene says how many million pixels it is worth: a Retina screen has four times as many as the eye needs for soft light.
-    const full = this.cssW * this.cssH * this.dprFull ** 2, scale = this.shown = Math.min(this.scale, this.plain ? 9 : Math.sqrt((this.budget ?? 3.4) * 1e6 / full));
+    const full = this.cssW * this.cssH * this.dprFull ** 2, scale = this.plain ? this.scale : Math.min(tune.share(this.dprFull), Math.sqrt((this.budget ?? 3.4) * 1e6 / full)); this.asked = tune.share(this.dprFull);
     const gl = this.gl, W = Math.max(8, Math.round(this.cssW * this.dprFull * scale)), H = Math.max(8, Math.round(this.cssH * this.dprFull * scale));
-    this.canvas.width = W; this.canvas.height = H;
+    // The finished picture has at least a point to every css pixel, however small it was drawn.
+    const low = !this.plain && this.dprFull * scale < Math.min(1, this.dprFull) * 0.999, w_ = low ? Math.round(this.cssW * Math.min(1, this.dprFull)) : W, h_ = low ? Math.round(this.cssH * Math.min(1, this.dprFull)) : H; this.OW = w_; this.OH = h_; if (this.canvas.width !== w_ || this.canvas.height !== h_) { this.canvas.width = w_; this.canvas.height = h_; }
+    if (this.hdr && this.W === W && this.H === H) { this.dpr = this.dprFull * scale; return; }
     this.hdr?.free(); this.mips?.forEach(m => m.free());
     this.hdr = target(gl, W, H); this.mips = [];
     for (let i = 0, w = W, h = H; i < 6; i++) { w = Math.max(2, w >> 1); h = Math.max(2, h >> 1); this.mips.push(target(gl, w, h)); }
     this.dpr = this.dprFull * scale; this.scaleOut = 1; this.W = W; this.H = H;
     this.focal = Math.min(W, H) / 2 / TAN * (this.lens ?? 1); this.tan = [W / 2 / this.focal, H / 2 / this.focal];
-  }
-  adapt(gap) {
-    if ((this.wait -= gap) > 0) { this.gaps.length = 0; return; }
-    this.gaps.push(gap);
-    // A slow machine is noticed within a dozen frames, and helped in one step rather than many.
-    if (this.gaps.length < 14 || this.gaps.length < 45 && this.gaps.slice().sort((a, b) => a - b)[7] < 0.024) return;
-    const typical = this.gaps.sort((a, b) => a - b)[this.gaps.length >> 1]; this.gaps.length = 0;
-    if (typical > 0.021 && this.shown > 0.3) { this.scale = Math.max(0.3, this.shown * Math.max(0.6, Math.min(0.88, Math.sqrt(0.0165 / typical)))); this.top = true; this.build(); this.wait = 0.5; }
-    else if (typical < 0.0172 && this.scale < 1 && this.shown >= this.scale && !this.top) { this.scale = Math.min(1, this.scale * 1.12); this.build(); this.wait = 0.8; }
   }
   /** Turn a program on and tell it where the camera is. */
   use(p, cam) {
@@ -165,18 +177,21 @@ export class Engine {
     if (u.uFocal) gl.uniform1f(u.uFocal, this.focal);
     return u;
   }
+  /** The world under the camera has turned: where the camera last was turns with it. */
+  carry(go) { const l = this.last; if (l) this.last = { ...l, C: go(l.C), right: go(l.right), up: go(l.up), look: go(l.look) }; }
   full() { this.gl.bindVertexArray(this.none); this.gl.drawArrays(this.gl.TRIANGLES, 0, 3); }
   /** One still picture of a scene on black, through a long lens. take() must copy it at once. */
   portrait(scene, cam, size, lens, take) {
     const was = [this.cssW, this.cssH, this.dprFull, this.scale];
-    this.plain = true; this.lens = lens; this.scale = 1; this.resize(size, size, 1); this.wait = 1;
+    this.plain = true; this.lens = lens; this.scale = 1; this.resize(size, size, 1);
     for (let i = 0; i < 2; i++) this.render(scene, cam, 0.001);
     const out = take(this.canvas);
-    this.plain = false; this.lens = 1; this.scale = was[3]; this.resize(...was.slice(0, 3)); this.wait = 1;
+    this.plain = false; this.lens = 1; this.scale = was[3]; this.resize(...was.slice(0, 3)); tune.hush(0.5);
     return out;
   }
   /** Draw something soft and costly at part of the size. While the camera rests, frames are averaged, so its grain melts away. */
   soft(cam, part, draw, average = true) {
+    part *= tune.soft;
     const gl = this.gl, was = [this.W, this.H, this.focal, this.dpr], w = Math.max(8, Math.round(this.W * part)), h = Math.max(8, Math.round(this.H * part));
     if (this.low?.w !== w || this.low?.h !== h) { this.low?.free(); this.low = target(gl, w, h); this.lowKey = null; }
     const key = [...cam.n, ...cam.look, Math.log(cam.alt)], k = this.lowKey, moved = !k || this.lowOf !== draw.of ? 9 : Math.hypot(...key.map((v, i) => v - k[i])); this.lowKey = key; this.lowOf = draw.of;
@@ -189,7 +204,7 @@ export class Engine {
   }
   add() { const gl = this.gl; gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE); }
   boil(every) {
-    if (this.frame % every) return;
+    if (this.frame % (every * (this.plain ? 1 : tune.boil))) return;
     this.gas.step(Math.min(0.07, this.rest)); this.rest = 0;
     this.toHdr();
   }
@@ -198,9 +213,10 @@ export class Engine {
   /** cam: { n: from the thing to the camera, right, up, look, alt (in the scene's own unit), far (parsecs) } */
   render(scene, cam, dt) {
     if (this.lost) return;
-    if (!this.plain && (scene.budget ?? 3.4) !== this.budget) { this.budget = scene.budget ?? 3.4; if (this.cssW) this.build(); this.wait = Math.max(this.wait, 0.4); }
+    if (!this.plain && ((scene.budget ?? 3.4) !== this.budget || tune.share(this.dprFull) !== this.asked)) { this.budget = scene.budget ?? 3.4; if (this.cssW) { this.build(); tune.hush(0.3); } }
+    if (!this.plain) this.watch.begin();
     const gl = this.gl, W = this.W, H = this.H;
-    this.adapt(dt); this.time += dt; this.frame++; this.rest += dt;
+    this.time += dt; this.frame++; this.rest += dt;
     this.toHdr(); gl.disable(gl.BLEND); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     // The scene draws, and says how the eyepiece should treat it.
     const seen = scene.draw(cam, dt), { disc = 0, tint = [1, 1, 1], glare = 0, haze = 0, limb = 0, bloom = 1, exposure = 1 } = seen;
@@ -220,16 +236,19 @@ export class Engine {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     gl.disable(gl.BLEND);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); const OW = this.OW, OH = this.OH, big = OW / W; gl.viewport(0, 0, OW, OH);
     const F = this.finish, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], k = -dot(cam.look, cam.n);
     gl.useProgram(F.p);
     bind(gl, F, 'uSrc', 0, this.hdr.tex); bind(gl, F, 'uBloom', 1, this.mips[0].tex); bind(gl, F, 'uHeat', 2, this.gas.temperature);
     const cy = k > 0.05 ? -dot(cam.up, cam.n) / k : -50, cx = k > 0.05 ? -dot(cam.right, cam.n) / k : 0;
-    gl.uniform2f(F.u.uSize, W, H); gl.uniform2f(F.u.uCenter, W / 2 + this.focal * cx, H / 2 + this.focal * cy);
-    gl.uniform1f(F.u.uGrain, this.plain ? 0 : 0.016); gl.uniform1f(F.u.uDisc, Math.min(disc, 1e5)); gl.uniform1f(F.u.uTime, this.time); gl.uniform1f(F.u.uDpr, this.dpr);
+    gl.uniform2f(F.u.uSize, OW, OH); gl.uniform1f(F.u.uSharp, big > 1.04 ? Math.min(0.75, (big - 1) * 1.1) : 0); gl.uniform2f(F.u.uCenter, OW / 2 + this.focal * cx * big, OH / 2 + this.focal * cy * big);
+    const C = cam.n.map(v => v * (cam.alt + (cam.flat ? 0 : 1))), last = this.last, moved = !this.plain && cam.blur > 0 && last?.thing === cam.thing; gl.uniform1f(F.u.uBlur, moved ? cam.blur : 0);
+    if (moved) { gl.uniform3fv(F.u.uR, cam.right); gl.uniform3fv(F.u.uU, cam.up); gl.uniform3fv(F.u.uL, cam.look); gl.uniform3fv(F.u.uWasR, last.right); gl.uniform3fv(F.u.uWasU, last.up); gl.uniform3fv(F.u.uWasL, last.look); gl.uniform3fv(F.u.uCam, C); gl.uniform3fv(F.u.uMove, C.map((v, i) => v - last.C[i])); gl.uniform2f(F.u.uTan, ...this.tan); gl.uniform1f(F.u.uAlt, cam.alt); gl.uniform1f(F.u.uFlat, cam.flat ? 1 : 0); }
+    if (!this.plain) this.last = { C, right: cam.right, up: cam.up, look: cam.look, thing: cam.thing };
+    gl.uniform1f(F.u.uGrain, this.plain ? 0 : 0.016); gl.uniform1f(F.u.uDisc, Math.min(disc * big, 1e5)); gl.uniform1f(F.u.uTime, this.time); gl.uniform1f(F.u.uDpr, this.dpr * big);
     gl.uniform1f(F.u.uGlare, glare); gl.uniform1f(F.u.uHaze, haze); gl.uniform1f(F.u.uLimb, limb); gl.uniform1f(F.u.uGlow, bloom); gl.uniform1f(F.u.uExpose, exposure);
     gl.uniform1f(F.u.uSolid, this.plain ? 1 : 0); gl.uniform1f(F.u.uFrame, this.frame % 61); gl.uniform3fv(F.u.uTint, tint);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.drawArrays(gl.TRIANGLES, 0, 3); if (!this.plain) this.watch.end();
     return seen;
   }
 }

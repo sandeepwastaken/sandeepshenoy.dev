@@ -154,7 +154,7 @@ export function bindInput(el, view, hooks) {
       const [a, b] = [...pointers.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
       const step = Math.log(Math.max(10, d) / Math.max(10, pinch.last)); pinch.last = d;
-      if (hooks.dive.on) { hooks.dive.zoom(step); pinch.fov = view.fov; pinch.d = d; return; }
+      if (hooks.dive.on) { hooks.dive.zoom(step, (a.x + b.x) / 2, (a.y + b.y) / 2 + oy()); pinch.fov = view.fov; pinch.d = d; return; }
       const want = pinch.fov * pinch.d / Math.max(10, d);
       if (want < view.minFov && step > 0) hooks.onDeeper(step);
       hooks.zoomTo(want, (a.x + b.x) / 2, (a.y + b.y) / 2 + oy());
@@ -182,14 +182,14 @@ export function bindInput(el, view, hooks) {
     view.anim = null;
     hooks.at = [e.clientX, e.clientY + oy()];
     const k = Math.exp(Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY), 120) * (e.ctrlKey ? 0.01 : 0.0016));
-    if (hooks.dive.on) return hooks.dive.zoom(-Math.log(k));
+    if (hooks.dive.on) return hooks.dive.zoom(-Math.log(k), e.clientX, e.clientY + oy());
     if (k < 1 && view.fov <= view.minFov * 1.002) return hooks.onDeeper(-Math.log(k));
     hooks.zoomTo(view.fov * k, e.clientX, e.clientY + oy());
   }, { passive: false });
 
   el.addEventListener('contextmenu', e => { if (hooks.dive.on) e.preventDefault(); });
   el.addEventListener('dblclick', e => {
-    if (hooks.dive.on) return;
+    if (hooks.dive.on) return hooks.onDoubleSpace(e.clientX, e.clientY + oy());
     const d = view.unproject(e.clientX, e.clientY + oy());
     hooks.onDouble(d);
   });

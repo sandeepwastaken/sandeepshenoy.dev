@@ -87,8 +87,6 @@ export class Overlay {
     let selPos = null;
     if (sel) selPos = this.objScreen(view, sky, cat, sel);
 
-    if (st.layers.azgrid) this.azGrid(view, fov);
-    if (st.layers.eqgrid) this.eqGrid(view, sky, fov);
     if (st.layers.lines && st.dayDim < 0.7) this.figures(view, sky, cat, fov);
     if (st.layers.ground) this.horizon(view);
 
@@ -124,7 +122,7 @@ export class Overlay {
     if (st.layers.dsos && dayDim < 0.7) {
       const magLim = fov > 100 ? 4.5 : fov > 50 ? 6 : fov > 20 ? 8 : 12;
       for (const d of cat.dsos) {
-        if (d.extra ? fov > 75 && !/^(Sgr|M87|Cygnus)/.test(d.id) : (d.mag ?? 9) > magLim && fov > 20) continue;
+        if (d.lots ? fov > 26 : d.extra ? fov > 75 && !/^(Sgr|M87|Cygnus)/.test(d.id) : (d.mag ?? 9) > magLim && fov > 20) continue;
         const s = this.eq(view, sky, d.v, 10);
         if (!s) continue;
         const size = this.dsoSize(d, view);
@@ -136,7 +134,7 @@ export class Overlay {
         if (d === sel) continue;
         if (fov < 70 || d.extra || (d.mag ?? 9) < 4.6) {
           const messier = d.id.startsWith('M ');
-          const text = d.extra || !d.name ? d.id : messier ? (fov < 40 ? `${d.id} ${d.name}` : d.id) : d.name;
+          const text = d.lots ? d.name || d.id : d.extra || !d.name ? d.id : messier ? (fov < 40 ? `${d.id} ${d.name}` : d.id) : d.name;
           this.label(text, s[0] + size * 0.75, s[1] - size * 0.2, '500 11.5px Inter, sans-serif', C.dso, { dx: 5, dy: 4 });
         }
       }
@@ -187,6 +185,13 @@ export class Overlay {
     if (sel && selPos) { this.hits.push([selPos.x, selPos.y, Math.max(12, selPos.r), sel, 3]); this.targetMarker(selPos, sel, cat); }
   }
 
+  /** Names over a sky seen from somewhere else. rows: { x, y, r, text, obj, tone, ring } */
+  roam(rows, reserved, lines, sel) {
+    const g = this.g; g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.clearRect(0, 0, this.W, this.H); this.boxes = (reserved ?? []).slice(); this.hits = []; this.cover = null; g.textBaseline = 'alphabetic';
+    if (lines?.length) { g.strokeStyle = C.line; g.lineWidth = 1.1; g.beginPath(); for (const [x, y, X, Y] of lines) { const l = Math.hypot(X - x, Y - y), k = Math.min(0.32, 9 / l); if (l < 6 || l > this.W * 1.5) continue; g.moveTo(x + (X - x) * k, y + (Y - y) * k); g.lineTo(X - (X - x) * k, Y - (Y - y) * k); } g.stroke(); }
+    if (sel) { g.strokeStyle = 'rgba(238, 226, 204, 0.8)'; g.lineWidth = 1.2; g.beginPath(); g.arc(sel.x, sel.y, Math.max(12, sel.r + 6), 0, Math.PI * 2); g.stroke(); this.label(sel.text, sel.x + Math.max(12, sel.r * 0.75), sel.y, '500 13px Inter, sans-serif', C.target, { dx: 7, dy: 4, force: true }); this.hits.push([sel.x, sel.y, Math.max(16, sel.r), sel.obj, 70]); }
+    for (const m of rows) { if (m.big && rows.some(q => q !== m && q.told && Math.abs(q.x - m.x) < 130 && Math.abs(q.y - m.y) < 26)) continue; m.told = m.big; if (m.obj) this.hits.push([m.x, m.y, Math.max(12, m.r), m.obj, m.world ? 60 : 1]); if (sel && m.obj && m.obj === sel.obj) continue; if (m.world && m.r < 5) { g.strokeStyle = 'rgba(200, 214, 240, 0.4)'; g.lineWidth = 1; g.beginPath(); g.arc(m.x, m.y, 9, 0, Math.PI * 2); g.stroke(); } const q = Math.min(m.r, 200) * 0.72; this.label(m.text, m.x + (m.big ? 0 : Math.max(m.world ? 9 : 3, q)), m.y - (m.world ? Math.max(3, q) : 0), m.big ? 'italic 17px "Instrument Serif", serif' : '500 12.5px Inter, sans-serif', m.big ? 'rgba(214, 226, 250, 0.95)' : m.world ? 'rgba(226, 233, 248, 0.92)' : C[m.tone ?? 'star'], m.big ? { align: 'center', dy: -14 } : { dx: 5, dy: -2 }); }
+  }
   /** A neighbor of the world being visited. */
   worldMark(m) {
     const x = m.x * this.W, y = m.y * this.H, g = this.g;
@@ -293,77 +298,6 @@ export class Overlay {
     return fov > 120 ? 30 : fov > 60 ? 15 : fov > 25 ? 10 : fov > 10 ? 5 : fov > 4 ? 2 : fov > 1.5 ? 1 : fov > 0.6 ? 0.5 : fov > 0.25 ? 0.25 : 0.1;
   }
 
-  azGrid(view, fov) {
-    const g = this.g, step = this.gridStep(fov);
-    g.strokeStyle = C.az; g.lineWidth = 1; g.beginPath();
-    const was = this.ground; this.ground = false;
-    const res = Math.max(0.02, Math.min(2, step / 5));
-    const span = Math.min(180, view.reach() * 1.3 + step);
-    const lo = Math.max(-89.9, view.alt - span), hi = Math.min(89.9, view.alt + span);
-    const nearPole = hi > 89 || lo < -89;
-    const azSpan = nearPole ? 180 : Math.min(180, span / Math.max(0.02, Math.cos(Math.max(Math.abs(lo), Math.abs(hi)) * DEG)));
-    const a0 = Math.floor((view.az - azSpan) / step) * step, a1 = view.az + azSpan;
-    for (let alt = Math.ceil(lo / step) * step; alt <= hi; alt += step) {
-      if (Math.abs(alt) > 89.95) continue;
-      const pts = [], dA = res / Math.max(0.02, Math.cos(alt * DEG));
-      for (let az = a0; az <= a1 + 1e-9; az += dA) pts.push(horFromAzAlt(az, alt));
-      this.strokeHor(view, pts);
-    }
-    const azStep = step * (fov > 60 ? 1.5 : 1);
-    for (let az = Math.floor(a0 / azStep) * azStep; az < Math.min(a0 + 360, a1 + azStep); az += azStep) {
-      const pts = [];
-      for (let alt = lo; alt <= hi + 1e-9; alt += res) pts.push(horFromAzAlt(az, alt));
-      this.strokeHor(view, pts);
-    }
-    g.stroke();
-    this.ground = was;
-    // labels along the vertical through the view centre
-    for (let alt = Math.ceil(lo / step) * step; alt <= hi; alt += step) {
-      const p = view.project(horFromAzAlt(view.az, alt), this.p);
-      if (p[2] < 0 || p[1] < 30 || p[1] > this.H - 30) continue;
-      this.label(`${fmtNum(alt)}°`, p[0], p[1], '500 11px Inter, sans-serif', C.azLab, { dx: 4, dy: -3 });
-    }
-  }
-
-  eqGrid(view, sky, fov) {
-    const g = this.g, step = this.gridStep(fov);
-    const raStep = fov > 60 ? 30 : fov > 25 ? 15 : step * 1.5;
-    g.strokeStyle = C.eq; g.lineWidth = 1; g.beginPath();
-    const was = this.ground; this.ground = false;
-    const res = Math.max(0.02, Math.min(2, step / 5));
-    const c = sky.toEqj(view.f);
-    const cDec = Math.asin(c[2]) * RAD, cRa = (Math.atan2(c[1], c[0]) * RAD + 360) % 360;
-    const span = Math.min(180, view.reach() * 1.3 + step);
-    const lo = Math.max(-89.9, cDec - span), hi = Math.min(89.9, cDec + span);
-    const nearPole = hi > 89 || lo < -89;
-    const raSpan = nearPole ? 180 : Math.min(180, span / Math.max(0.02, Math.cos(Math.max(Math.abs(lo), Math.abs(hi)) * DEG)));
-    const r0 = Math.floor((cRa - raSpan) / raStep) * raStep, r1 = cRa + raSpan;
-    for (let dec = Math.ceil(lo / step) * step; dec <= hi; dec += step) {
-      if (Math.abs(dec) > 89.95) continue;
-      const pts = [], dR = res / Math.max(0.02, Math.cos(dec * DEG));
-      for (let ra = r0; ra <= r1 + 1e-9; ra += dR) pts.push(sky.toHor(vecFromRaDec(ra, dec)));
-      this.strokeHor(view, pts);
-    }
-    for (let ra = r0; ra < Math.min(r0 + 360, r1 + raStep); ra += raStep) {
-      const pts = [];
-      for (let dec = lo; dec <= hi + 1e-9; dec += res) pts.push(sky.toHor(vecFromRaDec(ra, dec)));
-      this.strokeHor(view, pts);
-    }
-    g.stroke();
-    this.ground = was;
-    for (let ra = r0; ra < Math.min(r0 + 360, r1 + raStep); ra += raStep) {
-      const s = this.eq(view, sky, vecFromRaDec(ra, cDec), -20, false);
-      if (!s) continue;
-      const h = (((ra % 360) + 360) % 360) / 15;
-      const txt = Math.abs(h - Math.round(h)) < 1e-6 ? `${Math.round(h) % 24}h` : `${Math.floor(h)}h${String(Math.round((h % 1) * 60)).padStart(2, '0')}m`;
-      this.label(txt, s[0], s[1], '500 11px Inter, sans-serif', C.eqLab, { dx: 4, dy: 12 });
-    }
-    for (let dec = Math.ceil(lo / step) * step; dec <= hi; dec += step) {
-      const s = this.eq(view, sky, vecFromRaDec(cRa, dec), -20, false);
-      if (!s) continue;
-      this.label(`${dec > 0 ? '+' : dec < 0 ? '−' : ''}${fmtNum(Math.abs(dec))}°`, s[0], s[1], '500 11px Inter, sans-serif', C.eqLab, { dx: 4, dy: -3 });
-    }
-  }
 
   jupiterMoons(view, sky, sel) {
     const g = this.g;

@@ -1,8 +1,9 @@
 // Things made of many lights: star clusters, nebulae, and the resolved stars of galaxies.
 // Lengths are in the object's own radius.
-import { compileAll, bind } from './gpu.js?v=4347bdabb9';
-import { rng, cross, unit } from './engine.js?v=cd27b04083';
-import { blackbody } from './physics.js?v=67a626209c';
+import { compileAll, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
+import { rng, cross, unit } from './engine.js?v=8dbc65ad37';
+import { FS as SMOKE, load, paint } from './smoke.js?v=913c30258a';
+import { blackbody } from './physics.js?v=6eb61a9070';
 
 const VS = `#version 300 es
 precision highp float;
@@ -88,11 +89,11 @@ export function cluster(o, next) {
 }
 
 /* ---------- nebulae ---------- */
-const GAS = { oxygen: [0.16, 0.86, 0.72], hydrogen: [1, 0.24, 0.25], nitrogen: [1, 0.18, 0.1], sulfur: [0.85, 0.3, 0.12], electrons: [0.45, 0.62, 1], helium: [0.35, 0.5, 1] };
-const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+export const GAS = { oxygen: [0.16, 0.86, 0.72], hydrogen: [1, 0.24, 0.25], nitrogen: [1, 0.18, 0.1], sulfur: [0.85, 0.3, 0.12], electrons: [0.45, 0.62, 1], helium: [0.35, 0.5, 1] };
+export const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 
 /** Filaments: fast thin gas pushing slow dense gas breaks it into a cage of threads. */
-function cage(L, next, { cells, shape, tint, count, bright, size, fray }) {
+export function cage(L, next, { cells, shape, tint, count, bright, size, fray }) {
   const seeds = Array.from({ length: cells }, () => onSphere(next)), near = seeds.map(() => 0.86 + 0.28 * next());
   for (let i = 0; i < count; i++) {
     let p = onSphere(next);
@@ -108,7 +109,7 @@ function cage(L, next, { cells, shape, tint, count, bright, size, fray }) {
   }
 }
 /** A star-forming cloud is clumps of clumps of clumps, down to the smallest scale seen. */
-function clumps(next, levels, spread) {
+export function clumps(next, levels, spread) {
   let pts = [[0, 0, 0]], s = spread;
   for (const k of levels) {
     const out = [];
@@ -134,7 +135,10 @@ export function nebula(o, next) {
     cage(L, next, { cells: 110, count: 11000, bright: 0.022, size: 0.01, fray: 0.17, shape: (p, r) => shape(p, r * 0.72), tint: (r, n, k, id) => mix(GAS.nitrogen, GAS.oxygen, id * 0.8) });
     for (const p of clumps(next, [9, 6, 5, 4, 4], 0.3)) { const r = Math.hypot(...p); if (r < 0.8) L.add(p[0] * 1.1, p[1] * 0.8, p[2] * 0.8, GAS.electrons, 0.0021 * (1.2 - r), 0.03 + 0.1 * next()); }   // light of electrons in the pulsar's wind
     L.add(0, 0, 0, [0.7, 0.8, 1], 0.5);
-  } else {                                                     // star-forming regions
+  } else if (o.type !== 'rn') {                                // star-forming regions: the stars, and gas for their light to carve
+    for (let i = 0; i < (o.count ?? 260); i++) { const d = onSphere(next), r = 0.55 * next() ** 1.7, s = starOf(next, 0.003, 0.5); L.add(d[0] * r, d[1] * r, d[2] * r, colorOf(s.T), Math.min(1.6, Math.pow(s.L, 0.5) * 0.014)); }
+    return { lights: L, dark, gas: 'region' };
+  } else {
     const pts = clumps(next, [8, 6, 6, 6, 5, 3], 0.42), hollow = o.hollow ?? 0.3, blue = o.type === 'rn';
     const mood = Array.from({ length: 8 * 36 }, () => 0.25 + 1.9 * next() ** 2.2), group = pts.length / mood.length;
     pts.forEach((p, i) => {
@@ -158,7 +162,7 @@ let forge, tasks = 0; const waiting = new Map();
 /** Build something big on another thread. */
 export function make(kind, object, seed, light) {
   if (!forge) {
-    forge = new Worker(new URL('./forge.js?v=581d4f15d1', import.meta.url), { type: 'module' });
+    forge = new Worker(new URL('./forge.js?v=dae9b0255d', import.meta.url), { type: 'module' });
     forge.onmessage = ({ data }) => { waiting.get(data.id)?.(data); waiting.delete(data.id); };
   }
   return new Promise((yes, no) => { const id = ++tasks; waiting.set(id, yes); forge.onerror = e => no(new Error(e.message)); forge.postMessage({ id, kind, object, seed, light }); });
@@ -170,12 +174,12 @@ export const FLAT = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
 export function frameOf(z) { const x = unit(cross(Math.abs(z[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0], z)), y = cross(z, x); return new Float32Array([...x, ...y, ...z]); }
 
 export class Cloud {
-  static async create(e) { return Object.assign(new Cloud(), { e }, await compileAll(e.gl, { pass: [VS, FS] })); }
+  static async create(e) { return Object.assign(new Cloud(), { e }, await compileAll(e.gl, { pass: [VS, FS], smoke: [FULL_VS, SMOKE] })); }
   async open({ object, at, seed, axis }) {
-    const made = await make('cloud', object, seed);
+    const made = await make('cloud', object, seed, (window.Pace?.level ?? 0) > 0);
     this.e.scrap(this.lights?.vao); this.e.scrap(this.dark?.vao);
     this.at = at; this.frame = axis ? frameOf(axis) : FLAT; this.gain = object.gain ?? 1;
-    this.lights = upload(this.e, made.lights); this.dark = made.dark ? upload(this.e, made.dark) : null;
+    this.lights = upload(this.e, made.lights); this.dark = made.dark ? upload(this.e, made.dark) : null; if (this.gas) this.e.gl.deleteTexture(this.gas.tex); this.gas = made.gas ? { ...made.gas, bytes: null, tex: load(this.e.gl, made.gas) } : null; this.look = object.look ?? seed % 5;
   }
   lightsPass(cam, set, { gain = 1, dark = false, turn = 0, frame = this.frame } = {}) {
     const e = this.e, gl = e.gl, u = e.use(this.pass, cam);
@@ -187,6 +191,7 @@ export class Cloud {
   }
   draw(cam) {
     const e = this.e;
+    if (this.gas) { const draw = () => paint(e, this.smoke, cam, this.gas, this.frame, this.look, this.gain); draw.of = this; const near = Math.min(1, Math.max(0, cam.alt / 1.1)); this.lightsPass(cam, this.lights, { gain: this.gain }); if (e.plain) draw(); else e.soft(cam, 0.5, draw); return { bloom: 0.8, exposure: 0.62 + 0.38 * near }; }
     this.lightsPass(cam, this.lights, { gain: this.gain });
     if (this.dark) this.lightsPass(cam, this.dark, { dark: true, gain: 1 });
     return { bloom: 1, exposure: this.dark && !e.plain ? 0.3 + 0.7 * Math.min(1, cam.alt / 2) : 1 };
