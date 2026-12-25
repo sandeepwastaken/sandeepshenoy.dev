@@ -2,11 +2,12 @@
 // travels along with. It can circle a thing from its ground out to the edge of everything, fly where it is steered, or stand.
 import { cross, unit, TAN } from './engine.js?v=8dbc65ad37';
 import { PC_KM } from './physics.js?v=6eb61a9070';
-import { visitOf, worldOf } from './visit.js?v=a4e76297a2';
+import { visitOf, worldOf } from './visit.js?v=2542e24912';
 import { MILKY } from './cosmos.js?v=05f9d1543f';
 import { here, enter, beside } from './universe.js?v=0aa567a5f6';
 import { R as SHELL } from './many.js?v=035b858598';
 import { Rubble } from './rubble.js?v=53f5847dbd';
+import { homeOf } from './hearts.js?v=60aca8c0bb';
 import { AXES, LAYERS, local, nebulae } from './endless.js?v=8ec3379857';
 
 export const FAR = 7e11, RIM = SHELL * 1e6;      // parsecs: far enough to hold a crowd of universes in view; and the edge of one
@@ -41,8 +42,10 @@ export class Roam {
     if (o.kind === 'sun') return { S: [0, 0, 0], k: [0, 0, 0] };
     if (o.kind === 'planet' || o.kind === 'moon') return { S: [0, 0, 0], k: visitOf(o, this.ctx()).open.body.p };
     if (o.kind === 'star') { const i = this.cosmos.indexOf.get(o); if (i !== undefined) return { S: [...this.cosmos.starAt.subarray(i * 3, i * 3 + 3)], k: [0, 0, 0] }; const v = o.v ?? this.cat.starPos.subarray(o.i * 3, o.i * 3 + 3), d = o.dist > 0 && o.dist < 9e4 ? o.dist : 500; return { S: [...v].map(x => x * d), k: [0, 0, 0] }; }
-    const d = o.deep?.pc ?? 1; return { S: [...o.v].map(x => x * d), k: [0, 0, 0] };
+    const home = this.homeOf(o); if (home) return this.place(home); const d = o.deep?.pc ?? 1; return { S: [...o.v].map(x => x * d), k: [0, 0, 0] };
   }
+  /** The galaxy round a giant black hole. One that no list holds is kept in mind while one is about. */
+  homeOf(o) { const g = homeOf(o, this.cat); if (g?.nest && !(this.homes ??= []).includes(g)) { this.homes.unshift(g); this.homes.length = Math.min(this.homes.length, 16); } return g; }
   /** Another galaxy the camera is in or over is filled with stars the way ours is: its disc is laid on the plan of ours. */
   settleHost(o, at) {
     const v = visitOf(o, this.ctx()); if (v?.scene !== 'galaxy') return; const G = this.place(o).S, n = v.open.axis, u = square([0.3, 0.8, 0.5], n), w = cross(n, u), H = { o, G, r: o.deep.r, n, u, w }; this.host = H; if (Array.isArray(at) && at.length === 2) this.moor(at); else this.anchor(at ?? this.P);
@@ -328,7 +331,7 @@ export class Roam {
       else if (deep > 0.3) { const p = this.inner(P); for (const r of C.grownRows ?? []) { const d = Math.hypot(r[0] - p[0], r[1] - p[1], r[2] - p[2]); if (d < near) take(d, null, () => this.settler(r)); } }
       this.starGap = near; let big = null, share = 0;      // what looms largest, for its size
       this.adrift = out < MILKY.r * 1.5 ? nebulae(P) : deep > 0.3 ? nebulae(this.inner(P)).map(o => this.moved(o)) : [];
-      for (const list of here.ours ? [this.cat.dsos, this.cat.wonders ?? [], this.adrift] : [this.adrift]) for (const o of list) { if (!o.deep?.pc || o.type === 'lens' || o.quiet) continue; const d = Math.hypot(o.v[0] * o.deep.pc - P[0], o.v[1] * o.deep.pc - P[1], o.v[2] * o.deep.pc - P[2]), r = o.deep.r ?? (o.type === 'ns' ? 1e-9 : (o.deep.mass ?? 1e8) * 5e-12); if (r / d > share) { share = r / d; big = { o, d, r }; } }
+      for (const list of here.ours ? [this.cat.dsos, this.cat.wonders ?? [], this.homes ?? [], this.adrift] : [this.adrift]) for (const o of list) { if (!o.deep?.pc || o.type === 'lens' || o.quiet) continue; const d = Math.hypot(o.v[0] * o.deep.pc - P[0], o.v[1] * o.deep.pc - P[1], o.v[2] * o.deep.pc - P[2]), r = o.deep.r ?? (o.type === 'ns' ? 1e-9 : (o.deep.mass ?? 1e8) * 5e-12); if (r / d > share) { share = r / d; big = { o, d, r }; } }
       let g = null; if (out > MILKY.r * 1.5 && !(this.pivot && Math.exp(this.L) > 3e8 * PC_KM)) { g = C.nearestGalaxy(P.map(v => v / 1e6)); if (g) { const o = g.tile ? C.islandAt(g.tile, g.id) : C.realObject(g.real), d = g.d * 1e6; if (o.deep.r / d > share) { share = o.deep.r / d; big = { o, d, r: o.deep.r }; } near = Math.min(near, d); } near = Math.min(near, Math.max(out - MILKY.r * 0.6, 200)); if (!g) near = Math.min(near, Math.max(1e8, Math.abs(len(P) - RIM))); }
       if (big && !this.host && share > 0.3 && /^(s|e|i|sd|s0|g)$/.test(big.o.type)) this.settleHost(big.o);
       let o = share > 0.004 && big ? big.o : null; if (who && near < 0.03 && (!(share > 0.2) || this.host) || !o && who && near < 0.06) o = who.o ?? who.make(); if (big && share > 0.004) near = Math.min(near, Math.max(big.d - big.r * 0.4, big.r * (deep > 0.3 ? 0.002 : 0.05))); this.gapPc = near;

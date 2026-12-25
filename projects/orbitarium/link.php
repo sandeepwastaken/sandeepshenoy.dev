@@ -1,6 +1,6 @@
 <?php
 // Shared by place.php and shot.php: which link this is, and where its picture is kept.
-const LINK_KEYS = ['u', 'near', 'b', 'at', 'from', 'look', 'reach', 'post', 'as', 't'];
+const LINK_KEYS = ['u', 'near', 'b', 'at', 'from', 'look', 'reach', 'post', 'in', 'as', 't'];
 const SHOTS = __DIR__ . '/shots';
 
 /** The parts of the address that say where one is, always in the same order. */

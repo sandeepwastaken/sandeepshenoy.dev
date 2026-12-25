@@ -49,6 +49,7 @@ python3 tools/build-web.py grow <work folder> && python3 tools/build-web.py pack
 | `src/star.js`, `src/convection.js` | Star surfaces: rising, crowding, splitting cells of gas |
 | `src/worlds.js`, `src/system.js`, `src/ground.js`, `src/jets.js` | Planets and moons, their orbits, the faces of worlds nobody has mapped, and the blown weather of gas giants |
 | `src/hole.js`, `src/lens.js` | Rays followed through curved space, and galaxy clusters that bend light |
+| `src/hearts.js` | How each giant black hole is fed, which decides its look, and the galaxy built around it |
 | `src/galaxy.js`, `src/cloud.js`, `src/forge.js` | Galaxies, clusters and nebulae, grown on a worker |
 | `src/small.js` | Moons, dwarf planets, asteroids and comets of our own system, and comet tails |
 | `src/craft.js` | Space stations, telescopes and probes as real meshes with shadows, where they are, and every tracked satellite |

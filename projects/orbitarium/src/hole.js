@@ -14,6 +14,7 @@ precision highp float;
 uniform vec3 uRight, uUp, uLook, uN, uAxis;
 uniform vec2 uTan, uSize;
 uniform float uHigh, uTrap, uLit, uR0, uSpin, uTime, uHot, uInner, uOuter, uFocal, uGain, uPuffy, uThin, uRadio, uJet;
+uniform float uWind, uClump, uFat; uniform vec2 uWarp; uniform vec3 uArms, uLane, uTone;
 uniform sampler2D uBack, uHeat, uCrowd; uniform vec2 uSlide; uniform float uAll, uGrow, uStars;
 out vec4 o;
 const float PI = 3.14159265, REACH = 420.0;
@@ -32,7 +33,7 @@ vec2 swirl(float r, float a, float omega, float blur, bool fine) {
   float l = log(r), power = 0.0; omega /= 1.0 + 2.5 * abs(omega); vec2 s = vec2(0.0);
   for (int i = 0; i < 2; i++) {
     float c = uTime / 6.0 + float(i) * 0.5, t = (fract(c) - 0.5) * 6.0, turn = floor(c) * 0.37 + float(i) * 0.21, share = 1.0 - abs(fract(c) * 2.0 - 1.0);
-    float x = (a - omega * t * 5.0 + l * 1.35) / (2.0 * PI) + turn, y = l + turn * 1.7;
+    float x = (a - omega * t * 5.0 + l * uWind) / (2.0 * PI) + turn, y = l + turn * 1.7;
     float broad = heatAt(vec2(x, y * 0.36), 0.36, blur), mid = heatAt(vec2(x * 2.0 + broad * 0.22, y * 0.9 + broad * 0.3 + 0.4), 0.9, blur), g = broad * 0.8 + mid * 0.75;
     if (fine) {
       float small = heatAt(vec2(x * 5.0 + mid * 0.4, y * 2.3 + mid * 0.5 + 0.7), 2.3, blur);
@@ -57,6 +58,8 @@ float arc(float m, float dm, float h) {
   return -atan(L * t, s2 * cos(J * h) - m * dm * t);
 }
 
+// How far the middle of the disc is lifted out of the hole's own equator there (as a cosine). Near the hole its spin has pulled it flat.
+float lift(float w, float a) { float r = 1.0 / max(w, 1e-4), s = smoothstep(uInner * 1.6, uOuter * 1.1, r); return uWarp.x * s * (cos(a - uWarp.y * log(r / uInner)) + 0.22 * cos(2.0 * a + 1.3)); }
 float blackT(float r) { return uHot * pow(uInner / r, 0.75) * pow(max(1.0 - sqrt(uInner / r) * 0.985, 0.0), 0.25) * 2.05; }
 // The jets: one from each pole. Magnetic field lines, wound up by the spinning hole, fling gas out along them,
 // so what shines is a hollow, widening tube of twisted strands. Out there space is all but flat, and each ray is
@@ -123,7 +126,7 @@ void main() {
   // Rays that pass wide hardly bend, and need fewer, longer steps.
   float h0 = mix(0.105, 0.25, smoothstep(9.0, 34.0, sqrt(max(K, 0.0)))) / sqrt(max(K, 0.0) + 3.0), hole = 1.0 / (1.0 + sqrt(1.0 - A * A));
   vec3 col = vec3(0.0); float left = 1.0; bool gone = false, out1 = false;
-  float jump = hash(gl_FragCoord.xy) ;
+  float jump = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + 0.3 * hash(gl_FragCoord.xy));      // neighbors start evenly apart, which the eye reads as smooth, not as grit
   for (int i = 0; i < ${STEPS}; i++) {
     float h = h0 * (i < 2 && uPuffy > 0.0 && uThin == 0.0 ? 0.3 + 0.7 * jump : 1.0);
     vec2 a1 = bend(w, m);
@@ -134,34 +137,39 @@ void main() {
     vec2 nd = vec2(dw, dm) + h / 6.0 * (a1 + 2.0 * a2 + 2.0 * a3 + a4);
     float np = phi + arc(m, dm, h) - h / 6.0 * (drag(w) + 4.0 * drag(w2) + drag(min(w4, hole * 0.999)));
     if (uLit > 0.5 && left > 0.004) {
+      float ma = m - lift(w, phi), nb = nm - lift(nw, np);
       // The disc has depth: a flared, lumpy layer that is walked through, not a sheet. It glows from inside, cooler on top.
-      if (uThin > 0.0 && (m * nm < 0.0 || min(abs(m), abs(nm)) < uHigh * 2.2)) {
-        float top = uHigh * 2.2, dm_ = nm - m, ta = 0.0, tb = 1.0;
-        if (abs(dm_) > 1e-6) { float q1 = (-top - m) / dm_, q2 = (top - m) / dm_; ta = clamp(min(q1, q2), 0.0, 1.0); tb = clamp(max(q1, q2), 0.0, 1.0); }
+      if (uThin > 0.0 && (ma * nb < 0.0 || min(abs(ma), abs(nb)) < uHigh * 1.75)) {
+        float top = uHigh * 1.75, dm_ = nb - ma, ta = 0.0, tb = 1.0;
+        if (abs(dm_) > 1e-6) { float q1 = (-top - ma) / dm_, q2 = (top - ma) / dm_; ta = clamp(min(q1, q2), 0.0, 1.0); tb = clamp(max(q1, q2), 0.0, 1.0); }
         float cw = mix(w, nw, 0.5 * (ta + tb)), r = 1.0 / max(cw, 1e-6);
         if (tb > ta && cw > 0.0 && r > uInner * 0.98 && r < uOuter) {
           float dw_ = (nw - w) / cw, da = np - phi, way = sqrt(dw_ * dw_ + dm_ * dm_ + da * da) * (tb - ta);
           // Long steps through the gas are cut up finely, along the true curve of the ray, or each would show as a ring.
-          int n = int(clamp(ceil(way / uHigh * 0.55), m * nm < 0.0 ? 3.0 : 2.0, 7.0)); float each = way / float(n) / uHigh;
+          int n = int(clamp(ceil(way / uHigh * 0.9), ma * nb < 0.0 ? 4.0 : 2.0, 8.0)); float each = way / float(n) / uHigh;
           for (int j = 0; j < n && left > 0.01; j++) {
             float t = mix(ta, tb, (float(j) + jump) / float(n)), t2 = t * t, t3 = t2 * t;
             vec4 H = vec4(2.0 * t3 - 3.0 * t2 + 1.0, t3 - 2.0 * t2 + t, 3.0 * t2 - 2.0 * t3, t3 - t2);
-            float mm = H.x * m + H.y * h * dm + H.z * nm + H.w * h * nd.y, rr = 1.0 / max(H.x * w + H.y * h * dw + H.z * nw + H.w * h * nd.x, 1e-6), pp = mix(phi, np, t);
+            float mm = H.x * m + H.y * h * dm + H.z * nm + H.w * h * nd.y, rr = 1.0 / max(H.x * w + H.y * h * dw + H.z * nw + H.w * h * nd.x, 1e-6), pp = mix(phi, np, t), my = mm - lift(1.0 / rr, pp);
             if (rr < uInner * 0.98 || rr > uOuter) continue;
             float sr = rr * sqrt(rr), om = 1.0 / (sr + A), ut = (1.0 + A / sr) / sqrt(max(1.0 - 3.0 / rr + 2.0 * A / sr, 1e-3));
             float g = 1.0 / (ut * (1.0 - om * L) * mine), heat = blackT(rr);
             float off = sqrt(max(rr * rr + r0 * r0 - 2.0 * rr * r0 * (mm * m0 + s0 * sqrt(max(1.0 - mm * mm, 0.0)) * cos(pp)), 0.0)), px = off / uFocal / rr;
             float blur = max(px, each * uHigh * 0.24);
             vec2 s = swirl(rr, pp + mm * 1.6, om, blur, true);
+            s = max(vec2(0.0), 0.46 + (s - 0.46) * uClump);
+            // Arms: crests that travel round slower than the gas, frayed by its swells.
+            float crest = 0.5 + 0.5 * cos(uArms.x * (pp + uArms.z * log(rr) - uTime * 0.02) + 5.0 * (s.y - 0.46)), arm = 1.0 + uArms.y * (1.5 * crest * crest - 0.75);
+            float lane = 1.0 - uLane.z * exp(-pow((rr / uOuter - uLane.x + (s.y - 0.46) * 0.06) / (uLane.y * (rr / uOuter > uLane.x ? 1.7 : 0.8)), 2.0));
             // Swells that face the bright middle catch its light; the far sides of them do not.
             float relief = clamp(1.0 + 1.5 * (s.y - swirl(rr * 0.93, pp + mm * 1.6, om, max(blur, 0.012), false).y), 0.55, 1.7);
-            float tall = uHigh * (0.3 + 1.2 * smoothstep(0.1, 0.85, s.y)) * (0.35 + 0.65 * smoothstep(uInner, uInner * 2.6, rr)), y = mm / tall;
+            float tall = uHigh * (0.3 + 1.2 * smoothstep(0.1, 0.85, s.y)) * (0.35 + 0.65 * smoothstep(uInner, uInner * 2.6, rr)), y = my / tall;
             float edge = smoothstep(uInner, uInner * 1.12, rr) * (1.0 - smoothstep(uOuter * 0.42, uOuter, rr + (s.x - 0.46) * uOuter * 0.5));
-            float thickness = 0.16 + 1.25 * smoothstep(0.12, 0.85, s.x);
+            float thickness = (0.16 + 1.25 * smoothstep(0.12, 0.85, s.x)) * arm * lane;
             // Gas right against the eye parts, so that flying through the disc is not flying through fog.
             edge *= smoothstep(0.05, 0.6, off / r0);
             float cover = 1.0 - exp(-exp(-y * y * 1.6) * edge * thickness * each * 1.7 * uThin);
-            float lit = (0.07 + 1.3 * pow(clamp(s.x * 1.05, 0.0, 1.6), 2.1)) * (0.75 + 0.25 * exp(-y * y)) * relief;
+            float lit = (0.07 + 1.3 * pow(clamp(s.x * 1.05, 0.0, 1.6), 2.1)) * (0.75 + 0.25 * exp(-y * y)) * relief * (0.35 + 0.65 * arm);
             vec3 glow = blackbody(heat * g * (0.88 + 0.24 * s.x) * (1.0 - 0.05 * min(y * y, 2.0))) * uGain;
             // The bright side outshines the far one hundreds of times over. An eye evens that out, and so does this.
             col += left * cover * glow * pow(max(dot(glow, vec3(0.3, 0.5, 0.2)), 1e-5), -0.42) * lit * 1.25;
@@ -170,19 +178,20 @@ void main() {
         }
       }
       if (uPuffy > 0.0 && (i & 1) == 0 && w > 0.036 && abs(m) < 0.95) {                 // thin hot gas filling the space around: glows, hides nothing
-        float r = 1.0 / w, sr = r * sqrt(r), z = m / 0.42, thick = exp(-0.5 * z * z) * pow(r, -1.4) * smoothstep(24.0, 6.0, r); if (thick > 0.0012) {
+        float r = 1.0 / w, sr = r * sqrt(r), z = m / uFat, thick = exp(-0.5 * z * z) * pow(r, -1.4) * smoothstep(24.0, 6.0, r); if (thick > 0.0012) {
         float in1 = smoothstep(uInner * 1.25, uInner * 0.8, r), om = mix(1.0 / (sr + A), 2.0 * A / (r * r * r + A * A * r + 2.0 * A * A), in1);
         float gc = sqrt(max(1.0 - 3.0 / r + 2.0 * A / sr, 0.02)) / (1.0 + A / sr), gz = sqrt(max(1.0 - 2.0 * w + A * A * w * w, 0.0));
         float g = mix(gc, gz, in1) / max((1.0 - om * L) * mine, 0.05);
         vec2 s = swirl(r, phi + m * 1.3, om, 0.01, false);
+        s = max(vec2(0.0), 0.46 + (s - 0.46) * (0.55 + uClump)); float crest = 0.5 + 0.5 * cos(uArms.x * (phi + uArms.z * log(r) - uTime * 0.05) + 4.0 * (s.y - 0.46)); s.x *= 1.0 + uArms.y * 0.55 * (2.0 * crest * crest - 0.75);
         float j = thick * w * w * (0.1 + 2.6 * max(s.x, 0.0) * s.x * s.x) * g * g * g;
-        vec3 tone = uRadio > 0.5 ? mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.72, 0.32), clamp(j * r * 2.4, 0.0, 1.0)) : vec3(0.72, 0.82, 1.0);
+        vec3 tone = uRadio > 0.5 ? mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.72, 0.32), clamp(j * r * 2.4, 0.0, 1.0)) : uTone;
         col += left * tone * j * h * r * r * uPuffy * 48.0; }
       }
     }
     // Below the last orbit light can keep, whatever falls inward never comes back.
     if (nw >= hole * 0.985 || nw != nw || nw > uTrap && nd.x > 0.0) { gone = true; break; }
-    if (nw <= 0.0) { float t = w / (w - nw); phi = mix(phi, np, t); m = mix(m, nm, t); out1 = true; break; }
+    if (nw <= 0.0) { float t = w / (w - nw), t2 = t * t, t3 = t2 * t; phi += arc(m, dm, h * t) - h * t * drag(w); m = clamp((2.0 * t3 - 3.0 * t2 + 1.0) * m + (t3 - 2.0 * t2 + t) * h * dm + (3.0 * t2 - 2.0 * t3) * nm + (t3 - t2) * h * nd.y, -0.99999, 0.99999); out1 = true; break; }      // the last bit of the way, along its true curve: it may lead right over a pole
     w = nw; m = clamp(nm, -0.99999, 0.99999); dw = nd.x; dm = nd.y; phi = np;
   }
   vec3 d = rd;
@@ -220,10 +229,10 @@ export class Hole {
     return Object.assign(new Hole(), { e: engine, worlds: await Worlds.create(engine) }, await compileAll(engine.gl, { pass: [FULL_VS, FS] }));
   }
   /** spin: 0 to 1. thin, puffy, jet: how much of each kind of gas. hot: the disc's peak, K. gap: where the disc ends inside, in masses. */
-  async open({ donor, at, spin = 0, thin = 0, puffy = 0, jet = 0, radio, hot = 9000, gap, outer = 34, high = 0.085, axis, system }) {
+  async open({ donor, at, spin = 0, thin = 0, puffy = 0, jet = 0, radio, hot = 9000, gap, outer = 34, high = 0.085, axis, system, wind = 1.35, clump = 1, fat = 0.42, warp = [0, 0], arms = [1, 0, 0], lane = [0.5, 0.1, 0], tone = [0.72, 0.82, 1] }) {
     this.system = system; if (system?.mates) { const { Star, squint } = await import('./star.js?v=933d9cb5b9'), s = this.sun ??= await Star.create(this.e), m = system.lamp; s.open({ facts: m.facts, seed: m.seed, facing: [1, 0, 0], system }); Object.assign(this.worlds, { star: s, squint }); }
     this.giver = donor ? this.star ??= await Donor.create(this.e) : null; this.giver?.open(donor, axis);
-    Object.assign(this, { at, spin: Math.min(0.998, spin), thin, puffy, jet, radio, hot, outer, high, axis }); this.budget = puffy ? 1.3 : thin || jet ? 1.6 : 2.4;
+    Object.assign(this, { wind, clump, fat, warp, arms, lane, tone, at, spin: Math.min(0.998, spin), thin, puffy, jet, radio, hot, outer, high, axis }); this.budget = puffy ? 1.3 : thin || jet ? 1.6 : 2.4;
     this.inner = gap ?? innermost(this.spin);
   }
 
@@ -237,6 +246,7 @@ export class Hole {
     const grow = cam.grow ?? 1; gl.uniform1f(u.uGrow, grow); gl.uniform1f(u.uStars, cam.held ? Math.min(1, Math.max(0, (grow - 2) / 4)) : 0); bind(gl, this.pass, 'uCrowd', 5, e.crowd ?? e.black);
     gl.uniform1f(u.uHot, this.hot); gl.uniform1f(u.uInner, this.inner); gl.uniform1f(u.uOuter, this.outer);
     gl.uniform1f(u.uThin, this.thin); gl.uniform1f(u.uPuffy, this.puffy); gl.uniform1f(u.uJet, this.jet); gl.uniform1f(u.uRadio, this.radio ? 1 : 0);
+    gl.uniform1f(u.uWind, this.wind); gl.uniform1f(u.uClump, this.clump); gl.uniform1f(u.uFat, this.fat); gl.uniform2fv(u.uWarp, this.warp); gl.uniform3fv(u.uArms, this.arms); gl.uniform3fv(u.uLane, this.lane); gl.uniform3fv(u.uTone, this.tone);
     bind(gl, this.pass, 'uBack', 2, e.behind ?? e.black); bind(gl, this.pass, 'uHeat', 3, e.gas.temperature);
     gl.uniform1f(u.uLit, this.thin || this.puffy ? 1 : 0); gl.uniform1f(u.uHigh, this.high);
     gl.uniform1f(u.uTrap, this.puffy ? 9 : 1.03 / (2 * (1 + Math.cos(2 / 3 * Math.acos(-this.spin)))));

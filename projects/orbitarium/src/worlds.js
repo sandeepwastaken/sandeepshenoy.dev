@@ -552,7 +552,7 @@ export class World {
   static async create(e) { const all = await Worlds.create(e), { Star, squint } = await import('./star.js?v=933d9cb5b9'); return Object.assign(new World(), { e, all, star: await Star.create(e), squint }); }
   async open({ system, body, star, at, facing, hole }) {
     const turn = this.turn = (this.turn ?? 0) + 1;      // maps can take a while: a slow one must not take the scene back from whatever was opened after it
-    if (hole && !this.hole) { const { Hole } = await import('./hole.js?v=2ae4bac965'); this.hole = await Hole.create(this.e); }
+    if (hole && !this.hole) { const { Hole } = await import('./hole.js?v=9e3a91427b'); this.hole = await Hole.create(this.e); }
     await this.all.dress(body); body.dressed = true; if (turn !== this.turn) return;
     if (hole) this.hole.open(hole); this.dark = !!hole; this.budget = hole ? 1.5 : undefined; this.system = system; this.body = body;
     if (star) { this.star.open({ ...star, at, facing, system }); Object.assign(this.all, { star: this.star, squint: this.squint }); }

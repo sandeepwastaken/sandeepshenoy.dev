@@ -7,26 +7,26 @@ import { Catalog } from './catalog.js?v=15c6d60eaf';
 import { SkyGL } from './skygl.js?v=b1bc6e0594';
 import { Overlay } from './overlay.js?v=fe45848ca8';
 import { Gaia } from './gaia.js?v=70ac2f9a94';
-import { Sketches } from './sketch.js?v=627e7abd22';
+import { Sketches } from './sketch.js?v=572d510f57';
 import { buildEvents, visibility, KINDS } from './events.js?v=3df995217c';
 import { NOTES } from './notes.js?v=02cf3cbfd6';
 import { matched } from './fuzzy.js?v=ac8e7aefb1';
 import { flights, sunlit } from './craft.js?v=3cdaffa34f';
 import { solarSystem } from './system.js?v=db3936bdf3';
 import { Cosmos } from './cosmos.js?v=05f9d1543f';
-import { Roam, farOf } from './roam.js?v=c4ae48bdae';
+import { Roam, farOf } from './roam.js?v=5d00e99c82';
 import { Pairs } from './mates.js?v=0f56e19774';
-import { worldOf } from './visit.js?v=a4e76297a2';
-import { Dive, readStars } from './dive.js?v=537d9967fb';
-import { visitOf, heartOf, distance, lightYears } from './visit.js?v=a4e76297a2';
+import { worldOf } from './visit.js?v=2542e24912';
+import { Dive, readStars } from './dive.js?v=ded6ee575e';
+import { visitOf, heartOf, distance, lightYears } from './visit.js?v=2542e24912';
 import { identify, lookup } from './identify.js?v=1088a0ca9c';
 import { colorWord, blackbody } from './physics.js?v=6eb61a9070';
-import { Explorer, Finder } from './explore.js?v=8211bbabb8';
-import * as Place from './place.js?v=f811fc0a7b';
+import { Explorer, Finder } from './explore.js?v=1ec4db8ffd';
+import * as Place from './place.js?v=a413c6df44';
 import { plain, alphabet, realmName, anyAddress } from './names.js?v=d1a555749b';
 import { here as realm, numberOf } from './universe.js?v=0aa567a5f6';
 import { Rubble } from './rubble.js?v=53f5847dbd';
-import { RIM } from './roam.js?v=c4ae48bdae';
+import { RIM } from './roam.js?v=5d00e99c82';
 import { Era } from './era.js?v=a117f4461b';
 import { here } from './endless.js?v=8ec3379857';
 import { PRESETS, guessZone, fmtLatLon } from './locations.js?v=239452245c';
@@ -322,7 +322,7 @@ async function homeward() {
 /** Step across to another universe, and come to it from its edge. */
 async function crossTo(name) { await photo(); const way = roam.look; roam.pivot = roam.stand = roam.flight = roam.mark = null; roam.lens = roam.lensGoal = 1; roam.world(name); roam.S = way.map(v => -v * 2.2e10); roam.e = [0, 0, 0]; roam.body = null; roam.v = [0, 0, 0]; roam.reach = 2.2e10 * 3.0857e13; roam.wait = 0; melt(); }
 const placeTools = {
-  find: async q => { if (!q) return null; const one = () => { const r = cat.search(q, 1)[0]; return r && (r.label.toLowerCase() === q.toLowerCase() || titleOf(r.obj).toLowerCase() === q.toLowerCase() || r.score >= 90) ? r.obj : null; }; return one() ?? (await cat.ready, one()); },
+  find: async q => { if (!q) return null; const one = () => { const r = cat.search(q, 1)[0] ?? cat.search(q.split(' · ')[0], 1)[0]; return r && (r.label.toLowerCase() === q.toLowerCase() || titleOf(r.obj).toLowerCase() === q.toLowerCase() || r.score >= 90) ? r.obj : null; }; return one() ?? (await cat.ready, one()); },
   world: (o, name) => { const sys = visitOf(o, { cat, sky, time: st.time })?.system, full = plain(`${titleOf(sys?.owner ?? o)} ${name}`), b = sys?.bodies.find(b => b.name === name || plain(b.name) === full) ?? sys?.mates?.stars.find(m => (m.label ?? m.name) === name); return b ? worldOf(sys, b, o) : null; },
   visit: o => visitOf(o, { cat, sky, time: st.time }), earth: name => cat.worlds(String(name ?? 'earth').toLowerCase()) ?? cat.bodies.find(b => b.name === name) ?? cat.worlds('earth'),
 };

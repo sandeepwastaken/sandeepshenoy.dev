@@ -9,6 +9,7 @@ import { matesOf, drawMates } from './mates.js?v=0f56e19774';
 import { blanetsOf, slowed } from './blanets.js?v=2c7582d04c';
 import { forecast, warmth } from './storm.js?v=9cab67f6b1';
 import { seedOf, comoving } from './identify.js?v=1088a0ca9c';
+import { mealOf, MEALS } from './hearts.js?v=60aca8c0bb';
 
 const AU = 1.495979e8, LY = 9.4607e12;
 const big = (v, d = 3) => v >= 1e15 ? `${+(v / 1e15).toPrecision(d)} quadrillion` : v >= 1e12 ? `${+(v / 1e12).toPrecision(d)} trillion` : v >= 1e9 ? `${+(v / 1e9).toPrecision(d)} billion` : v >= 1e6 ? `${+(v / 1e6).toPrecision(d)} million` : (+v.toPrecision(d)).toLocaleString('en-US', { maximumFractionDigits: v < 10 ? 2 : v < 100 ? 1 : 0 });
@@ -71,10 +72,9 @@ const HEARTS = { 'M 31': 140, 'M 32': 2.5, 'M 33': 0, 'M 110': 0, 'M 49': 2400, 
 const BRIGHT = { 'M 77': 0.9, 'NGC 1365': 0.8, 'NGC 5128': 0.4, 'M 106': 0.3, 'M 51': 0.4, 'M 88': 0.4 }, JETS = { 'NGC 5128': 0.8, 'M 84': 0.7, 'M 106': 0.3 };
 export function heartOf(o) {
   const d = o.deep; if (o.kind !== 'dso' || !d?.r || !/^(s|e|i|sd|s0|g)$/.test(o.type)) return null;
-  if (o.id === 'M 87') return { known: 'M87*' };
+  if (o.heart) return o.heart; if (o.id === 'M 87') return { known: 'M87*' };
   const seed = seedOf(o.id), said = HEARTS[o.id];
   if (said === 0 || (said === undefined && (o.type === 'sd' || o.type === 'i' || d.r < 2500))) return { none: said === 0 ? 'Astronomers looked for a black hole in its middle and found none.' : 'No black hole is known in its middle; galaxies this small often have none.' };
-  if (o.heart) return o.heart;
   const mass = 1e6 * (said ?? Math.max(0.3, o.type === 'e' || o.type === 's0' ? 180 * (d.r / 12000) ** 1.8 : 22 * (d.r / 15000) ** 1.6 * (d.bulge ?? 0.06) / 0.07) * (0.7 + 0.6 * (seed % 100) / 100)), feed = BRIGHT[o.id] ?? (o.web && seed % 6 === 1 ? 0.6 + (seed % 40) / 100 : 0), giver = o.web && feed && seed % 4 < 2;
   return o.heart = { kind: 'dso', id: `Heart of ${o.name || o.id}`, name: 'The black hole at its center', type: 'bh', typeName: 'Black hole', extra: true, ra: o.ra, dec: o.dec, mag: null, dim: '', alt: '', v: o.v, inside: o,
     deep: { pc: d.pc, z: d.z || undefined, mass, guess: said === undefined, puffy: feed ? 0 : 0.045, thin: feed, jet: JETS[o.id] ?? (o.web && feed && seed % 5 === 3 ? 0.8 : 0), giver, hot: 9500, spin: 0.3 + (seed % 60) / 100, tilt: 20 + (seed >> 3) % 60, turned: (seed >> 5) % 360, feed: feed ? 'gas pouring in from its galaxy' : 'the little thin gas that reaches it',
@@ -92,23 +92,26 @@ export function familyOf(o, cat, facts, seed) {
 /** How a black hole is drawn, and what is known of it. */
 /** A star that a feeding hole is pulling apart: known for some small holes, imagined for some giant ones. */
 function donorOf(o, seed, mass) {
+  mealOf(o, seed);
   const d = o.deep, near = /star|giant/.test(d.feed ?? ''), lit = !d.dark && !d.jetOnly && (d.thin ?? (d.puffy ? 0 : 1)) > 0; if (!lit || !(near ? mass < 1e3 : d.giver ?? (mass < 3e8 && (o.type === 'qso' && seed % 23 === 2 || o.endless && seed % 17 === 1)))) return null;
   const r = k => ((seed * k) % 997) / 997, blue = near && /blue|hot/.test(d.feed); return { far: Math.max(30, (d.outer ?? 34) * 1.25) * (1 + 0.25 * r(31)), q: near ? 0.16 + 0.22 * r(17) : 0.04 + 0.1 * r(17), T: blue ? 24000 : near ? 3800 + 1500 * r(71) : 3500 + (r(71) < 0.6 ? 2600 : 15000) * r(13), edge: (d.outer ?? 34) / 2 * 0.62, seed, turn: 6.2832 * r(53), torn: !near };
 }
 function holeOf(o, seed) {
-  const d = o.deep; d.pc ??= comoving(d.z); const toward = [...o.v];
+  const d = o.deep; d.pc ??= comoving(d.z); mealOf(o, seed); const toward = [...o.v];
   const mass = d.mass ?? d.typical ?? 5e8, km = 2.95325 * mass, spin = d.dark ? 0 : d.spin ?? 0.5 + (seed % 45) / 100, tilt = d.tilt ?? (d.jet ? 54 + seed % 22 : 38 + seed % 36);
   // The heavier the hole, the wider and so the cooler its disc (Shakura & Sunyaev, 1973): falling as the fourth root of the mass.
-  const hot = d.dark ? 9000 : mass > 1e5 ? Math.max(4000, Math.min(12500, 6900 * (mass / 3e8) ** -0.13)) : d.hot ?? 12000;
+  const hot = d.dark ? 9000 : mass > 1e5 ? Math.max(3500, Math.min(13000, 6900 * (mass / 3e8) ** -0.13 * (d.share ?? 1))) : d.hot ?? 12000;
   // The axis: tilted from our line of sight, its near end pointing where the jet does. Past 90° it points away, and the gas turns clockwise.
   const axis = axisOf(toward, tilt, d.turned ?? seed % 360);
-  const donor = donorOf(o, seed, mass); return { mass, km, spin, tilt, hot, axis, donor, open: { donor, spin, thin: d.dark ? 0 : d.thin ?? (d.puffy ? 0 : 1), puffy: d.puffy ?? 0, jet: d.jet ?? 0, radio: !!d.radio, hot, gap: d.gap, outer: d.outer ?? 34, axis } };
+  const donor = donorOf(o, seed, mass); return { mass, km, spin, tilt, hot, axis, donor, open: { donor, spin, thin: d.dark ? 0 : d.thin ?? (d.puffy ? 0 : 1), puffy: d.puffy ?? 0, jet: d.jet ?? 0, radio: !!d.radio, hot, gap: d.gap, outer: d.outer ?? 34, axis, ...d.look } };
 }
 /** Is it pulling a star apart? */
 export const eaten = o => !!donorOf(o, seedFor(o), o.deep.mass ?? 5e8);
 export const seedFor = o => o.seed ?? seedOf(o.id ?? o.i ?? o.name) % 99991 + 1;
 /** Fed so well that it outshines its galaxy. */
-export const isQuasar = o => o.type === 'qso' || !!o.endless && o.type === 'bh' && o.deep.thin > 0;
+export const isQuasar = o => o.type === 'qso' || !!o.endless && o.type === 'bh' && o.deep.mass > 1e5 && feeding(o);
+/** Is gas pouring into it right now? */
+export const feeding = o => mealOf(o, seedFor(o)) === 'fed';
 /** The planets drawn round a giant black hole, or null. */
 export function blanetFamily(o) {
   if (o.kin || o.type === 'ns') return remnantFamily(o);
@@ -233,8 +236,8 @@ export function visitOf(o, { cat, sky, time }) {
     d.pc ??= comoving(d.z); if (d.lost) from[0] = ['Distance', 'unknown', `placed at ${lightYears(d.pc)}`]; else from[0][1] = lightYears(d.pc);
     const { mass, km, spin, tilt, hot, axis, open, donor } = holeOf(o, seed), system = blanetFamily(o), n = system?.bodies.filter(b => !b.of).length ?? 0, known = d.known ?? [d.how ? `Its mass is measured ${d.how}.` : '', d.lost ? 'Its distance has never been measured, so it is placed 8,000 parsecs away.' : '', d.dark ? 'Its spin has never been measured, so it is drawn without any.' : d.seen ? 'Its tilt is measured; its spin is a guess.' : d.tilt && d.spin && d.how ? 'Its spin and tilt are measured; the direction it leans is a guess.' : 'Its spin and tilt are unknown; those here are guesses.'].filter(Boolean).join(' ');
     return { scene: 'hole', surface: 0.5, unit: km, pc: d.pc, start: d.pc * PC_KM / km, arrive: d.dark ? 11 : Math.max(donor ? donor.far * 2.25 : d.jet ? 46 : 30, (d.outer ?? 0) * 1.45), near: 0.32, ...(system ? { system } : {}), open: { ...open, system }, tint: d.dark ? '#cfd8ea' : css(Math.min(9000, hot)), kind: o.type === 'qso' ? `${o.typeName ?? 'Quasar'}: a feeding giant black hole` : d.dark ? 'Black hole, not feeding' : 'Black hole',
-      lead: (d.dark ? 'Nothing glows here. You find it by the way it bends the stars behind it.' : o.type === 'qso' ? eraOf(d.pc, year).replace('set out', 'left the disc around it') : `Lit by ${d.feed}, heated as it spirals in.`) + (d.jet && Math.min(tilt, 180 - tilt) < 20 ? ' One jet points almost straight at us. Drag to see both from the side.' : '') + (donor && mass > 1e4 ? ' A star strayed too near and has been torn into one long thread of gas.' : ''),
-      stats: [...from, ['Mass', `${d.bound ? d.bound + ' ' : d.mass && !d.guess ? '' : '≈ '}${big(mass)} Suns`, typeof d.guess === 'string' ? d.guess : d.guess ? 'estimated from its galaxy' : d.mass ? '' : 'typical for its kind; not measured'], ['Horizon', `${distance(km * 2)} across`, km > AU * 30 ? 'wider than Neptune’s orbit' : km > 1e7 && km < 3e7 ? 'would fit inside Mercury’s orbit' : ''], ...(shift || []), ['Spin', d.dark ? 'not measured' : `${d.known && !/spin is a guess|unknown/.test(d.known) ? '' : '≈ '}${spin.toFixed(2)} of the limit`, d.dark ? '' : `its horizon turns ${turns(spin, mass)}`], ...(d.dark ? [] : [['Tilt', `${Math.round(tilt > 90 ? 180 - tilt : tilt)}° to our view`, tilt > 90 ? 'gas turns clockwise' : 'gas turns anticlockwise']]), ...(system?.mates ? [beside(system)] : []), ...(n ? [[system.quasar || system.remnant ? 'Planets' : 'Blanets', `${count(n)}, imagined`, system.remnant ? 'circling the hole and its companion together' : system.quasar ? 'most likely none could last here' : 'theory says thousands may form around one']] : [])],
+      lead: (d.dark ? 'Nothing glows here. You find it by the way it bends the stars behind it.' : o.type === 'qso' ? eraOf(d.pc, year).replace('set out', 'left the disc around it') : mealOf(o, seed) === 'bare' ? 'It is starving. Almost no gas is left to fall in, so you find it by the way it bends the light behind it.' : `Lit by ${d.feed}, heated as it spirals in.`) + (d.jet && Math.min(tilt, 180 - tilt) < 20 ? ' One jet points almost straight at us. Drag to see both from the side.' : '') + (donor && mass > 1e4 ? ' A star strayed too near and has been torn into one long thread of gas.' : ''),
+      stats: [...from, ['Mass', `${d.bound ? d.bound + ' ' : d.mass && !d.guess ? '' : '≈ '}${big(mass)} Suns`, typeof d.guess === 'string' ? d.guess : d.guess ? 'estimated from its galaxy' : d.mass ? '' : 'typical for its kind; not measured'], ['Horizon', `${distance(km * 2)} across`, km > AU * 30 ? 'wider than Neptune’s orbit' : km > 1e7 && km < 3e7 ? 'would fit inside Mercury’s orbit' : ''], ...(shift || []), ['Spin', d.dark ? 'not measured' : `${d.known && !/spin is a guess|unknown/.test(d.known) ? '' : '≈ '}${spin.toFixed(2)} of the limit`, d.dark ? '' : `its horizon turns ${turns(spin, mass)}`], ...(d.dark ? [] : [['Tilt', `${Math.round(tilt > 90 ? 180 - tilt : tilt)}° to our view`, tilt > 90 ? 'gas turns clockwise' : 'gas turns anticlockwise']]), ...(d.dark ? [] : [['Gas', ...MEALS[mealOf(o, seed)]]]), ...(system?.mates ? [beside(system)] : []), ...(n ? [[system.quasar || system.remnant ? 'Planets' : 'Blanets', `${count(n)}, imagined`, system.remnant ? 'circling the hole and its companion together' : system.quasar ? 'most likely none could last here' : 'theory says thousands may form around one']] : [])],
       made: `Every ray is followed through curved, turning space (Kerr’s equations). ${known} ${d.radio ? 'It glows in radio waves, shown in the orange the Event Horizon Telescope uses; to your eye it would be faint. ' : ''}${d.dark ? 'The stars behind it are real.' : 'The pattern in the gas is simulated.'}${donor ? mass > 1e4 ? o.wonder ? '' : ' The torn star is imagined.' : ' Its companion star is drawn far closer to the hole than it really is, so that both fit in one view.' : ''}${d.jet ? ' The far jet is drawn brighter than it would look: it flies away from us, which dims it.' : ''}` };
   }
   if (o.type === 'lens') {
@@ -245,7 +248,7 @@ export function visitOf(o, { cat, sky, time }) {
   const unit = d.r * PC_KM, start = d.pc / d.r;
   if (/^(s|e|i|sd|s0|g)$/.test(o.type)) return { scene: 'galaxy', unit, pc: d.pc, start, arrive: 2.7, near: 0.62, open: { object: { ...d, type: o.type }, seed, axis: o.pole ?? poleOf(toward, d.ratio ?? 0.7, d.angle ?? 0), z: d.z ?? 0 }, tint: '#ffe2bb', kind: o.typeName, lead: d.unsure ? 'Its distance has not been measured; the one used here is a guess.' : `${o.words ? o.words + ' ' : ''}${eraOf(d.pc, year) ?? ''}`, hole: heartOf(o)?.none ? null : heartOf(o),
     stats: [...from, ['Across', lightYears(d.r * 2), d.r > 20000 ? 'larger than the Milky Way' : ''], ...(d.z ? shift : []), ...(d.hubble ? [['Hubble type', d.hubble]] : []), ...(d.stars ? [['Stars weigh', `${big(d.stars * 1e10)} Suns`]] : [])],
-    made: `${o.web ? 'Imagined: a simulation of gravity put a galaxy here, and nobody has seen it.' : o.survey ? 'Its place is measured and its size follows from its brightness; its shape and tilt are guesses.' : `Its distance, size and tilt are ${d.guessed ? 'from the catalogue; its shape is a guess' : 'measured'}.`} ${/^(e|sd|s0)$/.test(o.type) ? 'Its individual stars are simulated.' : 'The arms are grown by a star-formation simulation, so individual stars and lanes are not the real ones.'} ${heartOf(o)?.none ?? ''}` };
+    made: `${o.nest ? o.nest.endless ? 'Imagined, to suit its black hole.' : 'Its black hole is real, and so must a galaxy round it be. Its size and shape are drawn to suit the hole.' : o.web ? 'Imagined: a simulation of gravity put a galaxy here, and nobody has seen it.' : o.survey ? 'Its place is measured and its size follows from its brightness; its shape and tilt are guesses.' : `Its distance, size and tilt are ${d.guessed ? 'from the catalogue; its shape is a guess' : 'measured'}.`} ${/^(e|sd|s0)$/.test(o.type) ? 'Its individual stars are simulated.' : 'The arms are grown by a star-formation simulation, so individual stars and lanes are not the real ones.'} ${heartOf(o)?.none ?? ''}` };
   if (o.type === 'bang') {
     const B = o.bang, { lead, more, made } = o.wonder, near_ = d.pc < 1e-3, rows = [...(near_ ? [] : from), ...more], pole = B.pole ?? poleOf(toward, 0.35 + 0.4 * ((seed * 0.618) % 1), seed * 47 % 360); if (B.what === 'holes') {
       const unit = B.mass * 1.4767, gone = B.mass * 4 * B.m * (1 - B.m) * 0.05; return { scene: 'merge', surface: 0, unit, pc: d.pc, start: d.pc * PC_KM / unit, arrive: B.gas ? 125 : 40, near: 9, open: { bang: B, m: B.m, gas: B.gas, hot: B.hot, axis: pole }, tint: B.gas ? '#ffc690' : '#cfd8ea', kind: o.typeName, lead, stats: [...rows, ['They weigh', `${big(B.mass * (1 - B.m), 2)} and ${big(B.mass * B.m, 2)} Suns`], ['Will be lost', `≈ ${big(gone, 2)} Suns`, 'given off as waves in space itself']], made: `${made} Light is followed past both holes; close to touching, that is only nearly right. The waves are real, but far too faint to see, so they are drawn many thousands of times stronger.` };
