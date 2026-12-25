@@ -2,7 +2,7 @@
 // light into a picture. What is being looked at is a scene plugged into it; everything behind
 // that scene is the sky itself, so nothing changes back there when a journey begins.
 import { Convection } from './convection.js?v=0649119364';
-import { tune, Watch } from './tune.js?v=c7bf265e6d';
+import { tune, Watch } from './tune.js?v=8fc950e9bc';
 import { compileAll, target, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
 
 // Read the map of the sky: the haze comes off by brightness, so no false color is left in the dark.
@@ -152,10 +152,10 @@ export class Engine {
   resize(w, h, dpr) { this.cssW = w; this.cssH = h; this.dprFull = dpr; this.build(); }
   build() {
     // Each scene says how many million pixels it is worth: a Retina screen has four times as many as the eye needs for soft light.
-    const full = this.cssW * this.cssH * this.dprFull ** 2, scale = this.plain ? this.scale : Math.min(tune.share(this.dprFull), Math.sqrt((this.budget ?? 3.4) * 1e6 / full)); this.asked = tune.share(this.dprFull);
+    const full = this.cssW * this.cssH * this.dprFull ** 2, scale = this.plain ? this.scale : Math.min(tune.share(this.dprFull), Math.sqrt((this.budget ?? 3.4) * 1e6 / full)); this.asked = tune.share(this.dprFull); const fine = this.plain || !this.near ? scale : Math.min(this.asked, Math.sqrt(3.4e6 / full));      // near the ground less is drawn, then enlarged and sharpened
     const gl = this.gl, W = Math.max(8, Math.round(this.cssW * this.dprFull * scale)), H = Math.max(8, Math.round(this.cssH * this.dprFull * scale));
     // The finished picture has at least a point to every css pixel, however small it was drawn.
-    const low = !this.plain && this.dprFull * scale < Math.min(1, this.dprFull) * 0.999, w_ = low ? Math.round(this.cssW * Math.min(1, this.dprFull)) : W, h_ = low ? Math.round(this.cssH * Math.min(1, this.dprFull)) : H; this.OW = w_; this.OH = h_; if (this.canvas.width !== w_ || this.canvas.height !== h_) { this.canvas.width = w_; this.canvas.height = h_; }
+    const low = !this.plain && this.dprFull * scale < Math.min(1, this.dprFull) * 0.999, k_ = low ? Math.min(1, this.dprFull) : fine > scale * 1.001 ? this.dprFull * fine : 0, w_ = k_ ? Math.round(this.cssW * k_) : W, h_ = k_ ? Math.round(this.cssH * k_) : H; this.OW = w_; this.OH = h_; if (this.canvas.width !== w_ || this.canvas.height !== h_) { this.canvas.width = w_; this.canvas.height = h_; }
     if (this.hdr && this.W === W && this.H === H) { this.dpr = this.dprFull * scale; return; }
     this.hdr?.free(); this.mips?.forEach(m => m.free());
     this.hdr = target(gl, W, H); this.mips = [];
@@ -213,7 +213,7 @@ export class Engine {
   /** cam: { n: from the thing to the camera, right, up, look, alt (in the scene's own unit), far (parsecs) } */
   render(scene, cam, dt) {
     if (this.lost) return;
-    if (!this.plain && ((scene.budget ?? 3.4) !== this.budget || tune.share(this.dprFull) !== this.asked)) { this.budget = scene.budget ?? 3.4; if (this.cssW) { this.build(); tune.hush(0.3); } }
+    if (!this.plain && ((scene.budget ?? 3.4) !== this.budget || tune.share(this.dprFull) !== this.asked)) { this.budget = scene.budget ?? 3.4; this.near = !!scene.near; if (this.cssW) { this.build(); tune.hush(0.3); } }
     if (!this.plain) this.watch.begin();
     const gl = this.gl, W = this.W, H = this.H;
     this.time += dt; this.frame++; this.rest += dt;

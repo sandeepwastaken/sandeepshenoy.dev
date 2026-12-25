@@ -1,8 +1,9 @@
 // The view from outside: universes hanging in the dark, each seen as the shell of its own first light. There is no end to them,
 // so only those within a certain reach are drawn, the farthest thinning out, and the crowd is made anew as the camera wanders.
 import { compileAll } from './gpu.js?v=4347bdabb9';
-import { bubble, here, beside, hue, GAP, REACH } from './universe.js?v=0aa567a5f6';
+import { bubble, here, beside, cellOf, nameOf, hue, GAP, REACH } from './universe.js?v=0aa567a5f6';
 
+const LANE = 28;      // cells from one universe to the next on a long journey
 export const R = 13900;      // Mpc: the shell of first light, and the yardstick of whichever universe one is in
 const VS = `#version 300 es
 precision highp float; precision highp int;
@@ -42,9 +43,9 @@ export class Many {
     for (const _ of this.near(slow, got)) { await new Promise(r => setTimeout(r, 10)); if (here.low.join() !== key) { if (this.warming === key) this.warming = null; return; } }
     this.warming = null; if (this.key === key && !this.shifted) return; got.sort((a, b) => a.l - b.l); await new Promise(r => setTimeout(r, 10)); if (here.low.join() === key) { this.key = null; this.gather(slow, got); }
   }
-  *near(slow, list) {
-    const N = slow ? 14 : REACH, c = here.low, own = here.b.at.map(v => v * GAP);
-    for (let x = -N; x <= N; x++) { for (let y = -N; y <= N; y++) for (let z = -N; z <= N; z++) { if (x * x + y * y + z * z > N * N) continue; const b = bubble(c[0] + x | 0, c[1] + y | 0, c[2] + z | 0), at = b.at.map((v, i) => (v + [x, y, z][i]) * GAP - own[i]); list.push({ d: [x, y, z], at, r: b.r, b, l: Math.hypot(...at) }); } yield list; }
+  *near(slow, list, c = here.low, own = here.b.at.map(v => v * GAP)) {
+    const N = slow ? 14 : REACH;
+    for (let x = -N; x <= N; x++) { for (let y = -N; y <= N; y++) for (let z = -N; z <= N; z++) { if (x * x + y * y + z * z > N * N) continue; const b = bubble(c[0] + x | 0, c[1] + y | 0, c[2] + z | 0), at = b.at.map((v, i) => (v + [x, y, z][i]) * GAP - own[i]); list.push({ d: [x, y, z], at, r: b.r, b, l: Math.hypot(...at), cool: hue(b.cold), glow: hue(b.warm) }); } yield list; }
   }
   /** Everything within reach of the universe one is in. Lengths are in radii of an ordinary one. */
   gather(slow, got) {
@@ -53,16 +54,36 @@ export class Many {
     const step = this.key != null && !got && here.low.map((v, i) => v - this.low[i] | 0), mid = step && step.every(v => Math.abs(v) < 9) && this.list.find(o => o.d.every((v, i) => v === step[i]));
     if (mid) { const { at: A, d: D } = mid, a0 = [...A], d0 = [...D]; for (const o of this.list) { for (let i = 0; i < 3; i++) { o.at[i] -= a0[i]; o.d[i] -= d0[i]; } o.l = Math.hypot(o.at[0], o.at[1], o.at[2]); } list = this.list; this.shifted = true; setTimeout(() => this.warm(slow), 300); }
     else { if (!list) for (const _ of this.near(slow, list = [])); this.shifted = false; }
-    this.key = key; this.low = [...here.low]; this.list = list;
-    if (!got && !mid) list.sort((a, b) => a.l - b.l); const n = list.length, at = new Float32Array(n * 4), cool = new Float32Array(n * 3), glow = new Float32Array(n * 3), shift = new Float32Array(n * 3);
-    list.forEach((o, i) => { at.set([...o.at, o.r], i * 4); cool.set(hue(o.b.cold), i * 3); glow.set(hue(o.b.warm), i * 3); shift.set(o.b.shift, i * 3); });
+    this.key = key; this.low = [...here.low];
+    if (!got && !mid) list.sort((a, b) => a.l - b.l); return this.load(list);
+  }
+  load(list) {
+    this.list = list; const n = list.length, at = new Float32Array(n * 4), cool = new Float32Array(n * 3), glow = new Float32Array(n * 3), shift = new Float32Array(n * 3);
+    list.forEach((o, i) => { at.set([...o.at, o.r], i * 4); cool.set(o.cool, i * 3); glow.set(o.glow, i * 3); shift.set(o.b.shift, i * 3); });
     const gl = this.gl; if (!this.vao) { this.vao = gl.createVertexArray(); this.bufs = [4, 3, 3, 3].map(() => gl.createBuffer()); }
     gl.bindVertexArray(this.vao); [at, cool, glow, shift].forEach((d, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, this.bufs[i]); gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, i ? 3 : 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(i, 1); }); gl.bindVertexArray(null); this.n = n; return list;
+  }
+  /** The way to any other universe. Next door it is simply there. Most are farther off than anyone could fly past in a lifetime, so the crowd
+   *  round such a one is brought near, in the direction where it really lies. Gives where it is and how large, in parsecs, once it is there to be seen. */
+  async lane(name, slow) {
+    this.slow = slow; const from = here.cell, cell = cellOf(name), step = cell.map((v, i) => v - from[i]), scale = R * 1e6 / here.b.r; await this.warm(slow); if (here.cell !== from) return null; if (this.key !== here.low.join()) this.gather(slow);
+    if (step.every(v => v > -9n && v < 9n)) { const o = this.list.find(o => !o.alien && o.d.every((v, i) => v === Number(step[i]))); if (o) return { C: this.place(o), r: o.r, name }; }
+    const big = step.reduce((m, v) => { const a = v < 0n ? -v : v; return a > m ? a : m; }, 1n), way = step.map(v => Number(v * 1000000n / big)), l = Math.hypot(...way), V = way.map(v => v / l * LANE * GAP), low = cell.map(v => Number(BigInt.asIntN(32, v))), b = bubble(...low), got = [];
+    for (const _ of this.near(slow, got, low, b.at.map(v => v * GAP))) { await new Promise(r => setTimeout(r, 4)); if (here.cell !== from) return null; }
+    // Each keeps the half of the way that is its own.
+    const side = at => at[0] * V[0] + at[1] * V[1] + at[2] * V[2], half = LANE * LANE * GAP * GAP / 2, list = this.list.filter(o => side(o.at) < half), there = [];
+    for (const o of got) { o.at = o.at.map((v, i) => v + V[i]); if (side(o.at) >= half) { o.alien = [cell, o.d]; there.push(o); } }
+    await new Promise(r => setTimeout(r, 4)); if (here.cell !== from) return null; this.load([...list, ...there]); this.lent = { V, there, from }; return { C: V.map(v => v * scale), r: b.r, name };
+  }
+  /** One now belongs to the universe at the other end: the same crowd, measured from there. */
+  arrive() {
+    const L = this.lent; this.lent = null; if (!L) return; const those = new Set(L.there); for (const o of this.list) { for (let i = 0; i < 3; i++) o.at[i] -= L.V[i]; o.l = Math.hypot(...o.at); if (those.has(o)) o.alien = null; else { o.alien ??= [L.from, o.d]; o.d = [1e6, 0, 0]; } }
+    this.key = here.low.join(); this.low = [...here.low]; this.shifted = true; this.load(this.list); setTimeout(() => this.warm(this.slow), 2800);
   }
   /** Where a bubble's middle is, in parsecs from the middle of this universe. */
   place(o) { return o.at.map(v => v / here.b.r * R * 1e6); }
   size(o) { return o.r / here.b.r * R * 1e6; }
-  name(o) { return o.name ??= beside(o.d); }
+  name(o) { return o.name ??= o.alien ? nameOf(o.alien[0].map((v, i) => v + BigInt(o.alien[1][i]))) : beside(o.d); }
   /** P: parsecs from the middle of this universe. */
   draw(cam, P, web, show, slow) {
     const list = this.gather(slow), gl = this.gl, u = this.pass.u; gl.useProgram(this.pass.p); gl.uniform3fv(u.uRight, cam.right); gl.uniform3fv(u.uUp, cam.up); gl.uniform3fv(u.uLook, cam.look); gl.uniform2f(u.uTan, ...cam.tan); gl.uniform1f(u.uFocal, cam.focal);

@@ -1,14 +1,14 @@
 // A camera let loose. It hangs at some place among the stars, given in parsecs from the Sun, or beside something it
 // travels along with. It can circle a thing from its ground out to the edge of everything, fly where it is steered, or stand.
-import { cross, unit, TAN } from './engine.js?v=8dbc65ad37';
+import { cross, unit, TAN } from './engine.js?v=6b659f4db9';
 import { PC_KM } from './physics.js?v=6eb61a9070';
-import { visitOf, worldOf } from './visit.js?v=36fd150040';
-import { MILKY } from './cosmos.js?v=9ea163d2ff';
+import { visitOf, worldOf } from './visit.js?v=c14a5b8978';
+import { MILKY } from './cosmos.js?v=69eae0497f';
 import { here, enter, beside } from './universe.js?v=0aa567a5f6';
-import { R as SHELL } from './many.js?v=035b858598';
-import { Rubble } from './rubble.js?v=53f5847dbd';
-import { homeOf } from './hearts.js?v=e163fc4988';
-import { AXES, LAYERS, local, nebulae } from './endless.js?v=083d686620';
+import { R as SHELL } from './many.js?v=d71fcd83b9';
+import { Rubble } from './rubble.js?v=a73a2fb4ef';
+import { homeOf } from './hearts.js?v=3302e40fe3';
+import { AXES, LAYERS, local, nebulae } from './endless.js?v=dfeaeaae72';
 
 export const FAR = 7e11, RIM = SHELL * 1e6, OUTSIDE = 6e10;      // parsecs: far enough to hold a crowd of universes in view; and the edge of one
 /** Where among another galaxy's stars a thing belongs. */
@@ -27,12 +27,14 @@ function blend(a, b, t) { const w = Math.acos(clamp(dot(a, b), -1, 1)); if (w < 
 const rein = (p, from, r) => { const d = add(p, from, -1), l = len(d); return l > r ? add(from, d, r / l) : p; };
 /** From one place to another, in kilometers. */
 const gulf = (a, b) => a.S.map((v, i) => (b.S[i] - v) * PC_KM + b.k[i] - a.k[i]);
-function voyage(w0, w1, D) {
-  const r2 = Math.min(1.7, 1.7e10 / D), r = Math.sqrt(r2), b = (a, z, sign) => (z * z - a * a + sign * r2 * r2 * D * D) / (2 * a * r2 * D), g0 = -Math.asinh(b(w0, w1, 1)), g1 = Math.asinh(b(w1, w0, 1)), S = (g1 - g0) / r;
+function voyage(w0, w1, D, high = 1.7e10) {
+  const r2 = Math.min(1.7, high / D), r = Math.sqrt(r2), b = (a, z, sign) => (z * z - a * a + sign * r2 * r2 * D * D) / (2 * a * r2 * D), g0 = -Math.asinh(b(w0, w1, 1)), g1 = Math.asinh(b(w1, w0, 1)), S = (g1 - g0) / r;
   const wide = s => w0 * Math.cosh(g0) / Math.cosh(r * s + g0), gone = (w, g, s) => w / r2 * Math.sinh(r * s) / Math.cosh(r * s + g), top = Math.log(wide(clamp(-g0 / r, 0, S)));
   const N = 900, T = [0], rest = [[3.5e4, 0.8, 5.5], ...(D > 1.2e7 ? [[4e6, 0.7, 3.5]] : [])]; for (let i = 1; i <= N; i++) { const l = Math.log(wide((i - 0.5) / N * S)); let c = 1; for (const [at, w, k] of rest) c += k * Math.exp(-(((l - Math.log(at)) / w) ** 2)); c += 4.5 * Math.exp(-(((l - top) / 0.7) ** 2)); T.push(T[i - 1] + c * S / N); }
   let j = 0; return { long: T[N] * r, at(k) { const t = k * T[N]; while (j < N - 1 && T[j + 1] < t) j++; while (j > 0 && T[j] > t) j--; const s = (j + (t - T[j]) / (T[j + 1] - T[j])) / N * S; return { w: wide(s), a: gone(w0, g0, s), b: gone(w1, -g1, S - s), up: s < -g0 / r }; } };
 }
+/** From 0 to 1 for someone who arrives already moving, at the share v of full speed: up to speed, along, and a long soft landing. */
+function onward(t, v) { const a = 0.22, b = 0.55, up = a * (v + 1) / 2, all = up + b - a + (1 - b) / 2; return (t < a ? v * t + (1 - v) * t * t / (2 * a) : t < b ? up + t - a : all - (1 - t) ** 2 / (2 * (1 - b))) / all; }
 const ECLIPTIC = [0, -0.39778, 0.91748];
 export class Roam {
   constructor({ dive, cosmos, sky, cat, time }) { Object.assign(this, { dive, cosmos, sky, cat, time, on: false, lens: 1, reach: 1e6, keys: new Set(), push: [0, 0, 0], v: [0, 0, 0], spinning: [0, 0] }); }
@@ -132,7 +134,7 @@ export class Roam {
     this.glide = null;
     if (this.stand) { if (f < 0 && this.lens <= 0.541) { this.rise(); return; } this.lensGoal = clamp((this.lensGoal ?? this.lens) * Math.exp(f * 1.3), 0.54, 30); return; }
     // Quick turns of the wheel run together, so that the emptiness between things is not an eternity.
-    const now = performance.now(); this.haste = f * (this.lastFold ?? 0) > 0 && now - (this.zoomAt ?? 0) < 260 ? Math.min(2.6, (this.haste ?? 1) + Math.abs(f) * 0.45) : 1; this.zoomAt = now; this.lastFold = f; if (this.exit) { this.exit.rush = 4; return; } if (this.flight) { if (this.flight.tour) this.flight.rush = 5; return; }
+    const now = performance.now(); this.haste = f * (this.lastFold ?? 0) > 0 && now - (this.zoomAt ?? 0) < 260 ? Math.min(2.6, (this.haste ?? 1) + Math.abs(f) * 0.45) : 1; this.zoomAt = now; this.lastFold = f; if (this.exit) { this.exit.rush = 4; return; } if (this.flight) { if (this.flight.tour || this.flight.run) this.flight.rush = this.flight.run ? 3 : 5; return; }
     // A galaxy is not the end of the road: past its face, one goes on to a place in its disc, and to a star there.
     if (f > 0 && this.pivot && this.thing.scene === 'galaxy' && Math.exp(this.goal) < this.size * 2) { this.settleHost(this.pivot); this.grip = [x, y]; const p = this.plane(x, y) ?? this.host.G; this.free(); this.grip = [x, y]; this.v = [0, 0, 0]; this.aimPoint(p); }
     // The way in leads to whatever is under the cursor, and stays on it until the cursor moves elsewhere.
@@ -233,7 +235,7 @@ export class Roam {
   rise() { this.onRise?.(); const o = this.stand.o, look = this.look, up = this.up; this.stand = null; this.lensGoal = 1; this.lens = Math.max(this.lens, 0.54); const n = unit(this.e), l = len(this.e), v = visitOf(o, this.ctx()); Object.assign(this, { pivot: o, thing: v, size: v.unit, n, L: Math.log(l), goal: Math.log(v.unit * 3.6), shift: [0, 0, 0], first: { look, up }, flat: 0, path: false }); }
   /** Go to a thing, and come to rest beside it. */
   flyTo(o, ms = 5200) {
-    this.dipping = null;
+    const X = this.exit; this.exit = null; this.dipping = null;
     const v = visitOf(o, this.ctx()); if (!v || v.scene === 'lens') return false; const p = this.place(o), d = this.from(p), l = len(d), flat = v.scene === 'galaxy' || v.scene === 'cloud', arrive = (v.arrive + (flat ? 0 : 1)) * v.unit * Math.max(1, Math.min(1.9, innerHeight / innerWidth * 0.8)); if (this.stand) this.lensGoal = 1;
     let n = d.map(x => x / l); const b = o.body ?? (o.kind === 'planet' || o.kind === 'moon' ? v.open.body : null); let to = n;
     if (b?.craft) {      // three-quarters on, sun over the shoulder, and with any planet close by behind it
@@ -243,23 +245,37 @@ export class Roam {
     if (v.open.axis && v.open.side != null) { const x = v.open.axis, k = dot(n, x), h = v.open.side * (k < 0 ? -1 : 1), p = add(n, x, -k), l_ = len(p); if (l_ > 0.02) to = add(x.map(q => q * h), p, Math.sqrt(1 - h * h) / l_); }      // from the side it is best seen from, wherever one comes from
     else if (v.open.axis && flat) { const s = Math.sign(dot(n, v.open.axis)) || 1, c = dot(n, v.open.axis) * s; if (c < 0.5) to = blend(n, v.open.axis.map(x => x * s), 0.45); }
     const far = Math.max(1, this.pivot ? Math.exp(this.L) : this.reach), was = this.pivot || this.stand ? (() => { const q = this.place(this.pivot ?? this.stand.o), d = this.from(q), w = len(d); return { S: [...q.S], k: [...q.k], w: w / PC_KM, n: d.map(x => x / w) }; })() : { S: this.P.map((x, i) => x + this.look[i] * far / PC_KM), k: [0, 0, 0], w: far / PC_KM, n: this.look.map(x => -x) }; this.left = this.pivot ?? this.stand?.o;
-    this.mark = null; this.grip = null; this.stand = null; this.pivot = null; this.path = false; this.first = null; this.nod = 0; this.flight = { o, v, t: 0, s: ms / 1000, l: Math.log(l), to: Math.log(arrive), n, n1: to, look: [...this.look], up: [...this.up] }; this.v = [0, 0, 0];
+    this.mark = null; this.grip = null; this.stand = null; this.pivot = null; this.path = false; this.first = null; this.nod = 0; this.flight = { o, v, t: 0, s: ms / 1000, l: Math.log(l), to: Math.log(arrive), n, n1: to, look: [...this.look], up: [...this.up] }; this.v = [0, 0, 0]; if (X?.over) { const F = this.flight; F.s = clamp((F.l - F.to) / 8.5 / 0.7, 5, 9); F.run = clamp((X.rate ?? 0) * F.s / (F.l - F.to) * 0.7, 0.01, 1); F.rush = X.rush; return true; }
     // Out, across and in again, whether to the next planet or the next galaxy: every level on the way is shown. Only what one already looks down on, or looks out from, is gone to straight.
     if (ms > 1500 && was) { const D = len(gulf(was, p)) / PC_KM; if (was.w < D * 1.4 && arrive / PC_KM < D * 1.4) this.flight.tour = { ...was, D, from: farOf(this.left), host: this.host }; } return true;
   }
-  /** Straight out of this universe, through every level, until it hangs among the others. Resolves out there; whoever asked then says what comes next. */
-  leave() {
-    const far = Math.max(1, this.pivot ? Math.exp(this.L) : this.reach), o = this.pivot ?? this.stand?.o; if (this.stand) this.lensGoal = 1; let from;
+  /** To another universe: out of this one through every level, across the dark between them, and up to that one, in one movement.
+   *  through: there is a goal in there, so it does not stop. Resolves on arrival; one drifts on until told what comes next. */
+  leave(name, through) {
+    const far = Math.max(1, this.pivot ? Math.exp(this.L) : this.reach), o = this.pivot ?? this.stand?.o, many = this.cosmos.many; if (this.stand) this.lensGoal = 1; let from;
     if (o) { const q = this.place(o), d = this.from(q), w = len(d); from = { S: [...q.S], k: [...q.k], w: w / PC_KM, n: d.map(x => x / w) }; } else from = { S: this.P.map((x, i) => x + this.look[i] * far / PC_KM), k: [0, 0, 0], w: far / PC_KM, n: this.look.map(x => -x) };
-    const tip = this.host ? this.host.n : AXES.UP, out = unit(add(tip.map(x => x * (Math.sign(dot(tip, from.n)) || 1)), from.n, 0.7)), long = Math.max(0, Math.log(OUTSIDE / from.w));
+    const tip = this.host ? this.host.n : AXES.UP, out = unit(add(tip.map(x => x * (Math.sign(dot(tip, from.n)) || 1)), from.n, 0.7));
     Object.assign(this, { mark: null, grip: null, stand: null, pivot: null, flight: null, dipping: null, glide: null, path: false, first: null, nod: 0, v: [0, 0, 0] });
-    return new Promise(done => { this.exit = { ...from, o, out, look: [...this.look], t: 0, s: clamp(1.4 + long * 0.095, 1.6, 5.6), long, done }; });
+    return new Promise(done => { const X = this.exit = { ...from, name, through, o, out, side: out, look: [...this.look], up: [...this.up], t: 0, s: 6, done, wide: from.w, k_: 1 }; many.lane(name, this.cosmos.slow).then(way => { if (this.exit !== X) return; if (!way) { this.exit = null; done(false); } else X.goal = way; }); });
   }
   depart(X, dt) {
-    X.t = Math.min(X.s, X.t + dt * (X.rush ?? 1)); const t = X.t / X.s, k = t * t * (3 - 2 * t), w = X.w * Math.exp(X.long * k), n = blend(X.n, X.out, ease(Math.log(30), Math.log(3e4), Math.log(w))), mid = 1 - ease(0.4 * RIM, 3 * RIM, w);
-    // While still close, the thing left behind may be moving.
-    if (X.o && w < 0.01) X.k = [...this.place(X.o).k]; this.put({ S: X.S.map(v => v * mid), k: X.k }, n.map(x => x * w * PC_KM)); this.reach = w * PC_KM; this.w = w;
-    this.look = blend(X.look, n.map(x => -x), ease(0, 0.16, t)); this.up = square(this.up, this.look); this.findNear(dt); if (t >= 1 && X.done) { X.done(); X.done = null; }
+    const PACE = 9.5, age = X.age = (X.age ?? 0) + dt, go = ease(0, 1, age) * (X.rush ?? 1); let w, q = null, t = 0;
+    if (!X.way && X.goal) { const G = X.goal; X.k2 = here.b.r / G.r; X.D = len(add(G.C, X.S, -1)); X.line = unit(add(G.C, X.S, -1)); X.way = voyage(X.w, OUTSIDE / X.k2, X.D, 3e11); X.s = Math.max(1.5, X.way.long / PACE); X.side = unit(add(square(X.out, X.line), X.line, -0.25)); }
+    if (!X.way) w = X.w = Math.max(X.w, Math.min(5e9, X.w * Math.exp(PACE * go * dt)));      // up already, while the way is still being worked out
+    else {
+      const e = X.through ? 0 : 0.22; X.t += dt / X.s * go; t = Math.min(1, X.t); q = X.way.at(clamp((t > 1 - e ? 1 - e / 2 - (1 - t) ** 2 / (2 * e || 1) : t) / (1 - e / 2))); w = q.w;
+      if (X.t >= 1 && X.through) { X.idle = (X.idle ?? 0) + dt; w *= Math.exp(-(X.rate ?? 0) * (1 - Math.exp(-X.idle * 1.5)) / 1.5); }      // still under way, until the next flight takes over
+      else if (X.t < 1 && t > 0.7) X.rate = Math.log(X.was / w) / dt; X.was = q.w;
+    }
+    const l = Math.log(w), n = !q || q.up ? blend(blend(X.n, X.out, ease(Math.log(30), Math.log(3e4), l)), X.side ?? X.out, ease(Math.log(2e8), Math.log(4e10), l)) : X.side, off = n.map(x => x * w * PC_KM);
+    if (X.o && w < 0.01 && !X.over) X.k = [...this.place(X.o).k];
+    if (!q) this.put(X, off); else if (q.a < q.b && !X.over) this.put({ S: X.S.map((v, i) => v + X.line[i] * q.a), k: X.k }, off);
+    else {
+      if (!X.over) { X.over = true; this.world(X.name); this.cosmos.many.arrive(); }      // halfway: from here on everything is measured from the one ahead
+      this.put({ S: X.line.map(v => -v * q.b * X.k2), k: [0, 0, 0] }, off.map(v => v * X.k2)); w *= X.k2;
+    }
+    this.reach = w * PC_KM; this.w = w; this.look = blend(X.look, n.map(x => -x), ease(0, 1.3, age)); this.up = square(this.up, this.look); this.findNear(dt);
+    if (X.t >= 1 && X.done) { X.done(true); X.done = null; } if (X.idle > 2.5) this.exit = null;
   }
   tour(F, dt) {
     const T = F.tour, p = this.place(F.o); if (!T.way) { T.way = voyage(T.w, Math.exp(F.to) / PC_KM, T.D); T.near = T.D <= 1.5e5; F.s = T.near ? clamp(2.6 + T.way.long * 0.085, 4.6, 8.5) : clamp(3.5 + T.way.long * 0.075, 6, 11.5); T.line = unit(gulf(T, p)); const flank = o => unit(square(o, T.line)); T.out = flank(unit(add(add(AXES.UP.map(x => x * 0.8), AXES.MID, -0.5), AXES.TURN, 0.25))); const ax = this.host && farOf(F.o) ? this.host.n : F.v.scene === 'galaxy' ? F.v.open.axis : null; T.face = ax ? unit(add(ax.map(x => x * (Math.sign(dot(ax, T.out)) || 1) * 0.8), T.out, 0.6)) : T.out; T.L = Math.log(T.w); if (T.near) { const side = square(T.n, T.line), l = len(side); const seen = l > 0.25 ? unit(side) : flank(ECLIPTIC); T.out = T.face = flank(add(seen, ECLIPTIC, 0.8 * (Math.sign(dot(seen, ECLIPTIC)) || 1))); T.top = Math.log(Math.max(T.w, T.D * 0.6)); } }
@@ -291,8 +307,8 @@ export class Roam {
     if (this.exit) { this.depart(this.exit, dt); return; }
     if (F?.tour) this.tour(F, dt);
     else if (F) {
-      F.t += dt; const t = clamp(F.t / F.s), k = t * t * t * (t * (6 * t - 15) + 10), p = this.place(F.o), n = blend(F.n, F.n1, ease(0.45, 1, k)), l = Math.exp(F.l + (F.to - F.l) * k); this.put(p, n.map(x => x * l)); this.clear(F.o);
-      const now = unit(this.from(p).map(x => -x)), a = ease(0, 0.35, t); this.look = blend(F.look, now, a); this.up = square(F.up, this.look);
+      F.t += dt * (F.rush ?? 1); const t = clamp(F.t / F.s), k = F.run ? onward(t, F.run) : t * t * t * (t * (6 * t - 15) + 10), p = this.place(F.o), n = blend(F.n, F.n1, ease(0.45, 1, k)), l = Math.exp(F.l + (F.to - F.l) * k); this.put(p, n.map(x => x * l)); this.clear(F.o);
+      const now = unit(this.from(p).map(x => -x)), a = ease(0, F.run ? 0.12 : 0.35, t); this.look = blend(F.look, now, a); this.up = square(F.up, this.look);
       if (t >= 1) { this.flight = null; this.hold(p.S, F.o.body ?? F.o.mate ?? F.v.open.body ?? null); Object.assign(this, { pivot: F.o, thing: F.v, size: F.v.unit, n, L: Math.log(l), goal: Math.log(l), shift: [0, 0, 0], flat: 0 }); this.onArrive?.(F.o); }
     } else if (this.dipping) { if (this.keys.size || len(this.push)) this.dipping = null; else this.dive_(dt); }
     else if (this.stand) this.aim();

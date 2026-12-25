@@ -1,6 +1,6 @@
 // The strange things of the sky: exploded stars, jets of stars being born, light echoes, wrecked galaxies, bubbles, voids.
 // Each is placed and sized from what was measured, and built from how it came about.
-import { rng, cross, unit } from './engine.js?v=8dbc65ad37';
+import { rng, cross, unit } from './engine.js?v=6b659f4db9';
 import { Lights, cage, clumps, mix, GAS, onSphere, normal, colorOf } from './cloud.js?v=7f94d7301a';
 
 const DEG = Math.PI / 180, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], add = (a, b, k = 1) => a.map((v, i) => v + b[i] * k);

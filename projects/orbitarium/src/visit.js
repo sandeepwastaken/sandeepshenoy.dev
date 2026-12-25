@@ -1,16 +1,16 @@
 // What a thing is, in plain words and numbers, and how to get to it.
-import { auroraOf, auroraSay } from './lights.js?v=3367d80ee9';
-import { lively, passOf } from './small.js?v=cc60246053';
-import { leanOf, poleOfAll, ownFrame } from './wonders.js?v=b7e18dd681';
+import { auroraOf, auroraSay } from './lights.js?v=1c355f71aa';
+import { lively, passOf } from './small.js?v=af4c2b3b25';
+import { leanOf, poleOfAll, ownFrame } from './wonders.js?v=51568390d5';
 import { describe, blackbody, colorWord, PC_KM, PC_LY } from './physics.js?v=6eb61a9070';
 import { poleOf } from './galaxy.js?v=20a4162c5f';
-import { solarSystem, otherSystem, drawFamily } from './system.js?v=1fc1ae47b4';
-import { remnantFamily } from './remnants.js?v=8fdc3e1c7d';
-import { matesOf, drawMates } from './mates.js?v=0f56e19774';
-import { blanetsOf, slowed } from './blanets.js?v=2c7582d04c';
-import { forecast, warmth } from './storm.js?v=5ea90b7747';
+import { solarSystem, otherSystem, drawFamily } from './system.js?v=920fec4192';
+import { remnantFamily } from './remnants.js?v=57d31ba14e';
+import { matesOf, drawMates } from './mates.js?v=a287e0f4b7';
+import { blanetsOf, slowed } from './blanets.js?v=e6b6f6fb9f';
+import { forecast, warmth } from './storm.js?v=370edc93af';
 import { seedOf, comoving } from './identify.js?v=c97d9b8c9a';
-import { mealOf, MEALS } from './hearts.js?v=e163fc4988';
+import { mealOf, MEALS } from './hearts.js?v=3302e40fe3';
 
 const AU = 1.495979e8, LY = 9.4607e12;
 const big = (v, d = 3) => v >= 1e15 ? `${+(v / 1e15).toPrecision(d)} quadrillion` : v >= 1e12 ? `${+(v / 1e12).toPrecision(d)} trillion` : v >= 1e9 ? `${+(v / 1e9).toPrecision(d)} billion` : v >= 1e6 ? `${+(v / 1e6).toPrecision(d)} million` : (+v.toPrecision(d)).toLocaleString('en-US', { maximumFractionDigits: v < 10 ? 2 : v < 100 ? 1 : 0 });

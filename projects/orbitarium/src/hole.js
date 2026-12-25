@@ -2,9 +2,9 @@
 // solution, 1963), so the shadow, its flattened side, the ring of light, the lopsided glow, the
 // doubled stars and the color shifts all come from the same physics, and from that hole's own
 // spin and tilt. Outside the shader, lengths are in Schwarzschild radii (twice the mass).
-import { cross, unit } from './engine.js?v=8dbc65ad37';
-import { Worlds } from './worlds.js?v=2f141b14d7';
-import { Donor } from './donor.js?v=8ab9fecbc2';
+import { cross, unit } from './engine.js?v=6b659f4db9';
+import { Worlds } from './worlds.js?v=fc5e10f07e';
+import { Donor } from './donor.js?v=a296d61ec1';
 import { compileAll, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
 
 const STEPS = 84;

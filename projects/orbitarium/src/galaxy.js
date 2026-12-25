@@ -4,7 +4,7 @@
 // spirals by a density wave with that galaxy's own number of arms and winding. Light is then
 // followed through stars and dust. Lengths are in the radius of the visible disc.
 import { compileAll, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
-import { rng, unit, cross } from './engine.js?v=8dbc65ad37';
+import { rng, unit, cross } from './engine.js?v=6b659f4db9';
 import { blackbody } from './physics.js?v=6eb61a9070';
 import { Cloud, Lights, frameOf, colorOf, normal, onSphere, make, upload } from './cloud.js?v=7f94d7301a';
 

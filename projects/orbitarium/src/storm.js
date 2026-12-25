@@ -1,10 +1,10 @@
 // Weather. Close to a world its clouds stop being a picture and become bodies: a block of billows is walked through ray by ray,
 // lit by the sun through its own thickness, over the same map that shows them from space. Below them it rains whatever that
 // world's air can rain, and lightning lights them from inside.
-import { tune } from './tune.js?v=c7bf265e6d';
+import { tune } from './tune.js?v=8fc950e9bc';
 import { bind, compileAll, target, FULL_VS } from './gpu.js?v=4347bdabb9';
 import { AIR } from './land.js?v=da226080be';
-import { rng, cross, unit } from './engine.js?v=8dbc65ad37';
+import { rng, cross, unit } from './engine.js?v=6b659f4db9';
 
 const ease = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); }, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], fract = x => x - Math.floor(x);
 export const PUFF = 96;
@@ -52,6 +52,8 @@ export const forecast = (b, T) => { const w = climate(b, T); return w ? [w.drop.
 
 /** The wind carries the whole sky round together: how far by now. */
 export const drift = (b, time) => -time * 0.012 / b.km;
+/** Clouds are soft: more points than this nobody can see. */
+const MOST = 5.2e5;
 const COMMON = `#version 300 es
 precision highp float; precision highp sampler3D;
 uniform vec3 uN, uSun, uTone, uMurk, uB0, uB1, uB2; uniform mat3 uFrame; uniform float uAlt, uTime, uMuch, uHot, uGas, uNight, uLit, uF0; uniform vec2 uDeck; uniform vec4 uCloud;
@@ -92,11 +94,12 @@ void main() {
   float sig = uGas > 0.5 ? 34.0 / thick : 105.0 / thick, dim_ = uGas > 0.5 ? sig : 44.0 / thick, T = 1.0, first = -1.0, seen_ = 0.0, far_ = 0.0, jump = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + uFrameNo * 0.61803399);
   float c = dot(rd, uSun), ph0 = mix(hg(c, -0.2), hg(c, 0.82), 0.7), ph1 = mix(hg(c, -0.12), hg(c, 0.42), 0.72); vec3 sum = vec3(0.0), sunL = uAir.w > 0.0 ? sunlight(mu0, 0.4) : vec3(smoothstep(-0.03, 0.06, mu0)), own = uAir.rgb / max(max(uAir.r, uAir.g), max(uAir.b, 1e-4));
   vec3 sky = mix(vec3(0.75), own, 0.62) * (0.13 * smoothstep(-0.12, 0.35, mu0) + uNight * 0.7), below = uMurk * (0.3 * smoothstep(-0.1, 0.3, mu0) + uNight) + vec3(1.0, 0.22, 0.04) * uHot * 0.5;
-  // Long strides through clear air; on meeting a cloud, one stride back and then short careful steps.
-  float lit_ = 0.0; int since = 9; float least = thick * uStride, t = t0, wide_ = 5.0, step_ = 0.0; bool in_ = false; int clear_ = 0; t += max(least, t0 * 0.004) * wide_ * jump;
-  for (int i = 0; i < 128; i++) {
-    float gait = max(least, (t - t0) * 0.0085 + t0 * 0.0022); step_ = in_ ? gait : gait * wide_; if (t >= t1 || T < 0.012) break; vec3 p = rd * t, db = uFrame * p; float h = heightAt(t, mu), hn, cov, fade = 1.0 - smoothstep(0.6, 1.0, (t - t0) / reach);
-    if (h > uDeck.x && !in_) { if (body(db, h, false, 0.0, hn, cov) * fade > 0.0) { in_ = true; clear_ = 0; t = max(t0, t - step_ + gait * jump); continue; } }
+  // Long strides through clear air; on meeting a cloud, one stride back and then short careful steps, but never back over what has been searched already:
+  // along the ragged edge of a cloud that would go on until no steps are left for the cloud behind it.
+  float lit_ = 0.0; int since = 9; float least = thick * uStride, t = t0, wide_ = 5.0, step_ = 0.0, done_ = t0; bool in_ = false; int clear_ = 0; t += max(least, t0 * 0.004) * wide_ * jump;
+  for (int i = 0; i < 176; i++) {
+    float gait = max(least, (t - t0) * 0.0085 + t0 * 0.0022); if (i > 88) gait = max(gait, (t - t0 + least) * (pow((t1 - t0 + least) / (t - t0 + least), 1.0 / float(176 - i)) - 1.0) * 1.1); step_ = in_ ? gait * (clear_ > 2 ? 2.0 : 1.0 + 0.8 * (1.0 - T) * (1.0 - T)) : gait * wide_; if (t >= t1 || T < 0.012) break; vec3 p = rd * t, db = uFrame * p; float h = heightAt(t, mu), hn, cov, fade = 1.0 - smoothstep(0.6, 1.0, (t - t0) / reach);
+    if (h > uDeck.x && !in_) { if (body(db, h, false, 0.0, hn, cov) * fade > 0.0) { in_ = true; clear_ = 0; t = max(done_, t - step_ + gait * jump); continue; } }
     float d = h > uDeck.x ? body(db, h, true, t * 2.0 * uTan.y / uSize.y, hn, cov) * fade : 0.0;
     if (d > 0.0) {
       clear_ = 0; float x = d * sig * step_, tr = exp(-x); if (++since > 1) { since = 0; float tau = 0.0, q = thick * 0.035; vec3 s = p; for (int k = 0; k < 3; k++) { s += uSun * q * (0.75 + 0.5 * jump); float hh = heightAt(t, mu) + dot(s - p, uN), a, b_; if (hh > uDeck.y) break; tau += body(uFrame * s, max(hh, uDeck.x + thick * 0.02), k < 1, 0.0, a, b_) * dim_ * q; q *= 2.8; } lit_ = tau; } float tau = lit_;
@@ -105,12 +108,12 @@ void main() {
       vec3 S = sunL * ms * powder * mix(0.55, 1.0, smoothstep(0.0, 0.4, hn)) * (uGas > 0.5 ? mix(uMurk * 1.6 + uTone * 0.25, vec3(1.0), smoothstep(-0.05, 0.4, hn + cov * 0.12)) : vec3(1.0)) + sky * (0.12 + 0.8 * lid) * (0.5 + 0.5 * exp(-d * 2.0)) + below * (1.0 - hn);
       for (int k = 0; k < 2; k++) if (uFlash[k].w > 0.0) { vec3 w = (p - uFlash[k].xyz) / thick; S += vec3(0.75, 0.82, 1.0) * uFlash[k].w * exp(-dot(w, w) * 3.2) * 0.75; }
       if (first < 0.0) first = t; far_ += t * T * (1.0 - tr); seen_ += T * (1.0 - tr); sum += T * uTone * S * (1.0 - tr); T *= tr;
-    } else if (in_ && ++clear_ > 6) in_ = false;
+    } else if (in_ && ++clear_ > 5) in_ = false;
     // Under the clouds: sheets of whatever falls, and on a gas giant a gloom that only thickens.
     if (h < uDeck.x + thick * 0.12) { float sw, cv = cover(db, sw), rain = smoothstep(0.62, 0.95, cv) * (0.25 + 1.5 * smoothstep(0.35, 0.7, textureLod(uPuff, uB1 * 3.0 + db * uF0 * 9.0, 0.0).g)) * 1.5 * fade * smoothstep(uDeck.x + thick * 0.12, uDeck.x * 0.7, h), m = rain * (uGas > 0.5 ? 0.9 : 1.5) / thick;
       float a = 1.0 - exp(-m * step_); vec3 S = uTone * (sunL * 0.15 + sky * 0.75) + below * 0.5; for (int k = 0; k < 2; k++) if (uFlash[k].w > 0.0) { vec3 w = (p - uFlash[k].xyz) / thick; S += vec3(0.7, 0.8, 1.0) * uFlash[k].w * exp(-dot(w, w) * 5.0) * 0.16; } sum += T * S * a; far_ += t * T * a; seen_ += T * a; T *= 1.0 - a; }
     if (uGas > 0.5) { float m = (h < uDeck.x ? 0.75 + 2.5 * smoothstep(0.0, -uDeck.x, h) * step(1.5, uGas) : 0.75 * exp(-(h - uDeck.x) / (thick * 0.16))) / thick, a = 1.0 - exp(-m * step_), deep_ = clamp(h / uDeck.x, 0.0, 1.0); sum += T * a * (mix(uMurk * 0.5, uMurk * 0.6 + uTone * 0.4, deep_) * (sunL * mix(0.13, 0.36, deep_) + uNight) + below * 0.7); far_ += t * T * a; seen_ += T * a; T *= 1.0 - a; }
-    if (t < bolt.x) past_.x = T; if (t < bolt.y) past_.y = T; t += step_;
+    if (t < bolt.x) past_.x = T; if (t < bolt.y) past_.y = T; t += step_; if (in_ || clear_ > 5) done_ = t;
   }
   past_ = mix(vec2(1.0), past_, uShow); away = seen_ > 0.004 ? far_ / seen_ : 0.0;
   // The air between the eye and the first of it.
@@ -227,7 +230,7 @@ export class Storm {
   draw(b, cam, sys, { sun, seen, much, T, ground, lit, near }) {
     const w = climate(b, T); if (!w || !this.ready) { near?.(); return; } const e = this.e, gl = e.gl, night = sys.hole ? 0.016 : Math.max(0.004, cam.starlit ?? 0), foot = cam.n.map(v => v), segs = this.strike(w, cam, foot), far = this.worlds.relief.far?.tex;
     // Drawn at part of the size, then laid over what earlier frames saw.
-    const part = tune.puff, W_ = Math.max(8, Math.round(e.W * part)), H_ = Math.max(8, Math.round(e.H * part)), full = [e.W, e.H, e.focal, e.dpr]; if (this.w !== W_ || this.h !== H_) this.room(W_, H_);
+    const part = Math.min(tune.puff, Math.max(0.25, Math.sqrt(MOST / (e.W * e.H)))), W_ = Math.max(8, Math.round(e.W * part)), H_ = Math.max(8, Math.round(e.H * part)), full = [e.W, e.H, e.focal, e.dpr]; if (this.w !== W_ || this.h !== H_) this.room(W_, H_);
     const eye = cam.n.map(v => v * (1 + cam.alt)), sky = this.turned(b), p = this.carry(this.past, b, sky), shift = p?.b === b ? eye.map((v, i) => v - p.eye[i]) : null, leap = shift && Math.hypot(...shift) < Math.max(cam.alt, w.lo) * 0.6 && dot(p.look, cam.look) > 0.86, lit_ = Math.max(...this.flash.map(f => f.on));
     Object.assign(e, { W: W_, H: H_, focal: full[2] * part, dpr: full[3] * part }); gl.bindFramebuffer(gl.FRAMEBUFFER, this.nowFb); gl.viewport(0, 0, W_, H_); gl.disable(gl.BLEND);
     { const u = this.where(this.sky, b, w, cam, sun); gl.uniform4fv(u.uAir, b.veil); gl.uniform1f(u.uShow, much * seen); gl.uniform1f(u.uLit, lit); gl.uniform1f(u.uNight, night); gl.uniform1f(u.uFrameNo, e.frame % 1024); gl.uniform1f(u.uStride, tune.stride); gl.uniform1f(u.uOut, full[0] / W_); gl.uniform1f(u.uHasGround, ground ? 1 : 0); bind(gl, this.sky, 'uGround', 11, ground ? far : e.black); e.full(); }

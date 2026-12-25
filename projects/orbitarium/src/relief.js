@@ -1,10 +1,10 @@
 // The ground, once one is low enough to walk on it: real hills under the painted ones, and whatever grows there.
 // The hills are a net thrown over the land, finest at one's feet; the plants are true solids, set out by the land itself.
-import { tune } from './tune.js?v=c7bf265e6d';
+import { tune } from './tune.js?v=8fc950e9bc';
 import { compileAll, bind } from './gpu.js?v=4347bdabb9';
-import { cross, unit, wrap, rng } from './engine.js?v=8dbc65ad37';
+import { cross, unit, wrap, rng } from './engine.js?v=6b659f4db9';
 import { LAND, AIR, TILES } from './land.js?v=da226080be';
-import { garden } from './flora.js?v=94b62b40ae';
+import { garden } from './flora.js?v=f4545360bd';
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
 const TOP = 0.0045, SIDE = 128;      // where hills begin to rise, in radii; and how many plants fit on one side of the list

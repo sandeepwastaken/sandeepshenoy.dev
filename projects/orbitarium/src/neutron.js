@@ -2,7 +2,7 @@
 // (Beloborodov's formula, 2002), and the sky behind it swings aside. Its magnetic field leans away from the
 // axis it spins on, so the two beams leaving its magnetic poles sweep round like a lighthouse.
 // Lengths are in the star's own radius.
-import { cross, unit } from './engine.js?v=8dbc65ad37';
+import { cross, unit } from './engine.js?v=6b659f4db9';
 import { compileAll, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
 
 // Two passes of one program: the star and the bent sky at full size, and the glow round it, which is soft and costly, smaller.
@@ -197,7 +197,7 @@ export class Neutron {
   static async create(e) { return Object.assign(new Neutron(), { e, budget: 1.7 }, await compileAll(e.gl, { pass: [FULL_VS, FS(0)], glow: [FULL_VS, FS(1)] })); }
   /** axis: what it spins on. lean: how far its magnetic field tips from that, degrees. turn: seconds for one turn, never slowed. fast: its real surface speed as a share of light's. */
   async open({ axis, lean, turn, fast, squeeze, cap, fierce = 0, beam = 1, system }) {
-    this.system = system; if (system) { const [{ Worlds }, { Star, squint }] = await Promise.all([import('./worlds.js?v=2f141b14d7'), import('./star.js?v=933d9cb5b9')]), w = this.worlds ??= await Worlds.create(this.e), s = this.sun ??= await Star.create(this.e), m = system.lamp; if (m) s.open({ facts: m.facts, seed: m.seed, facing: [1, 0, 0], system }); Object.assign(w, { star: s, squint }); }
+    this.system = system; if (system) { const [{ Worlds }, { Star, squint }] = await Promise.all([import('./worlds.js?v=fc5e10f07e'), import('./star.js?v=933d9cb5b9')]), w = this.worlds ??= await Worlds.create(this.e), s = this.sun ??= await Star.create(this.e), m = system.lamp; if (m) s.open({ facts: m.facts, seed: m.seed, facing: [1, 0, 0], system }); Object.assign(w, { star: s, squint }); }
     Object.assign(this, { axis, lean: lean * Math.PI / 180, turn, fast, squeeze, cap, fierce, beam, phase: 0 });
     // Past a few turns a second the eye keeps seeing where the beams have been. By ten it sees only the shape they sweep out,
     // and that is drawn whole: flashing it instead would strobe against the screen, and could harm someone.

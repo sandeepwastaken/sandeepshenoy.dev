@@ -1,6 +1,6 @@
 // What grows on other worlds. Every living world raises its own few kinds of plant, from its own seed: how they branch, how
 // they hold their leaves up, what color they catch light with. Earth, seen from here, keeps its grass.
-import { rng, cross, unit } from './engine.js?v=8dbc65ad37';
+import { rng, cross, unit } from './engine.js?v=6b659f4db9';
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), clamp = v => Math.max(0, Math.min(1, v)), TURN = Math.PI * 2;
 const about = (d, next, wide) => { const a = next() * TURN, z = unit(d), x = unit(cross(z, Math.abs(z[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0])), y = cross(z, x); return unit(z.map((v, i) => v * Math.cos(wide) + (x[i] * Math.cos(a) + y[i] * Math.sin(a)) * Math.sin(wide))); };
 const spin = (v, k, a) => { const c = Math.cos(a), s = Math.sin(a), x = cross(k, v), d = dot(k, v) * (1 - c); return v.map((q, i) => q * c + x[i] * s + k[i] * d); };

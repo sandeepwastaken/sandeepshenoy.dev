@@ -28,6 +28,6 @@ function keep_card(GdImage $img, array $names): bool {
     $file = SHOTS . '/' . array_shift($names);
     rename($tmp, $file);
     // The newest picture also stands for the same view at other times, and for the same thing seen from elsewhere.
-    foreach ($names as $n) { @unlink(SHOTS . "/$n"); if (!@link($file, SHOTS . "/$n")) @copy($file, SHOTS . "/$n"); }
+    foreach ($names as $n) { @unlink(SHOTS . "/$n"); if (!function_exists('link') || !@link($file, SHOTS . "/$n")) @copy($file, SHOTS . "/$n"); }      // some hosts turn link() off
     return true;
 }

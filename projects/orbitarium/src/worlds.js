@@ -1,17 +1,17 @@
 // Planets, moons and the star they share, at their true places and sizes, lit from where the star
 // really is. Used on its own when a world is the destination, and by star.js for what circles it.
-import { lumpShape } from './moons.js?v=6f4b9467e7';
-import { strip } from './rings.js?v=c41b25456b';
+import { lumpShape } from './moons.js?v=bc82d411f0';
+import { strip } from './rings.js?v=5b7ade2953';
 import { compileAll, bind } from './gpu.js?v=4347bdabb9';
-import { cross, unit, wrap } from './engine.js?v=8dbc65ad37';
+import { cross, unit, wrap } from './engine.js?v=6b659f4db9';
 import { blackbody } from './physics.js?v=6eb61a9070';
-import { Aurora } from './aurora.js?v=131d66dafc';
-import { Glow } from './glow.js?v=5a17db89cd';
-import { Crafts } from './craft.js?v=3cdaffa34f';
-import { Tails, lively } from './small.js?v=cc60246053';
-import { Rubble } from './rubble.js?v=53f5847dbd';
-import { Relief } from './relief.js?v=239797cd0a';
-import { Storm, warmth, drift } from './storm.js?v=5ea90b7747';
+import { Aurora } from './aurora.js?v=3fd7a492f3';
+import { Glow } from './glow.js?v=a2b852211f';
+import { Crafts } from './craft.js?v=d31d36ad78';
+import { Tails, lively } from './small.js?v=af4c2b3b25';
+import { Rubble } from './rubble.js?v=a73a2fb4ef';
+import { Relief } from './relief.js?v=7e4226e784';
+import { Storm, warmth, drift } from './storm.js?v=370edc93af';
 import { make } from './cloud.js?v=7f94d7301a';
 import { LAND, AIR, TILES } from './land.js?v=da226080be';
 
@@ -561,6 +561,8 @@ export class World {
     if (star) { this.star.open({ ...star, at, facing, system }); Object.assign(this.all, { star: this.star, squint: this.squint }); }
   }
   draw(cam) {
+    // Down by the ground every point of the picture costs several times what it does from space.
+    if (!this.dark) { this.near = cam.alt < (this.near ? 0.024 : 0.016); this.budget = this.near ? 2.1 : undefined; }
     this.e.boil(4);
     // A blanet's sun is a black hole: it is drawn first, bending the sky, wherever its planet leaves it in view.
     if (this.dark) { const R = this.body.km, eye = this.body.p.map((v, i) => v + cam.n[i] * (cam.alt + 1) * R), l = Math.hypot(...eye); this.hole.draw({ ...cam, n: eye.map(v => v / l), alt: l / this.system.star.km - 1, veil: [...cam.n.map(v => -v), this.body.lump ? 2 : Math.sqrt(1 - 1 / (1 + cam.alt) ** 2)] }); this.e.gl.enable(this.e.gl.BLEND); }

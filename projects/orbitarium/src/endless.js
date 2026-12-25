@@ -2,11 +2,11 @@
 // stars have never been picked out one by one. Here each grows from nothing but its number, so the same number always gives
 // the same star, in the same place, with the same planets. How many there are of each kind, and where, follows what surveys find.
 import { anyBang } from './bangs.js?v=a8962b391b';
-import { rng } from './engine.js?v=8dbc65ad37';
+import { rng } from './engine.js?v=6b659f4db9';
 import { here as realm, own } from './universe.js?v=0aa567a5f6';
 import { word as spoken, unword, pair, unpair, weave, unweave } from './names.js?v=d1a555749b';
 import { KINDS, WORDS, extras } from './kinds.js?v=a97022b44f';
-import { remnant, REMNANTS } from './remnants.js?v=8fdc3e1c7d';
+import { remnant, REMNANTS } from './remnants.js?v=57d31ba14e';
 import { prime, bright } from './physics.js?v=6eb61a9070';
 
 export const STARS = 2 ** 37, HOLES = 2 ** 35;      // 137 billion stars, 34 billion galaxies with a giant in the middle

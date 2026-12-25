@@ -1,7 +1,7 @@
 // The giant black holes in the middles of galaxies: how each one is fed, which decides how it looks, and the galaxy round it.
 // No two are fed alike. Most are starved. Many keep a cool, far-off ring of gas whose inside has thinned to a hot haze, as
 // astronomers find in about two galaxies in five (Ho 2008). A few are fed well, and shine.
-import { rng } from './engine.js?v=8dbc65ad37';
+import { rng } from './engine.js?v=6b659f4db9';
 import { KINDS, PICK, extras, WORDS } from './kinds.js?v=a97022b44f';
 import { seedOf, comoving } from './identify.js?v=c97d9b8c9a';
 

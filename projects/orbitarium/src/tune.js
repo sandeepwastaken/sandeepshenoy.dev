@@ -26,6 +26,8 @@ const LAST = LADDER.dense.length - 1;
 const HEAVY = { grove: 3, low: 1, web: 2, merge: 1, star: 0, world: -2, hole: 0 };
 /** How long a frame may take before something has to give, in ms: 50 a second at first, but no beauty is thrown away for more than 40, then 30. */
 const GOAL = [19.5, 19.5, 19.5, 19.5, 19.5, 22, 24.5, 28, 31, 38, 1e9];
+/** The same where the screen can show 120 pictures a second: there, 50 look like stumbling. Sharpness is not given up for it. */
+const QUICK = [12.5, 12.5, 12.5, 12.5, 14, 22, 24.5, 28, 31, 38, 1e9];
 const STORE = 'orbitarium-ease';
 
 class Tune {
@@ -58,7 +60,7 @@ class Tune {
     this.gaps.push(gap * 1000); this.sum += gap; const n = this.gaps.length; if (n < 10 && !(n > 3 && this.sum > 0.6) || this.sum < 0.45 && n < 40) return;
     // The slowest tenth are hiccups of the browser. The rest is what drawing takes.
     const l = this.gaps.sort((a, b) => a - b), most = Math.max(1, Math.floor(n * 0.9)); let took = 0; for (let i = 0; i < most; i++) took += l[i]; took /= most; const even = l[Math.floor(n * 0.85)] - l[Math.floor(n * 0.15)] < 3, sum = this.sum; this.gaps = []; this.sum = 0; const busy = this.gpu; this.gpu = 0;
-    const goal = Math.max(GOAL[this.level], this.cap * 1.12);
+    if (l[n >> 1] < 10) this.quick = true; const goal = Math.max((this.quick ? QUICK : GOAL)[this.level], this.cap * 1.12);
     if (this.level === LAST && this.fall && this.stuck(took)) return;
     if (took > goal) {
       this.fine = 0;
@@ -73,8 +75,8 @@ class Tune {
     this.fine += sum; if (this.tried && this.fine > 2.5) { this.tried = null; this.settle(); }
     if (!this.level || this.tried) return;
     // Room to spare? Known where the chip can be timed; elsewhere it takes a careful try.
-    const spare = busy > 0 ? busy < Math.max(8.5, this.cap * 0.45) : null, wait = this.waits.get(this.key) ?? 4;
-    if (took < 18 + this.cap && (spare === true && this.fine > Math.min(wait, 60) * 0.4 || spare === null && this.fine > wait)) { this.tried = { from: this.level }; this.fine = 0; this.go(this.level - 1); }
+    const spare = busy > 0 ? busy < Math.max(this.quick ? 5.5 : 8.5, this.cap * 0.45) : null, wait = this.waits.get(this.key) ?? 4;
+    if (took < (this.quick ? 11 : 18) + this.cap && (spare === true && this.fine > Math.min(wait, 60) * 0.4 || spare === null && this.fine > wait)) { this.tried = { from: this.level }; this.fine = 0; this.go(this.level - 1); }
   }
   /** At the bottom, and it changed nothing: the limit lies elsewhere, so everything is given back. */
   stuck(took) { const f = this.fall; if (!f || this.level < LAST || f.from > LAST - 4 || took < f.took * 0.9) return false; this.cap = took; this.fall = null; this.go(f.from); this.settle(); return true; }

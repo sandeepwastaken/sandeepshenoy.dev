@@ -1,34 +1,34 @@
 // Orbitarium — orchestration: state, render loop, and the instrument UI.
-import { tune } from './tune.js?v=c7bf265e6d';
+import { tune } from './tune.js?v=8fc950e9bc';
 import { AE, Sky, DEG, RAD, horFromAzAlt, azAltFromHor, vecFromRaDec, raDecFromVec, riseSet, nextSunEvent, moonPhaseName,
   constellationAt, fmtRA, fmtDec, fmtAngle, fmtDate, fmtTime, zoneLabel, localParts, zonedToUtc, pad2, compassPoint, MONTH_NAMES } from './astro.js?v=ca9a40051e';
 import { View, bindInput, zoomAt, FOV_MAX } from './view.js?v=4a96ddec31';
-import { Catalog } from './catalog.js?v=3b343d67d8';
-import { SkyGL } from './skygl.js?v=b1bc6e0594';
+import { Catalog } from './catalog.js?v=053a47b661';
+import { SkyGL } from './skygl.js?v=28f3142327';
 import { Overlay } from './overlay.js?v=132686e732';
 import { Gaia } from './gaia.js?v=4dac1d87b9';
-import { Sketches } from './sketch.js?v=12967e1924';
+import { Sketches } from './sketch.js?v=a9938a4883';
 import { buildEvents, visibility, KINDS } from './events.js?v=457dada4d5';
 import { NOTES } from './notes.js?v=02cf3cbfd6';
 import { matched } from './fuzzy.js?v=c078ebd11b';
-import { flights, sunlit } from './craft.js?v=3cdaffa34f';
-import { solarSystem } from './system.js?v=1fc1ae47b4';
-import { Cosmos } from './cosmos.js?v=9ea163d2ff';
-import { Roam, farOf } from './roam.js?v=850a32c96f';
-import { Pairs } from './mates.js?v=0f56e19774';
-import { worldOf } from './visit.js?v=36fd150040';
-import { Dive, readStars } from './dive.js?v=4cf3d5b315';
-import { visitOf, heartOf, distance, lightYears } from './visit.js?v=36fd150040';
+import { flights, sunlit } from './craft.js?v=d31d36ad78';
+import { solarSystem } from './system.js?v=920fec4192';
+import { Cosmos } from './cosmos.js?v=69eae0497f';
+import { Roam, farOf } from './roam.js?v=2c73b8c299';
+import { Pairs } from './mates.js?v=a287e0f4b7';
+import { worldOf } from './visit.js?v=c14a5b8978';
+import { Dive, readStars } from './dive.js?v=43cf6c4198';
+import { visitOf, heartOf, distance, lightYears } from './visit.js?v=c14a5b8978';
 import { identify, lookup } from './identify.js?v=c97d9b8c9a';
 import { colorWord, blackbody } from './physics.js?v=6eb61a9070';
 import { Explorer, Finder } from './explore.js?v=ba58144648';
-import * as Place from './place.js?v=682654c7a8';
+import * as Place from './place.js?v=a4fd6b8f43';
 import { plain, alphabet, realmName, anyAddress } from './names.js?v=d1a555749b';
 import { here as realm, numberOf } from './universe.js?v=0aa567a5f6';
-import { Rubble } from './rubble.js?v=53f5847dbd';
-import { RIM, OUTSIDE } from './roam.js?v=850a32c96f';
+import { Rubble } from './rubble.js?v=a73a2fb4ef';
+import { RIM, OUTSIDE } from './roam.js?v=2c73b8c299';
 import { Era } from './era.js?v=a117f4461b';
-import { here } from './endless.js?v=083d686620';
+import { here } from './endless.js?v=dfeaeaae72';
 import { PRESETS, guessZone, fmtLatLon } from './locations.js?v=239452245c';
 
 const $ = id => document.getElementById(id);
@@ -326,13 +326,15 @@ const realmTitle = (a = realm.name) => { const n = a ? realmName(a, numberOf(a))
 const greet = () => { if (!store.get('hinted2', false)) { store.set('hinted2', true); hintUntil = performance.now() + 14000; } };
 /** Earth again, from wherever one has strayed to. */
 async function homeward() {
-  if (leaving || !roam?.on) return; keepPlace(); const earth = cat.worlds('earth'); if (roam.exit) { bound = earth; return; } if (roam.pivot === earth && realm.ours) return; if (!realm.ours || Math.hypot(...roam.P) > 1.05 * RIM) { bound = earth; await crossTo(''); if (!roam.on) return; if (bound !== earth) return flyTo(bound); } select(null); roam.flyTo(earth, reduced.matches ? 300 : Math.hypot(...roam.P) > 2 * RIM ? 8500 : 6000);
+  if (leaving || !roam?.on) return; keepPlace(); const earth = cat.worlds('earth'); if (roam.exit?.done) { bound = earth; return; } if (roam.pivot === earth && realm.ours) return; if (!realm.ours || Math.hypot(...roam.P) > 1.05 * RIM) { bound = earth; await crossTo('', true); if (!roam.on) return; if (bound !== earth) return flyTo(bound); } select(null); roam.flyTo(earth, reduced.matches ? 300 : Math.hypot(...roam.P) > 2 * RIM ? 8500 : 6000);
 }
 /** Step across to another universe, and come to it from its edge. */
 let bound = null;
-async function crossTo(name) {
-  if (roam.pivot || roam.stand || Math.hypot(...roam.P) < 3 * RIM) if (!reduced.matches) { keepPlace(); select(null); await roam.leave(); }
-  await photo(); if (!roam.on) { roam.exit = null; return; } const way = roam.look; roam.exit = roam.pivot = roam.stand = roam.flight = roam.mark = null; roam.lens = roam.lensGoal = 1; roam.world(name); roam.S = way.map(v => -v * OUTSIDE); roam.e = [0, 0, 0]; roam.body = null; roam.v = [0, 0, 0]; roam.reach = OUTSIDE * 3.0857e13; roam.wait = 0; melt();
+/** through: on to something in there, without stopping before it. */
+async function crossTo(name, through = false) {
+  if (name === realm.name) return; keepPlace(); select(null);
+  if (!reduced.matches && !roam.cosmos.failed) { if (await roam.leave(name, through) && roam.on) { if (!through) { roam.exit = null; roam.v = [0, 0, 0]; } return; } if (!roam.on) return; }
+  await photo(); if (!roam.on) return; const way = roam.look; roam.exit = roam.pivot = roam.stand = roam.flight = roam.mark = null; roam.lens = roam.lensGoal = 1; roam.world(name); roam.S = way.map(v => -v * OUTSIDE); roam.e = [0, 0, 0]; roam.body = null; roam.v = [0, 0, 0]; roam.reach = OUTSIDE * 3.0857e13; roam.wait = 0; melt();
 }
 const placeTools = {
   find: async q => { if (!q) return null; const one = () => { const r = cat.search(q, 1)[0] ?? cat.search(q.split(' · ')[0], 1)[0]; return r && (r.label.toLowerCase() === q.toLowerCase() || titleOf(r.obj).toLowerCase() === q.toLowerCase() || r.score >= 90) ? r.obj : null; }; return one() ?? (await cat.ready, one()); },
@@ -404,7 +406,7 @@ async function goLevel(i) {
 /** Every place in the universe is as likely as any other: a point is thrown into all of space, and whatever stands nearest is the goal. */
 async function anywhere() {
   if (!roam?.on && !await setOut(dive.on ? 'loose' : 'orbit')) return; if (roam.exit) return; const C = roam.cosmos; await C.whole; if (C.failed) return toast('The map of galaxies did not load, so there is nowhere to go yet.');
-  if (Math.hypot(...roam.P) > 1.2 * RIM) { await crossTo(anyAddress()); toast(`Off to the universe ${realmTitle()}.`); }
+  if (Math.hypot(...roam.P) > 1.2 * RIM) { bound = null; await crossTo(anyAddress(), true); toast(`Off to the universe ${realmTitle()}.`); }
   let g = null; for (let i = 0; i < 30 && !g; i++) { const z = Math.random() * 2 - 1, a = Math.random() * 6.2831853, r = 13400 * Math.cbrt(Math.random()), s = Math.sqrt(1 - z * z); g = C.nearestGalaxy([r * s * Math.cos(a), r * s * Math.sin(a), r * z]); } if (!g) return;
   const o = g.tile ? C.islandAt(g.tile, g.id) : C.realObject(g.real), dice = Math.random(); let goal = o; if (dice > 0.24) goal = lodger(o, dice > 0.46) ?? o;
   toast(`Off to ${titleOf(goal)}, ${lightYears(Math.hypot(...roam.place(goal).S))} ${realm.ours ? 'away' : 'from the middle of this universe'}.`); await flyTo(goal);
@@ -611,7 +613,7 @@ function handOver(o) {
 function wayTo(o) { const km = Math.hypot(...roam.from(roam.place(o))), au = km / 149597870.7; return au < 0.02 ? `${(+km.toPrecision(3)).toLocaleString('en-US')} km` : au < 2000 ? `${(+au.toPrecision(3)).toLocaleString('en-US')} au` : lightYears(km / 3.0857e13); }
 /** Go: turn to it first, then leave. */
 async function flyTo(o) {
-  if (roam?.on) { const at = o.star ?? o.owner ?? o, its = at.realm ?? at.far?.host?.realm ?? ''; if (roam.exit) { bound = o; return; } if (its !== realm.name) { bound = o; await crossTo(its); if (!roam.on) return; if (bound !== o) return flyTo(bound); } }      // whoever changes their mind on the way out goes there instead
+  if (roam?.on) { const at = o.star ?? o.owner ?? o, its = at.realm ?? at.far?.host?.realm ?? ''; if (roam.exit?.done) { bound = o; return; } if (its !== realm.name) { bound = o; await crossTo(its, true); if (!roam.on) return; if (bound !== o) return flyTo(bound); } }      // whoever changes their mind on the way out goes there instead
   if (o.body?.craft) {
     await flights(); o.system.update(st.time); if (o.body.hidden) { goNow(); o.system.update(st.time); }      // not launched yet, at the time being shown
     // Half of every orbit is night. Rather than arrive at something unseen, wait for its next sunrise.
@@ -1594,7 +1596,7 @@ const MOMENTS = [
   ['The Moon’s shadow crosses Egypt', '2027-08-02T10:07Z', 'Earth', 'sun'], ['The Moon’s shadow crosses Texas', '2024-04-08T18:40Z', 'Earth', 'sun'], ['Voyager 1 nears Jupiter', '1979-03-04T06:00Z', 'Voyager 1'], ['Voyager 2 nears Neptune', '1989-08-24T14:00Z', 'Voyager 2'], ['New Horizons nears Pluto', '2015-07-14T09:40Z', 'New Horizons'], ['Halley comes by the Sun', '1986-02-23T00:00Z', 'Halley'], ['Parker grazes the Sun', '2024-12-24T11:50Z', 'Parker Solar Probe'], ['The great comet of 1997', '1997-04-15T00:00Z', 'Hale-Bopp'],
 ];
 async function goMoment([, when, name, how]) {
-  closeSheet('exploreSheet', false); if (!roam?.on || leaving || roam.exit) return; await flights(); if (!realm.ours) await crossTo(''); const o = cat.search(name, 2)[0]?.obj; if (!o) return; keepPlace(); st.rate = 1; setTime(Date.parse(when), false); const v = visitOf(o, { cat, sky, time: st.time }); v.system.update(st.time);
+  closeSheet('exploreSheet', false); if (!roam?.on || leaving || roam.exit) return; await flights(); if (!realm.ours) { bound = null; await crossTo('', true); } const o = cat.search(name, 2)[0]?.obj; if (!o) return; keepPlace(); st.rate = 1; setTime(Date.parse(when), false); const v = visitOf(o, { cat, sky, time: st.time }); v.system.update(st.time);
   select(o); roam.flyTo(o, 5200); if (how === 'sun' && roam.flight) {      // from over the shoulder of the Moon, so its shadow is in full view
     const u = d => { const l = Math.hypot(...d); return d.map(x => x / l); }, m = v.system.by.Moon, b = v.open.body, n = u(m.p.map((x, i) => x - b.p[i])), k = u([n[1], -n[0], 0]); roam.flight.n1 = u(n.map((x, i) => x + k[i] * 0.42 + (i === 2 ? 0.12 : 0)));
   }

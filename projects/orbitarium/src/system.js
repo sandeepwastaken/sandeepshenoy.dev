@@ -2,11 +2,11 @@
 // other stars, placed by their measured orbits. Everything is in kilometers from the star,
 // along the sky's own axes (J2000), so one camera can fly between any two of them.
 import { AE, RADIUS_KM } from './astro.js?v=ca9a40051e';
-import { rng, cross, unit } from './engine.js?v=8dbc65ad37';
-import { realRings, maybeRings } from './rings.js?v=c41b25456b';
-import { moonsOf } from './moons.js?v=6f4b9467e7';
-import { CRAFT, steer, wake } from './craft.js?v=3cdaffa34f';
-import { SMALL, along, orbitOf, wayOf, julian } from './small.js?v=cc60246053';
+import { rng, cross, unit } from './engine.js?v=6b659f4db9';
+import { realRings, maybeRings } from './rings.js?v=5b7ade2953';
+import { moonsOf } from './moons.js?v=bc82d411f0';
+import { CRAFT, steer, wake } from './craft.js?v=d31d36ad78';
+import { SMALL, along, orbitOf, wayOf, julian } from './small.js?v=af4c2b3b25';
 import { describe, blackbody } from './physics.js?v=6eb61a9070';
 
 export const AU = 149597870.7, EARTH_KM = 6371;

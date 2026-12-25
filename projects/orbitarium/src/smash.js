@@ -1,9 +1,9 @@
 // Two worlds, or two stars, run into each other. Neither is a picture: both are heaps of thousands of pieces, every one of
 // which pulls on every other, and pushes back when squeezed. Where they strike they heat up and glow; what flies off
 // falls back, or gathers, or is gone. Nothing about how it ends is written down anywhere.
-import { tune } from './tune.js?v=c7bf265e6d';
+import { tune } from './tune.js?v=8fc950e9bc';
 import { bind, compileAll, target, FULL_VS } from './gpu.js?v=4347bdabb9';
-import { rng, cross, unit } from './engine.js?v=8dbc65ad37';
+import { rng, cross, unit } from './engine.js?v=6b659f4db9';
 import { blackbody } from './physics.js?v=6eb61a9070';
 
 // The light of hot rock and hot gas by its temperature alone: dull red, orange, yellow, white. Brightness is squeezed, as an eye or a film would.
@@ -101,7 +101,7 @@ export class Smash {
   fill(s, w, p, v) { const gl = this.e.gl; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, s.p); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, w, gl.RGBA, gl.FLOAT, p); gl.bindTexture(gl.TEXTURE_2D, s.v); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, w, gl.RGBA, gl.FLOAT, v ?? new Float32Array(w * w * 4)); }
   /** Give both worlds a face: land, ice or weather, grown for them as for any other planet. */
   async clothe(bang, seed) {
-    try { const [{ Worlds }, { looks }] = await Promise.all([import('./worlds.js?v=2f141b14d7'), import('./system.js?v=1fc1ae47b4')]), all = await Worlds.create(this.e), turn = this.turn, km = [bang.km, bang.km * this.r2]; if (!this.maps.length) this.maps = km.map((k, i) => { const wet = this.tones[i]?.[2] > 0.15 && k < 15000, big = k > 15000, next = rng(seed * 131 + i * 977 + 5); return { ...looks(k / 6371, big ? 90 + 60 * i : wet ? 286 : 480 + 90 * i, next, `crash ${seed} ${i}`, { T: 5600 }), km: k, seed: seed * 7 + i, name: `crash ${seed} ${i}` }; });
+    try { const [{ Worlds }, { looks }] = await Promise.all([import('./worlds.js?v=fc5e10f07e'), import('./system.js?v=920fec4192')]), all = await Worlds.create(this.e), turn = this.turn, km = [bang.km, bang.km * this.r2]; if (!this.maps.length) this.maps = km.map((k, i) => { const wet = this.tones[i]?.[2] > 0.15 && k < 15000, big = k > 15000, next = rng(seed * 131 + i * 977 + 5); return { ...looks(k / 6371, big ? 90 + 60 * i : wet ? 286 : 480 + 90 * i, next, `crash ${seed} ${i}`, { T: 5600 }), km: k, seed: seed * 7 + i, name: `crash ${seed} ${i}` }; });
       await Promise.all(this.maps.map(m => m && !m.mapSlot && all.dress(m))); if (turn !== this.turn) return; } catch (err) { console.warn('worlds before the crash', err); }
   }
   close() { const gl = this.e.gl; if (this.sets) { for (const s of [...this.sets, ...this.dusts]) { gl.deleteTexture(s.p); gl.deleteTexture(s.v); gl.deleteFramebuffer(s.fb); } gl.deleteTexture(this.rest); this.sets = null; } this.ready = false; }

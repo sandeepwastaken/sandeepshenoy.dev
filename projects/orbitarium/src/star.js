@@ -1,10 +1,10 @@
 // A star, close up. The camera is really in space: the sphere, its relief, the arcs of plasma
 // and the stars behind all come from its position. Lengths are in stellar radii.
-import { tune } from './tune.js?v=c7bf265e6d';
+import { tune } from './tune.js?v=8fc950e9bc';
 import { ACROSS } from './convection.js?v=0649119364';
 import { compileAll, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
-import { Worlds } from './worlds.js?v=2f141b14d7';
-import { rng, cross, unit, wrap } from './engine.js?v=8dbc65ad37';
+import { Worlds } from './worlds.js?v=fc5e10f07e';
+import { rng, cross, unit, wrap } from './engine.js?v=6b659f4db9';
 import { blackbody } from './physics.js?v=6eb61a9070';
 
 const SPOTS = 22, LOOPS = 9;

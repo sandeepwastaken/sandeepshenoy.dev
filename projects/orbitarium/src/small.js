@@ -1,6 +1,6 @@
 // The small ones of our own family: moons, dwarf planets, asteroids and comets. Their orbits are JPL's (Horizons, and
 // the Small-Body Database for the 19,228 rocks in data/rocks.bin); their faces, save for color and shape, are grown.
-import { rng, cross, unit } from './engine.js?v=8dbc65ad37';
+import { rng, cross, unit } from './engine.js?v=6b659f4db9';
 import { compileAll } from './gpu.js?v=4347bdabb9';
 
 const D = Math.PI / 180, AU = 149597870.7, GM = 1.32712440018e11, DAY = 86400, JD0 = 2440587.5, color = hex => [0, 2, 4].map(i => Math.pow(parseInt(hex.slice(i, i + 2), 16) / 255, 2.2));

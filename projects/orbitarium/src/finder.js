@@ -2,11 +2,11 @@
 // after that the unlisted stars and galaxies are grown and looked over, thousands a second, until enough of them fit.
 import { describe, colorWord } from './physics.js?v=6eb61a9070';
 import { comoving } from './identify.js?v=c97d9b8c9a';
-import { familyOf, blanetFamily, isDyed, seedFor, isQuasar, eaten, feeding } from './visit.js?v=36fd150040';
-import { drawFamily } from './system.js?v=1fc1ae47b4';
-import { drawMates } from './mates.js?v=0f56e19774';
-import { hasKnown, outline, REMNANTS, EVERY } from './remnants.js?v=8fdc3e1c7d';
-import { star, hole, dark, nebulae, oddity, AXES, STARS, HOLES, ODDITIES } from './endless.js?v=083d686620';
+import { familyOf, blanetFamily, isDyed, seedFor, isQuasar, eaten, feeding } from './visit.js?v=c14a5b8978';
+import { drawFamily } from './system.js?v=920fec4192';
+import { drawMates } from './mates.js?v=a287e0f4b7';
+import { hasKnown, outline, REMNANTS, EVERY } from './remnants.js?v=57d31ba14e';
+import { star, hole, dark, nebulae, oddity, AXES, STARS, HOLES, ODDITIES } from './endless.js?v=dfeaeaae72';
 
 import { here } from './universe.js?v=0aa567a5f6';
 

@@ -1,7 +1,7 @@
 // Rings, as strips of color and thickness from their inner edge to their outer one.
 // Jupiter's, Uranus's and Neptune's follow what spacecraft measured (Showalter+ 1987, French+ 1991, Porco+ 1995,
 // de Pater+ 2006). Those of other stars' planets are imagined: nobody has surely seen one yet.
-import { rng } from './engine.js?v=8dbc65ad37';
+import { rng } from './engine.js?v=6b659f4db9';
 
 const N = 4096;
 // [from, to in km, how solid it is drawn, color, how the edges look: 0 a band, 1 fading inward, 2 faded on both sides]

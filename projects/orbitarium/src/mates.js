@@ -1,6 +1,6 @@
 // Stars that keep other stars. Known ones come from data/pairs.txt: every pair that has been seen to orbit or to travel
 // together. Others are drawn from how often surveys find them. All swing round their common centers of mass, as measured.
-import { rng, cross, unit } from './engine.js?v=8dbc65ad37';
+import { rng, cross, unit } from './engine.js?v=6b659f4db9';
 import { describe, companion, blackbody, PC_KM } from './physics.js?v=6eb61a9070';
 
 const AU = 149597870.7, DAY = 86400e3, J2000 = 2451545, RAD = Math.PI / 180, TURN = Math.PI * 2;

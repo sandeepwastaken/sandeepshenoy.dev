@@ -1,5 +1,5 @@
 // Vapor that stands above a world: what Enceladus and Io throw into space.
-import { rng, cross, unit } from './engine.js?v=8dbc65ad37';
+import { rng, cross, unit } from './engine.js?v=6b659f4db9';
 import { compileAll } from './gpu.js?v=4347bdabb9';
 
 const D = Math.PI / 180, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
