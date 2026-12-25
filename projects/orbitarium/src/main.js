@@ -3,32 +3,32 @@ import { tune } from './tune.js?v=8fc950e9bc';
 import { AE, Sky, DEG, RAD, horFromAzAlt, azAltFromHor, vecFromRaDec, raDecFromVec, riseSet, nextSunEvent, moonPhaseName,
   constellationAt, fmtRA, fmtDec, fmtAngle, fmtDate, fmtTime, zoneLabel, localParts, zonedToUtc, pad2, compassPoint, MONTH_NAMES } from './astro.js?v=ca9a40051e';
 import { View, bindInput, zoomAt, FOV_MAX } from './view.js?v=4a96ddec31';
-import { Catalog } from './catalog.js?v=053a47b661';
-import { SkyGL } from './skygl.js?v=28f3142327';
+import { Catalog } from './catalog.js?v=f513431e11';
+import { SkyGL } from './skygl.js?v=b6bea61b4f';
 import { Overlay } from './overlay.js?v=132686e732';
 import { Gaia } from './gaia.js?v=4dac1d87b9';
-import { Sketches } from './sketch.js?v=75aa4c8dee';
+import { Sketches } from './sketch.js?v=d1ccb58e3f';
 import { buildEvents, visibility, KINDS } from './events.js?v=457dada4d5';
 import { NOTES } from './notes.js?v=02cf3cbfd6';
 import { matched } from './fuzzy.js?v=c078ebd11b';
-import { flights, sunlit } from './craft.js?v=d31d36ad78';
-import { solarSystem } from './system.js?v=920fec4192';
-import { Cosmos } from './cosmos.js?v=69eae0497f';
-import { Roam, farOf } from './roam.js?v=4753f1a788';
-import { Pairs } from './mates.js?v=a287e0f4b7';
-import { worldOf } from './visit.js?v=df29174368';
-import { Dive, readStars } from './dive.js?v=f8a2f4152e';
-import { visitOf, heartOf, distance, lightYears } from './visit.js?v=df29174368';
+import { flights, sunlit } from './craft.js?v=a9b633e64e';
+import { solarSystem } from './system.js?v=52013b6204';
+import { Cosmos } from './cosmos.js?v=5adcb059cf';
+import { Roam, farOf } from './roam.js?v=b44a90a47c';
+import { Pairs } from './mates.js?v=0472c34139';
+import { worldOf } from './visit.js?v=7b617afb7d';
+import { Dive, readStars } from './dive.js?v=a8f58a2a64';
+import { visitOf, heartOf, distance, lightYears } from './visit.js?v=7b617afb7d';
 import { identify, lookup } from './identify.js?v=c97d9b8c9a';
 import { colorWord, blackbody } from './physics.js?v=6eb61a9070';
-import { Explorer, Finder } from './explore.js?v=ba58144648';
-import * as Place from './place.js?v=e4b9b66b63';
+import { Explorer, Finder } from './explore.js?v=41f39bd0c7';
+import * as Place from './place.js?v=5a6f088af1';
 import { plain, alphabet, realmName, anyAddress } from './names.js?v=d1a555749b';
 import { here as realm, numberOf } from './universe.js?v=0aa567a5f6';
-import { Rubble } from './rubble.js?v=a73a2fb4ef';
-import { RIM, OUTSIDE } from './roam.js?v=4753f1a788';
+import { Rubble } from './rubble.js?v=ae568794e9';
+import { RIM, OUTSIDE } from './roam.js?v=b44a90a47c';
 import { Era } from './era.js?v=a117f4461b';
-import { here } from './endless.js?v=dfeaeaae72';
+import { here } from './endless.js?v=08c195afa0';
 import { PRESETS, guessZone, fmtLatLon } from './locations.js?v=239452245c';
 
 const $ = id => document.getElementById(id);
@@ -856,15 +856,6 @@ function center(o = st.sel, fov) {
   const d = dirOfSel(o);
   if (!d) return;
   const h = sky.toHor(d), p = azAltFromHor(h);
-  if (p.alt < -1 && st.layers.ground) {
-    // Don't dive underground: face the horizon where it is, and say when it rises.
-    view.glideTo({ az: p.az, alt: 14, fov: Math.max(70, Math.min(view.fov, 110)) }, 1400, reduced.matches);
-    st.track = false; $('tTrack').setAttribute('aria-pressed', 'false');
-    const rs = o.kind === 'constellation' ? null : riseSet(o.kind === 'star' || o.kind === 'dso' ? raDecFromVec(d) : o.name, st.time, st.loc);
-    const when = rs && rs.rise && rs.rise > st.time ? ` It rises at ${fmtTime(rs.rise, st.loc.tz)}${rs.rise - st.time > 20 * 3600e3 ? ` on ${fmtDate(rs.rise, st.loc.tz, false)}` : ''}.` : '';
-    toast(`${titleOf(o)} is ${Math.abs(Math.round(p.alt))}° below the ${compassPoint(p.az)} horizon right now.${when} Turn off Ground to see through it, or change the time.`, 6500);
-    return;
-  }
   view.glideTo({ az: p.az, alt: p.alt, fov: fov ?? fovFor(o), track: () => azAltFromHor(sky.toHor(dirOfSel(o))) }, 1500, reduced.matches);
   st.track = true;
   $('tTrack').setAttribute('aria-pressed', 'true');
@@ -874,11 +865,8 @@ function titleOf(o) {
   if (o.kind === 'dso') return o.lots ? o.name ? `${o.id} · ${o.name}` : o.id : o.extra && !/^NGC/.test(o.id) ? o.id : o.name ? `${o.id} · ${o.name}` : o.id;
   return o.name;
 }
-function altText(o) {
-  const d = dirOfSel(o); if (!d) return '';
-  const p = azAltFromHor(sky.toHor(d));
-  return p.alt >= 0 ? `${Math.round(p.alt)}° above the ${compassPoint(p.az)} horizon.` : `Below the horizon (${Math.round(p.alt)}°).`;
-}
+/** How far away it is from where one is now. */
+function altText(o) { try { const p = roam?.on && o.kind !== 'constellation' && roam.place(o), km = p ? Math.hypot(...roam.from(p)) : 0; return km > 0 && isFinite(km) ? `${distance(km)} away` : ''; } catch { return ''; } }
 
 let factsKey = '';
 function renderFacts(fresh) {
@@ -928,22 +916,6 @@ function renderFacts(fresh) {
   }
   if (con && o.kind !== 'constellation') rows.unshift(['Constellation', con.name]);
   rows.push(['RA / Dec', `${fmtRA(ra)}<br>${fmtDec(dec)} <small>J2000</small>`]);
-  rows.push(['Alt / Az', `${h.alt.toFixed(1)}° · ${h.az.toFixed(1)}° <small>${compassPoint(h.az)}</small>`]);
-  // rise / transit / set (recomputed when the date moves)
-  const key = `${o.kind}${o.id || o.i || o.name}${Math.round(st.time / 3.6e6 / 6)}${dive.on}${st.loc.lat}${st.loc.lon}`;
-  if (fresh || key !== factsKey) {
-    factsKey = key;
-    if (o.kind !== 'constellation') {
-      const rs = riseSet(o.kind === 'star' || o.kind === 'dso' || o.kind === 'world' ? { ra, dec } : o.name, st.time, st.loc);
-      st.rs = rs;
-    } else st.rs = null;
-  }
-  const rs = st.rs;
-  if (rs) {
-    const t = ms => ms ? fmtTime(ms, st.loc.tz) : '—';
-    if (!rs.rise && !rs.set) rows.push(['Rise / set', rs.transitAlt > 0 ? 'Circumpolar: never sets here' : 'Never rises here']);
-    else rows.push(['Rise · transit · set', `${t(rs.rise)} · ${t(rs.transit)} · ${t(rs.set)}`]);
-  }
   const visit = visitOf(o, { cat, sky, time: st.time });
   if (visit) type = visit.kind;
   document.documentElement.style.setProperty('--tint', visit?.tint ?? '#dfe6f5');
@@ -955,6 +927,8 @@ function renderFacts(fresh) {
   $('tCompare').innerHTML = visit?.compare ?? '';
   $('tStats').innerHTML = [...(visit?.stats ?? []), ...(o.also?.length && o.kind === 'dso' && o.type !== 'won' ? [['Also called', o.also.slice(0, 4).join(', ')]] : [])].map(([k, v, s]) => `<div><dt>${k}</dt><dd>${v}${s ? `<small>${s}</small>` : ''}</dd></div>`).join('');
   // Nothing in another universe has ever been seen from Earth.
+  { const l = visit?.layers, key = l ? `${titleOf(o)}|${l.length}` : ''; $('tInside').hidden = !l; if (l && insideOf !== key) { const km = visit.open.body.km; import('./inside.js?v=6ec5aa5d0b').then(m => m.cutaway($('tCut'), l, visit.open.body.seed ?? titleOf(o).length)); $('tLayers').innerHTML = l.map(([n, to, c, state], i) => { const deep = (to - (l[i - 1]?.[1] ?? 0)) * km; return `<li><i style="background:#${c}"></i><span>${n}<small>${deep >= 100 ? (Math.round(deep / 10) * 10).toLocaleString('en-US') : +deep.toPrecision(1)} km ${i ? 'thick' : 'to its edge'}, ${state}</small></span></li>`; }).reverse().join(''); }
+    if (l) $('tChem').innerHTML = visit.chem.map(([k, v, s]) => `<div><dt>${k}</dt><dd>${v}${s ? `<small>${s}</small>` : ''}</dd></div>`).join(''); insideOf = key; }
   const theirs = !realm.ours; if (theirs) { $('tStats').querySelectorAll('dt').forEach(d => { if (d.textContent === 'Distance') d.textContent = 'From its middle'; else if (/shift$/.test(d.textContent)) d.parentNode.remove(); }); $('tLead').textContent = [o.words, o.kind === 'dso' ? `It exists only in the universe ${realmTitle()}.` : 'No telescope will ever see it: it shines in another universe.'].filter(Boolean).join(' '); }
   renderFamily(o, visit);
   $('tFacts').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
@@ -970,6 +944,7 @@ function renderFacts(fresh) {
   $('tNote').textContent = note;
   $('tSrc').textContent = src;
 }
+let insideOf = '';
 /** The other worlds around the same star, one click away. */
 let familyKey = '';
 function renderFamily(o, visit) {
@@ -1347,10 +1322,9 @@ function initUI() {
     list.hidden = false; $('toast').hidden = true; input.setAttribute('aria-expanded', 'true');
     list.innerHTML = (note ? `<li class="empty" role="option" aria-disabled="true">${note}</li>` : '') + results.map((r, i) => {
       if (!r.obj) return `<li role="option" id="sr${i}" aria-selected="${i === active}" data-i="${i}"><span class="r-name">${r.label}</span><span class="r-kind">Finder</span><span class="r-sub">${r.sub}</span></li>`;
-      const o = r.obj, d = dirOfSel(o);
-      const h = d ? azAltFromHor(sky.toHor(d)) : null;
+      const o = r.obj;
       const kind = o.kind === 'star' ? 'Star' : o.kind === 'dso' ? o.typeName : o.kind === 'constellation' ? 'Constellation' : o.typeName.split(' ·')[0];
-      const sub = h ? (h.alt >= 0 ? `${Math.round(h.alt)}° up in the ${compassPoint(h.az)}` : `<span class="r-down">below the horizon now</span>`) : '';
+      const sub = altText(o);
       const extra = o.kind === 'star' && o.mag != null ? ` · mag ${o.mag.toFixed(1)}` : o.kind === 'dso' && o.mag ? ` · mag ${o.mag}` : '';
       return `<li role="option" id="sr${i}" aria-selected="${i === active}" data-i="${i}"><span class="r-name">${matched(r.label, q).map(([t, on]) => on ? `<mark>${esc(t)}</mark>` : esc(t)).join('')}</span><span class="r-kind">${esc(kind)}</span><span class="r-sub">${sub}${extra}</span></li>`;
     }).join('');
@@ -1630,7 +1604,7 @@ function toggleLayer(k) {
   savePrefs();
   const names = { lines: 'Constellation figures', cnames: 'Constellation names', snames: 'Star names', dsos: 'Deep-sky objects', far: 'Constellation lines', orbits: 'Orbits', swarm: 'Satellites', blur: 'Motion blur', ground: 'Ground', atmosphere: 'Atmosphere' };
   say(`${names[k]} ${st.layers[k] ? 'on' : 'off'}`);
-  if (k === 'ground' && !st.layers[k]) toast('Ground off: you can now see objects below the horizon.');
+  if (k === 'ground' && !st.layers[k]) toast('Ground off');
   if (k === 'atmosphere' && !st.layers[k]) toast('Atmosphere off: no sky glow, extinction or twinkle, so stars show even in daylight.');
 }
 function togglePlay() { st.playing = !st.playing; if (st.playing && st.rate === 0) st.rate = 1; }

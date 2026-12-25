@@ -1,5 +1,5 @@
 // A helper on a processor core of its own: grows unlisted stars and says which of them fit a set of filters.
-import { Finder } from './finder.js?v=f005d5800a';
+import { Finder } from './finder.js?v=8d74a66968';
 import { enter } from './universe.js?v=0aa567a5f6';
 
 const none = { stars: [], faint: [], dsos: [], bodies: [], index: [], starLabel: o => o.label }; let job = -1, one = null;

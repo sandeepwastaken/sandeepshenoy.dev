@@ -1,7 +1,7 @@
 // Blanets: worlds born from the dust round a giant black hole, not round a star (Wada, Tsukamoto & Kokubo 2019, 2021).
 // Theory says a single hole may keep thousands. Nobody has seen one. The few drawn here are where its faint glow
 // would keep a planet neither boiled nor frozen, and where its pull could not tear one apart.
-import { rng } from './engine.js?v=6b659f4db9';
+import { rng } from './engine.js?v=86b263817c';
 
 const AU = 149597870.7;
 /** The same for a quasar, whose glare would sterilize anything near it, and most likely strip it bare. One quasar in 25 is given

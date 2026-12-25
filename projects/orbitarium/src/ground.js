@@ -117,7 +117,7 @@ export function crust(o, next) {
       const cold = (o.eye ? Math.acos(Math.max(-1, Math.min(1, Math.sqrt(1 - lat * lat) * Math.cos((x / w2 - 0.5) * 2 * PI)))) / PI * 1.05 + 0.5 * (1 - o.eye) : lat) + (under ? -0.03 : e * 0.28) + m[j] * 0.22 + (v - mid) / span * (under ? 0.5 : 0.12); let cap = o.ice || o.eye ? Math.max(0, Math.min(1, (cold - (o.eye ? 0.72 : 1 - o.ice)) * (under ? 40 : 22))) : 0;
       const a = dusk ? under_(x, y, w2, h2) : 0, sw = dusk ? sway(j) : 0; if (dusk) cap = Math.max(0, Math.min(1, (a + sw * 0.3 + (under ? 0 : (v - mid) / span * 0.22) - dusk.ice) * (under ? 14 : 8) + 0.5));
       if (dusk?.melt) { const burnt = Math.max(0, Math.min(1, (dusk.melt + 0.22 - a + sw * 0.55 - (v - lift(a) - local[j]) / span * 0.9) / 0.34)) * 0.82, tone_ = 0.75 + 1.1 * (v - lift(a) - local[j]) / span + 0.35 * sw + (gx + gy) * steep * 0.35; c = c.map((q, k) => q * (1 - burnt) + [0.075, 0.058, 0.05][k] * Math.max(0.35, Math.min(2.2, tone_)) * burnt); }
-      if (cap) c = c.map((q, k) => q * (1 - cap) + [0.72, 0.77, 0.82][k] * (under ? 0.86 : 1) * cap);
+      if (cap) c = c.map((q, k) => q * (1 - cap) + (o.frost ?? [0.72, 0.77, 0.82])[k] * (under ? 0.86 : 1) * cap);
       for (let k = 0; k < 3; k++) out[j * 4 + k] = 255 * Math.pow(Math.max(0, Math.min(1, c[k])), 1 / 2.2); out[j * 4 + 3] = 255 * Math.min(1, grown * 1.4) * (1 - cap);
       let glow = 0;
       if (dusk?.melt) { if (!under && !cap) glow = Math.max(0, Math.min(1, ((dusk.melt - a + sw * 0.5) / 0.4 - 0.45 - (v - lift(a) - local[j]) / span * 7) * 2)) * Math.max(0, Math.min(1, (v - sea) / span * 16 - 0.3)); }

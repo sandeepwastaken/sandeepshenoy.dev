@@ -1,9 +1,9 @@
 // A place as a link. What is written down is what one would have to know to stand there again: which universe, what the camera
 // keeps to, how far off it hangs, which way it looks, and when. Short enough to read, exact enough to come back to the same view.
-import { unit, cross } from './engine.js?v=6b659f4db9';
+import { unit, cross } from './engine.js?v=86b263817c';
 import { PC_KM } from './physics.js?v=6eb61a9070';
-import { farOf } from './roam.js?v=4753f1a788';
-import { called } from './endless.js?v=dfeaeaae72';
+import { farOf } from './roam.js?v=b44a90a47c';
+import { called } from './endless.js?v=08c195afa0';
 import { plain } from './names.js?v=d1a555749b';
 import { here, tidy, enter, nameOf } from './universe.js?v=0aa567a5f6';
 

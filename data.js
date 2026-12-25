@@ -78,7 +78,7 @@ window.SITE = {
       title: "Orbitarium",
       blurb: "Explore the universe, from planet surfaces to the cosmic web",
       role: "WebGL2 · Simulation",
-      href: "/projects/orbitarium/?v=7d150fce72",
+      href: "/projects/orbitarium/?v=eac69f4b03",
       thumb: "/images/thumbnails/orbitarium.webp?v=eb0ab79c15",
       accent: "#0b1424",
       date: "2026-11-04",

@@ -1,5 +1,5 @@
 // The finder's face: kinds of things, filters to stack, sliders, and what fits them.
-import { Finder, Hunt, Helpers, THINGS, blank } from './finder.js?v=f005d5800a';
+import { Finder, Hunt, Helpers, THINGS, blank } from './finder.js?v=8d74a66968';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 export class Explorer {

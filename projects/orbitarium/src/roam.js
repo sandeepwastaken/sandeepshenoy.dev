@@ -1,14 +1,14 @@
 // A camera let loose. It hangs at some place among the stars, given in parsecs from the Sun, or beside something it
 // travels along with. It can circle a thing from its ground out to the edge of everything, fly where it is steered, or stand.
-import { cross, unit, TAN } from './engine.js?v=6b659f4db9';
+import { cross, unit, TAN } from './engine.js?v=86b263817c';
 import { PC_KM } from './physics.js?v=6eb61a9070';
-import { visitOf, worldOf } from './visit.js?v=df29174368';
-import { MILKY } from './cosmos.js?v=69eae0497f';
+import { visitOf, worldOf } from './visit.js?v=7b617afb7d';
+import { MILKY } from './cosmos.js?v=5adcb059cf';
 import { here, enter, beside } from './universe.js?v=0aa567a5f6';
 import { R as SHELL } from './many.js?v=d71fcd83b9';
-import { Rubble } from './rubble.js?v=a73a2fb4ef';
-import { homeOf } from './hearts.js?v=3302e40fe3';
-import { AXES, LAYERS, local, nebulae } from './endless.js?v=dfeaeaae72';
+import { Rubble } from './rubble.js?v=ae568794e9';
+import { homeOf } from './hearts.js?v=27776b08d2';
+import { AXES, LAYERS, local, nebulae } from './endless.js?v=08c195afa0';
 
 export const FAR = 7e11, RIM = SHELL * 1e6, OUTSIDE = 6e10;      // parsecs: far enough to hold a crowd of universes in view; and the edge of one
 /** Where among another galaxy's stars a thing belongs. */
@@ -120,7 +120,7 @@ export class Roam {
     this.mark = null; this.look = unit(spin(spin(this.look, this.up, dx * k), this.right, dy * k)); this.up = square(this.up, this.look);
   }
   /** 1 down among the clouds or near the ground, 0 from high up. */
-  lowness() { const v = this.thing, b = v?.open?.body; if (!v || v.scene !== 'world' || !b || b.craft || b.lump) return 0; const alt = Math.exp(this.L) / this.size - 1; return b.deep || b.name === 'Venus' ? 1 - ease(0.0066, 0.013, alt) : 1 - ease(9, 26, alt * b.km); }
+  lowness() { const v = this.thing, b = v?.open?.body; if (!v || v.scene !== 'world' || !b || b.craft || b.lump) return 0; const alt = Math.exp(this.L) / this.size - 1; return b.deep || b.name === 'Venus' ? 1 - ease(b.climate?.hi ?? 0.0066, (b.climate?.hi ?? 0.0066) * 2, alt) : 1 - ease(9, 26, alt * b.km); }
   /** How far the view is lifted from straight down, by height alone. */
   edge(alt = Math.exp(this.L) / this.size - 1) { return this.thing?.surface ? (0.75 + 0.17 * ease(-8.5, -13.5, Math.log(Math.max(1e-9, alt)))) * Math.asin(1 / (1 + Math.max(1e-9, alt))) * ease(1.3, 0.04, alt) : 0; }
   get right() { return cross(this.look, this.up); }
@@ -285,7 +285,8 @@ export class Roam {
     // Both ends may be moving, so the way between them is measured afresh. Short distances are kept in kilometers, or they would be too coarse.
     if (this.left && T.near && len(add(T.S, p.S, -1)) < 1) T.k = [...this.place(this.left).k]; const way = gulf(T, p), first = q.a < q.b, km = way.map(v => first ? v * q.a / T.D : -v * q.b / T.D), base = first ? T : p, d_ = n.map(x => x * q.w * PC_KM);
     this.put(q.w * PC_KM > 3e15 ? { S: base.S.map((v, i) => v + km[i] / PC_KM), k: base.k } : { S: base.S, k: add(base.k, km) }, d_); if (q.b < 1e-3) this.clear(F.o);
-    this.look = blend(F.look, n.map(x => -x), ease(0, 0.1, t)); this.up = square(this.up, this.look);
+    // The eyes go to where one is headed and stay there, whatever is left behind.
+    this.look = blend(F.look, unit(this.from(p).map(x => -x)), ease(0, 0.24, t)); this.up = square(this.up, this.look);
     if (t >= 1) { this.hold(p.S, F.o.body ?? F.o.mate ?? F.v.open.body ?? null); this.flight = null; Object.assign(this, { pivot: F.o, thing: F.v, size: F.v.unit, n, L: F.to, goal: F.to, shift: [0, 0, 0], flat: 0 }); this.onArrive?.(F.o); }
   }
   /** Down on a world, at a spot from which there is something to see. */

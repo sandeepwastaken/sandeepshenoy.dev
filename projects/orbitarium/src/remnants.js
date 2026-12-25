@@ -1,11 +1,11 @@
 // What huge stars leave behind, and what still keeps it company: black holes and neutron stars held together with other stars,
 // and once in a long while with planets too. The galaxy has some hundred million such holes and a billion neutron stars
 // (Olejak+ 2020; Sartore+ 2010). Nearly all are dark and alone, so nearly none are known. Each here grows from its number.
-import { rng } from './engine.js?v=6b659f4db9';
+import { rng } from './engine.js?v=86b263817c';
 import { companion, prime } from './physics.js?v=6eb61a9070';
 import { word as spoken } from './names.js?v=d1a555749b';
-import { matesOf } from './mates.js?v=a287e0f4b7';
-import { otherSystem } from './system.js?v=920fec4192';
+import { matesOf } from './mates.js?v=0472c34139';
+import { otherSystem } from './system.js?v=52013b6204';
 
 export const REMNANTS = 2 ** 30, EVERY = 8;      // every eighth is a black hole, the others are neutron stars
 const J2000 = 2451545, SUN_KM = 695700, KINDS = [['dead', 0.3, 0.55], ['red', 0.56, 0.77], ['orange', 0.64, 0.82], ['sol', 0.76, 0.87], ['hot', 0.88, 0.9], ['big', 0.95, 0.93], ['neutron', 1, 1]];

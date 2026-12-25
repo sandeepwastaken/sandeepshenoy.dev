@@ -3,9 +3,9 @@
 // signals found (Zebker+ 1985, Cuzzi+ 2009): every size up to about ten meters covers as much of the ring as the next, and
 // larger ones quickly grow rare. The camera drifts along with the ring, so only the difference in speed shows: the inner
 // rows overtake the outer ones, as Kepler's law has it.
-import { cross } from './engine.js?v=6b659f4db9';
+import { cross } from './engine.js?v=86b263817c';
 import { bind, compileAll } from './gpu.js?v=4347bdabb9';
-import { lumpShape } from './moons.js?v=bc82d411f0';
+import { lumpShape } from './moons.js?v=8f382c5a22';
 
 const KINDS = 6, W = 512, H = 256, LEAST = 0.5, SIZES = 21, KNEE = 64, FLOATS = 16, MOST = 20000, DEEP = 24;
 /** From far off the largest pieces are drawn bigger than they are, never wider than this on the sky (radians), and shrink to
@@ -121,7 +121,7 @@ export class Rubble {
             // Their own weak pull herds them into long loose clumps, which the shear drags askew.
             const herd = mixed(Math.imul(i >> 2, 0x9e3779b1) ^ Math.imul((j + i * 2) >> 4, 0x5bd1e995) ^ L) / 4294967296; if (roll() > full * (0.35 + 1.3 * herd)) continue;
             const size = s * (0.075 + 0.2 * roll() ** 2.2), px = dx + (roll() - 0.5) * s * 0.8, ang = (jj + 0.1 + 0.8 * roll() - (turned - j0)) * s / m, half = Math.sin(ang / 2), py = m * Math.sin(ang), qx = px - 2 * m * half * half, fz = (roll() + roll() + roll() - 1.5) / 1.5, pz = fz * deep - up;
-            let d = Math.sqrt(qx * qx + py * py + pz * pz), grow = Math.min(1, Math.max(0, (reach - d) / (reach * 0.3))); if (grow <= 0) continue; const true_ = large ? Math.min(size, cap * size / s * 5) : size, r = (large ? Math.min(size, true_ + d * SWELL * (0.35 + size / s * 2.4)) : size) * grow, away = Math.sqrt(1 + (1.7 * r / d) ** 2); d *= away; const pix = r / d * far; if (pix < 0.55) continue;
+            let d = Math.sqrt(qx * qx + py * py + pz * pz), grow = Math.min(1, Math.max(0, (reach - d) / (reach * 0.3))); if (grow <= 0) continue; const true_ = large ? Math.min(size, cap * size / s * 5) : size, r = (large ? Math.min(size, true_ + d * SWELL * (0.35 + size / s * 2.4)) : size) * grow, away = Math.sqrt(1 + (1.7 * r / d) ** 2); d *= away; const pix = r / d * far; if (pix < 0.55) continue; { const near_ = -(R * qx + up * pz) / (qx * qx + py * py + pz * pz); if (near_ > 0 && near_ < 1 && (R + qx * near_) ** 2 + (py * near_) ** 2 + (up + pz * near_) ** 2 < Rp * Rp) continue; }      // behind the planet
             const w2 = (qx * lo[0] + py * lo[1] + pz * lo[2]) * away; if (w2 < -r) continue; if (Math.abs(qx * ro[0] + py * ro[1] + pz * ro[2]) * away > w2 * e.tan[0] + r * sideX * 1.1 || Math.abs(qx * uo[0] + py * uo[1] + pz * uo[2]) * away > w2 * e.tan[1] + r * sideY * 1.1) continue;
             let kind = pix > 70 ? 2 : pix > 5 ? 1 : 0; while (kind >= 0 && n[kind] * FLOATS >= D[kind].length) kind--; if (kind < 0) continue; const A = D[kind], o = n[kind]++ * FLOATS; if (d - r < this.nearest) this.nearest = d - r;
             for (let v = 0; v < 3; v++) A[o + v] = (out[v] * qx + along[v] * py + Z[v] * pz) * away; A[o + 3] = r;
@@ -138,7 +138,8 @@ export class Rubble {
   }
   /** eye: where the camera is from the world's middle, in km. sun: the way to the light. */
   draw(b, eye, cam, sun, show) {
-    this.count = 0; if (!b.rings || !b.ringSlot?.bytes || show < 0.02 || this.e.plain) return; const there = Rubble.over(b, eye), reach = (this.half ?? 46) * LEAST * 2 ** (SIZES - 1) / 1000; if (there.gap > reach * 2.5) return; this.load(); if (!this.ready || there.gap > reach) return;
+    this.count = 0; if (!b.rings || !b.ringSlot?.bytes || show < 0.02 || this.e.plain) return; const above = Math.hypot(...eye) / b.km - 1; if (above < 0.12) return;      // from the ground, and from under the sky, a ring is only a band of light: no piece of it can be told apart
+    show *= Math.min(1, (above - 0.12) / 0.06); const there = Rubble.over(b, eye), reach = (this.half ?? 46) * LEAST * 2 ** (SIZES - 1) / 1000; if (there.gap > reach * 2.5) return; this.load(); if (!this.ready || there.gap > reach) return;
     const e = this.e, gl = e.gl, n = (this.b === b || this.follow(b, eye), this.gather(b, eye, cam, sun, there)); this.count = n[0] + n[1] + n[2]; if (!this.count) return; const S = this.relief; S.room();
     gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, S.fb); gl.viewport(0, 0, e.W, e.H); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.CULL_FACE);
     const P = this.rock, u = e.use(P, cam), l = Math.hypot(...eye), to = eye.map(v => -v / l), photos = S.sheets; S.bind3(P, 'uShapes', 0, this.shapes); S.bind3(P, 'uPhotoC', 1, photos?.C ?? S.none3); S.bind3(P, 'uPhotoN', 2, photos?.N ?? S.none3); gl.uniform1f(u.uPhotos, photos ? 1 : 0);

@@ -2,9 +2,9 @@
 // solution, 1963), so the shadow, its flattened side, the ring of light, the lopsided glow, the
 // doubled stars and the color shifts all come from the same physics, and from that hole's own
 // spin and tilt. Outside the shader, lengths are in Schwarzschild radii (twice the mass).
-import { cross, unit } from './engine.js?v=6b659f4db9';
-import { Worlds } from './worlds.js?v=c55f20010d';
-import { Donor } from './donor.js?v=a296d61ec1';
+import { cross, unit } from './engine.js?v=86b263817c';
+import { Worlds } from './worlds.js?v=55c623a7b0';
+import { Donor } from './donor.js?v=40b4501764';
 import { compileAll, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
 
 const STEPS = 84;
@@ -15,7 +15,7 @@ uniform vec3 uRight, uUp, uLook, uN, uAxis;
 uniform vec2 uTan, uSize;
 uniform float uHigh, uTrap, uLit, uR0, uSpin, uTime, uHot, uInner, uOuter, uFocal, uGain, uPuffy, uThin, uRadio, uJet;
 uniform float uWind, uClump, uFat; uniform vec2 uWarp; uniform vec3 uArms, uLane, uTone;
-uniform sampler2D uBack, uHeat, uCrowd; uniform vec2 uSlide; uniform float uAll, uGrow, uStars;
+uniform sampler2D uBack, uHeat, uCrowd, uFar; uniform float uFars; uniform vec2 uSlide; uniform float uAll, uGrow, uStars;
 out vec4 o;
 const float PI = 3.14159265, REACH = 420.0;
 uniform vec3 uSide, uFront, uJetTone; uniform vec4 uVeil;      // uVeil: a planet that fills this much of the view; nothing behind it is worked out
@@ -213,6 +213,8 @@ void main() {
   vec2 from = at * 0.5 + uSlide;
   // Falling into a galaxy's core, its picture swells until single stars come out of the glow.
   vec3 back = pow(texture(uBack, from / uGrow + 0.5).rgb, vec3(2.2)); if (uStars > 0.0) back = mix(back, pow(texture(uCrowd, from + 0.5).rgb, vec3(2.2)), uStars); back = -log(1.0 - min(back, 0.985)) / 1.35;
+  // Suns and worlds that stand behind it: their light is bent like any other, into arcs and, right behind it, a ring.
+  vec2 there = at * 0.5 + 0.5; vec4 lone = uFars > 0.0 && th < 1.5 ? textureLod(uFar, there, 0.0) * step(0.0, min(min(there.x, there.y), min(1.0 - there.x, 1.0 - there.y))) : vec4(0.0); col += left * lone.rgb; left *= 1.0 - clamp(lone.a, 0.0, 1.0);
   // Light falling toward the camera arrives bluer and brighter the deeper the camera sits.
   float up = clamp(1.0 / mine, 0.2, 6.0);
   o = vec4(col + left * bent * min(back * pow(vec3(up), vec3(2.0, 3.0, 4.0)), vec3(40.0)), 1.0 - left * (1.0 - bent));
@@ -241,13 +243,13 @@ export class Hole {
     // How wide the dark disc looks (Synge, 1966).
     const sin = Math.min(1, 1.5 * Math.sqrt(3) * Math.sqrt(1 - 1 / r0) / r0), shadow = e.focal * Math.tan(Math.min(r0 < 1.5 ? 1.5 : Math.asin(sin), 1.5));
     if (lit && shadow > 1) e.boil(3);
-    const giver = !cam.veil && !cam.held && this.giver; gl.disable(gl.BLEND); const u = e.use(this.pass, cam); gl.uniform4fv(u.uVeil, cam.veil ?? [0, 0, 0, 0]);
+    const giver = !cam.veil && !cam.held && this.giver, kin = this.system && !cam.veil && !cam.held, far = kin ? e.beyond(() => this.worlds.draw(cam, this.system, null, { star: false, part: 'back' })) : null; gl.bindVertexArray(e.none); gl.disable(gl.BLEND); const u = e.use(this.pass, cam); gl.uniform4fv(u.uVeil, cam.veil ?? [0, 0, 0, 0]);
     gl.uniform3fv(u.uAxis, this.axis); gl.uniform1f(u.uR0, 2 * r0); gl.uniform1f(u.uSpin, this.spin); gl.uniform1f(u.uAll, cam.held ? 1 : 0); gl.uniform2fv(u.uSlide, cam.slide ?? [0, 0]);
     const grow = cam.grow ?? 1; gl.uniform1f(u.uGrow, grow); gl.uniform1f(u.uStars, cam.held ? Math.min(1, Math.max(0, (grow - 2) / 4)) : 0); bind(gl, this.pass, 'uCrowd', 5, e.crowd ?? e.black);
     gl.uniform1f(u.uHot, this.hot); gl.uniform1f(u.uInner, this.inner); gl.uniform1f(u.uOuter, this.outer);
     gl.uniform1f(u.uThin, this.thin); gl.uniform1f(u.uPuffy, this.puffy); gl.uniform1f(u.uJet, this.jet); gl.uniform1f(u.uRadio, this.radio ? 1 : 0);
     gl.uniform1f(u.uWind, this.wind); gl.uniform1f(u.uClump, this.clump); gl.uniform1f(u.uFat, this.fat); gl.uniform2fv(u.uWarp, this.warp); gl.uniform3fv(u.uArms, this.arms); gl.uniform3fv(u.uLane, this.lane); gl.uniform3fv(u.uTone, this.tone);
-    bind(gl, this.pass, 'uBack', 2, e.behind ?? e.black); bind(gl, this.pass, 'uHeat', 3, e.gas.temperature);
+    bind(gl, this.pass, 'uFar', 6, far ?? e.black); gl.uniform1f(u.uFars, far ? 1 : 0); bind(gl, this.pass, 'uBack', 2, e.behind ?? e.black); bind(gl, this.pass, 'uHeat', 3, e.gas.temperature);
     gl.uniform1f(u.uLit, this.thin || this.puffy ? 1 : 0); gl.uniform1f(u.uHigh, this.high);
     gl.uniform1f(u.uTrap, this.puffy ? 9 : 1.03 / (2 * (1 + Math.cos(2 / 3 * Math.acos(-this.spin)))));
     if (lit) {
@@ -257,7 +259,7 @@ export class Hole {
     }
     e.full(); if (giver) giver.draw(cam);
     // Whatever planets circle it: they stand far outside the gas.
-    let marks = []; if (this.system && !cam.veil && !cam.held) { this.worlds.draw(cam, this.system, null, { star: false }); marks = this.worlds.marks; }
+    let marks = []; if (kin) { gl.enable(gl.BLEND); this.worlds.draw(cam, this.system, null, { star: false, part: 'front' }); marks = this.worlds.marks; }
     return { marks, disc: shadow, tint: this.radio ? [1, 0.6, 0.3] : [1, 0.9, 0.78], glare: lit ? Math.max(0, 1 - shadow / 14) * (this.puffy && !this.thin ? 0.4 : 1) : 0, bloom: 1.1 };
   }
 }

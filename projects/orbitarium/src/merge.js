@@ -1,7 +1,7 @@
 // Two black holes on their last few turns. Light is followed step by step past both of them at once, each bending it as a lone
 // hole would; they close in as fast as the waves they give off carry their energy away (Peters, 1964).
 import { bind, compileAll, FULL_VS } from './gpu.js?v=4347bdabb9';
-import { cross, unit } from './engine.js?v=6b659f4db9';
+import { cross, unit } from './engine.js?v=86b263817c';
 
 const FS = `#version 300 es
 precision highp float; uniform vec3 uRight, uUp, uLook, uCam; uniform mat3 uFrame; uniform vec2 uTan, uSize; uniform vec4 uA, uB, uWave; uniform float uGas, uApart, uTime, uTurn, uHot, uFade, uOmega; uniform sampler2D uBack, uHeat; out vec4 o;

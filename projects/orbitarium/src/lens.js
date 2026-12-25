@@ -4,7 +4,7 @@
 // what lies behind is drawn where its light really came from. So the arcs, the rings and the
 // repeated images all follow from the masses. Lengths are in the cluster's radius.
 import { compileAll, FULL_VS } from './gpu.js?v=4347bdabb9';
-import { rng, cross } from './engine.js?v=6b659f4db9';
+import { rng, cross } from './engine.js?v=86b263817c';
 import { blackbody } from './physics.js?v=6eb61a9070';
 import { normal } from './cloud.js?v=7f94d7301a';
 

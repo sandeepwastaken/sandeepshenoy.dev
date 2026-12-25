@@ -1,9 +1,9 @@
 // The far half of the zoom: a real journey from Earth to the thing itself, with one number (u) for
 // how much of it is done. Only the thing is drawn here; the live sky stays behind it untouched.
-import { Engine, cross, unit } from './engine.js?v=6b659f4db9';
+import { Engine, cross, unit } from './engine.js?v=86b263817c';
 import { PC_KM } from './physics.js?v=6eb61a9070';
 
-const SCENES = { star: () => import('./star.js?v=933d9cb5b9'), hole: () => import('./hole.js?v=9e3a91427b'), galaxy: () => import('./galaxy.js?v=20a4162c5f'), cloud: () => import('./cloud.js?v=7f94d7301a'), lens: () => import('./lens.js?v=c8d6739718'), world: () => import('./worlds.js?v=c55f20010d'), smash: () => import('./smash.js?v=f0bbe191cc'), merge: () => import('./merge.js?v=25e2075a3d'), neutron: () => import('./neutron.js?v=1913b8f3ca') };
+const SCENES = { star: () => import('./star.js?v=933d9cb5b9'), hole: () => import('./hole.js?v=da47b38052'), galaxy: () => import('./galaxy.js?v=20a4162c5f'), cloud: () => import('./cloud.js?v=7f94d7301a'), lens: () => import('./lens.js?v=050020e01f'), world: () => import('./worlds.js?v=55c623a7b0'), smash: () => import('./smash.js?v=6ec2c28f90'), merge: () => import('./merge.js?v=c3b510b599'), neutron: () => import('./neutron.js?v=9d9f70849a') };
 const NAMES = { star: 'Star', hole: 'Hole', galaxy: 'Galaxy', cloud: 'Cloud', lens: 'Lens', world: 'World', neutron: 'Neutron', smash: 'Smash', merge: 'Merge' };
 const FOLDS = 15, QUICK = 0.2, OPEN = 0.35;
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };

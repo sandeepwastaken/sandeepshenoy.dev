@@ -1,12 +1,12 @@
 // The workshop: galaxies, clusters and nebulae are grown here, off the page's own thread.
-import { rng } from './engine.js?v=6b659f4db9';
+import { rng } from './engine.js?v=86b263817c';
 import { cluster, nebula } from './cloud.js?v=7f94d7301a';
 import { carve } from './smoke.js?v=913c30258a';
-import { build } from './wonders.js?v=51568390d5';
+import { build } from './wonders.js?v=fd495f698b';
 import { forgeGalaxy } from './galaxy.js?v=20a4162c5f';
 
-import { scars, crust, hills, waves, skin } from './ground.js?v=c1c77a5262';
-import { puffs } from './storm.js?v=8d4a58a01e';
+import { scars, crust, hills, waves, skin } from './ground.js?v=f2f5a75298';
+import { puffs } from './storm.js?v=f33724f7c7';
 import { weather } from './jets.js?v=afcb3dc425';
 
 onmessage = ({ data: { id, kind, object, seed, light } }) => {

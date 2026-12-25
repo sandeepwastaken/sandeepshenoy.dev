@@ -4,17 +4,17 @@
 // regions that each show their own piece of it, so nothing repeats.
 import { tune, Watch } from './tune.js?v=8fc950e9bc';
 import { compileAll, target, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
-import { cross, unit, rng } from './engine.js?v=6b659f4db9';
+import { cross, unit, rng } from './engine.js?v=86b263817c';
 import { blackbody, describe } from './physics.js?v=6eb61a9070';
 import { FS as GALAXY } from './galaxy.js?v=20a4162c5f';
 import { make } from './cloud.js?v=7f94d7301a';
-import { STAR_FS, bvToRgb } from './skygl.js?v=28f3142327';
-import { LAYERS, cell, crowding, island, chart, CENTER, AXES, RIM } from './endless.js?v=dfeaeaae72';
+import { STAR_FS, bvToRgb } from './skygl.js?v=b6bea61b4f';
+import { LAYERS, cell, crowding, island, chart, CENTER, AXES, RIM } from './endless.js?v=08c195afa0';
 import { poleOf } from './galaxy.js?v=20a4162c5f';
-import { BAND } from './engine.js?v=6b659f4db9';
+import { BAND } from './engine.js?v=86b263817c';
 import { here, own, OWN } from './universe.js?v=0aa567a5f6';
 import { KINDS, PICK } from './kinds.js?v=a97022b44f';
-import { ROCK_VS, julian } from './small.js?v=af4c2b3b25';
+import { ROCK_VS, julian } from './small.js?v=d264472de8';
 import { Many } from './many.js?v=d71fcd83b9';
 
 const AU = 206264.806;      // in a parsec

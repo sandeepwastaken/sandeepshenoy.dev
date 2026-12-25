@@ -2,12 +2,13 @@
 // after that the unlisted stars and galaxies are grown and looked over, thousands a second, until enough of them fit.
 import { describe, colorWord } from './physics.js?v=6eb61a9070';
 import { comoving } from './identify.js?v=c97d9b8c9a';
-import { familyOf, blanetFamily, isDyed, seedFor, isQuasar, eaten, feeding } from './visit.js?v=df29174368';
-import { drawFamily } from './system.js?v=920fec4192';
-import { drawMates } from './mates.js?v=a287e0f4b7';
-import { hasKnown, outline, REMNANTS, EVERY } from './remnants.js?v=57d31ba14e';
-import { star, hole, dark, nebulae, oddity, AXES, STARS, HOLES, ODDITIES } from './endless.js?v=dfeaeaae72';
+import { familyOf, blanetFamily, isDyed, seedFor, isQuasar, eaten, feeding } from './visit.js?v=7b617afb7d';
+import { drawFamily } from './system.js?v=52013b6204';
+import { drawMates } from './mates.js?v=0472c34139';
+import { hasKnown, outline, REMNANTS, EVERY } from './remnants.js?v=d0347a35e4';
+import { star, hole, dark, nebulae, oddity, AXES, STARS, HOLES, ODDITIES } from './endless.js?v=08c195afa0';
 
+import { chemTags } from './chem.js?v=ed27d29489';
 import { here } from './universe.js?v=0aa567a5f6';
 
 const LY = 3.26156, EARTHS = v => `${+v.toPrecision(2)} × Earth`, big = v => v >= 1e9 ? `${+(v / 1e9).toPrecision(2)} billion` : v >= 1e6 ? `${+(v / 1e6).toPrecision(2)} million` : (+v.toPrecision(2)).toLocaleString('en-US');
@@ -25,6 +26,9 @@ export const THINGS = [
   { key: 'world', name: 'Planets', color: '#86c98d', words: 'planet world exoplanet', groups: [
     { id: 'has', name: 'Has all of', items: [['water', 'Water', 'ocean sea wet earth-like earthlike'], ['lava', 'Lava', 'molten volcano volcanic'], ['land', 'Land', 'continent earth-like earthlike'], ['ice', 'Ice', 'icy frozen'], ['cloud', 'Clouds', 'cloudy'], ['leaf', 'Plants', 'life living alive habitable'], ['ring', 'Rings', 'ringed ring']] },
     { id: 'hue', name: 'Plants colored', any: true, items: [['green', 'Green', 'green'], ['gold', 'Golden', 'golden yellow'], ['rust', 'Red or brown', 'red brown'], ['blue', 'Blue', 'blue teal'], ['violet', 'Purple', 'purple violet'], ['black', 'Nearly black', 'black']] },
+    { id: 'sea', name: 'Seas of', any: true, items: [['water', 'Water seas', ''], ['ammonia', 'Ammonia seas', 'ammonia'], ['methane', 'Methane seas', 'titan'], ['nitrogen', 'Nitrogen seas', ''], ['dioxide', 'Carbon dioxide seas', ''], ['brimstone', 'Sulfur dioxide seas', ''], ['sulfur', 'Molten sulfur seas', 'sulfur']] },
+    { id: 'air', name: 'Air with all of', items: [['O2', 'Oxygen', 'oxygen'], ['N2', 'Nitrogen', 'nitrogen'], ['CO2', 'Carbon dioxide', 'dioxide co2'], ['H2O', 'Steam', 'steam steamy vapor'], ['CH4', 'Methane', 'methane'], ['NH3', 'Ammonia', ''], ['SO2', 'Sulfur dioxide', 'sulphur so2'], ['H2', 'Hydrogen', 'hydrogen']] },
+    { id: 'chem', name: 'Chemistry', items: [['breathe', 'Air you could breathe', 'breathable breathe'], ['boiling', 'Boiling seas', 'boiling boil'], ['frozen', 'Seas frozen over', 'snowball'], ['hidden', 'Ocean hidden inside', 'subsurface hidden'], ['stew', 'Hothouse like Venus', 'hothouse greenhouse venus venus-like'], ['airless', 'No air', 'airless'], ['field', 'Magnetic field', 'magnetic'], ['solid', 'Solid core', 'core'], ['carbon', 'Made of carbon', 'carbon graphite']] },
     { id: 'kind', name: 'Is any of', any: true, items: [['rock', 'Rocky', 'terrestrial rock'], ['small', 'Small Neptune', 'neptune mini sub-neptune'], ['gas', 'Gas giant', 'jupiter giant gas'], ['moon', 'Moon', 'exomoon'], ['lump', 'Lumpy moon', 'irregular lump']] },
     { id: 'sun', name: 'Circles any of', any: true, items: [...SUNS.slice(0, -1), ['hole', 'Black hole', 'blanet blackhole hole'], ['quasar', 'Quasar', 'quasar']] },
     { id: 'with', name: 'Its suns include all of', items: SUNS },
@@ -63,7 +67,7 @@ export class Finder {
   constructor(cat, ours) { this.cat = cat; this.ours = ours; this.from = Math.floor(Math.random() * STARS * 0.99); this.fromHole = Math.floor(Math.random() * HOLES * 0.99); }
   /** Words that name kinds and traits rather than one thing: "lava water planet", "planets with 3 moons". A filled-in set of filters, or null. */
   static asks(q) {
-    const text = ` ${q.toLowerCase().replace(/[^a-z0-9+ -]/g, ' ')} `, wants = [], never = []; let rest = text.replace(/ (?:without|no|not|minus|except)(?: an?| any)? ([a-z-]+)(?= )/g, (_, w) => { never.push(w.replace(/ies$/, 'y').replace(/([^s])s$/, '$1')); return ' '; }).replace(/ (?:more than|over) (\d+) (moon|sun|star)s? /g, (_, n, w) => { wants.push([w, +n + 1]); return ' '; }).replace(/ (?:at least |with )?(\d+)\+?(?: or more)? (moon|sun|star)s? /g, (_, n, w) => { wants.push([w, +n]); return ' '; }).replace(/ (binary|double) /g, () => { wants.push(['sun', 2]); return ' '; }).replace(/ (triple|trinary) /g, () => { wants.push(['sun', 3]); return ' '; });
+    const text = ` ${q.toLowerCase().replace(/[^a-z0-9+ -]/g, ' ').replace(/magnetic fields?/g, 'magnetic').replace(/carbon dioxide(?! (sea|ocean))/g, 'co2').replace(/sulph?ur dioxide(?! (sea|ocean))/g, 'so2').replace(/frozen (seas?|oceans?)|(seas?|oceans?) frozen over/g, 'snowball')} `, wants = [], never = []; let rest = text.replace(/ (?:without|no|not|minus|except)(?: an?| any)? ([a-z-]+)(?= )/g, (_, w) => { never.push(w.replace(/ies$/, 'y').replace(/([^s])s$/, '$1')); return ' '; }).replace(/ (?:more than|over) (\d+) (moon|sun|star)s? /g, (_, n, w) => { wants.push([w, +n + 1]); return ' '; }).replace(/ (?:at least |with )?(\d+)\+?(?: or more)? (moon|sun|star)s? /g, (_, n, w) => { wants.push([w, +n]); return ' '; }).replace(/ (binary|double) /g, () => { wants.push(['sun', 2]); return ' '; }).replace(/ (triple|trinary) /g, () => { wants.push(['sun', 3]); return ' '; });
     const words = rest.split(/\s+/).filter(w => w && !/^(a|an|the|near|nearby|nearest|closest|random|some|any|to|me|find|show|with|and|or|that|has|have|had|in|of|on|orbit|orbiting|orbited|around|round|circling|circle|circled|system|like|as|at|by|its|it|is|are|be|being|for|from|whose|which|where|host|light|source|together|both|all|my|here|there|now|finding|look|looking|about|companion|pair)$/.test(w)).map(w => w.replace(/ies$/, 'y').replace(/^nebulae$/, 'nebula').replace(/^(?!gas$)(.*[^s])s$/, '$1')).filter(w => w !== 'zone');
     if (!words.length && !wants.length && !never.length) return [];
     const out = [];
@@ -77,6 +81,7 @@ export class Finder {
       for (const w of left) {
         if (w.length < 3) { fit = false; break; } if (t.words.split(' ').includes(w)) { named = true; continue; }
         const hit = t.groups.filter(g => g.id !== 'hue' || green).flatMap(g => g.items.filter(([, name, more]) => `${name.toLowerCase()} ${more}`.split(' ').some(x => x !== 'star' && x !== 'dwarf' && ( x === w || x.replace(/s$/, '') === w || w.length > 3 && x.startsWith(w)))).map(i => [g.id, i[0]])); if (!hit.length) { fit = false; break; }
+        if (t.key === 'world') { const own = { carbon: ['chem', 'carbon'], sulfur: ['sea', 'sulfur'], sulphur: ['sea', 'sulfur'], methane: ['air', 'CH4'], ammonia: ['air', 'NH3'], nitrogen: ['air', 'N2'], oxygen: ['air', 'O2'] }[w]; if (own) hit.splice(0, hit.length, own); }
         const pure = hit.filter(([g]) => g === hit[0][0]); for (const [g, k] of t.groups.find(g => g.id === pure[0][0]).any ? pure.slice(0, 1) : pure) if (!(s.on[g] ??= []).includes(k)) s.on[g].push(k);
       }
       for (const [w, n] of wants) { const sl = t.sliders.find(x => x.words?.split(' ').includes(w)); if (!sl) { fit = false; break; } s.range[sl.id] = [Math.min(1, sl.of(n)), 1]; }
@@ -134,7 +139,7 @@ export class Finder {
     const kind = b.lump ? 'lump' : b.parent ? 'moon' : b.deep ? b.R < 5.5 ? 'small' : 'gas' : 'rock';
     if (T.want.kind ? !(T.want.kind.has(kind) || kind === 'lump' && T.want.kind.has('moon')) : !!b.parent) return false;
     if (T.not.kind && (T.not.kind.has(kind) || kind === 'lump' && T.not.kind.has('moon'))) return false;
-    if (!T.inside('size', b.R ?? b.km / 6371) || !T.inside('heat', b.T) || !T.all('has', has)) return false;
+    if (!T.inside('size', b.R ?? b.km / 6371) || !T.inside('heat', b.T) || !T.all('has', has) || !this.made(T, b)) return false;
     if (T.not.is && (T.not.is.has('zone') && b.T > 235 && b.T < 325 || T.not.is.has('real') && !(sys.drawn || b.parent))) return false;
     if (T.want.is && (T.want.is.has('zone') && !(b.T > 235 && b.T < 325) || T.want.is.has('real') && (sys.drawn || b.parent))) return false;
     if (T.want.is?.has('lock') && !b.locked || T.not.is?.has('lock') && b.locked) return false;
@@ -143,8 +148,10 @@ export class Finder {
     if (T.lim.moons && !T.inside('moons', b.parent ? 0 : brood(sys, b))) return false;
     return true;
   }
+  /** What it is made of. */
+  made(T, b) { if (!T.want.sea && !T.want.air && !T.want.chem && !T.not.sea && !T.not.air && !T.not.chem) return true; const t = chemTags(b); return (!T.want.sea || [...T.want.sea].some(k => t.has('sea-' + k))) && !(T.not.sea && [...T.not.sea].some(k => t.has('sea-' + k))) && T.all('air', k => t.has('air-' + k)) && T.all('chem', k => t.has(k)); }
   row(b, sys, o, pc) {
-    const has = [b.sort === 'ocean' ? 'all water' : b.sort === 'earth' ? 'water' : '', b.lava ? 'lava' : '', b.crust?.leaf ? `${b.crust.hue ? `${b.crust.hue} ` : ''}plants` : '', b.ringed ? 'rings' : ''].filter(Boolean), n = b.parent ? 0 : brood(sys, b), suns = sys.hole && !sys.mates ? 0 : sys.mates?.count ?? 1, others = sys.remnant ? (sys.mates?.stars ?? []).map(m => SUNS.find(s => s[0] === sunKind(m.facts))[1].toLowerCase()) : [], body = b.name;
+    const c = b.chem, has = [c?.liquid && c.liquid !== 'water' ? `${{ dioxide: 'carbon dioxide', brimstone: 'sulfur dioxide', sulfur: 'molten sulfur' }[c.liquid] ?? c.liquid} seas` : c?.boil ? 'boiling water' : c?.frozen ? 'frozen seas' : b.sort === 'ocean' ? 'all water' : b.sort === 'earth' ? 'water' : '', c?.breathe ? 'air you could breathe' : '', b.lava ? 'lava' : '', b.crust?.leaf ? `${b.crust.hue ? `${b.crust.hue} ` : ''}plants` : '', b.ringed ? 'rings' : ''].filter(Boolean), n = b.parent ? 0 : brood(sys, b), suns = sys.hole && !sys.mates ? 0 : sys.mates?.count ?? 1, others = sys.remnant ? (sys.mates?.stars ?? []).map(m => SUNS.find(s => s[0] === sunKind(m.facts))[1].toLowerCase()) : [], body = b.name;
     return { name: b.name, about: [`${EARTHS(b.R ?? b.km / 6371)}, ${celsius(b.T)}`, ...has, n ? `${n} moon${n > 1 ? 's' : ''}` : '', sys.remnant ? `circles a ${sys.remnant === 'hole' ? 'black hole' : 'neutron star'}${others.length ? ` and a ${others.join(' and a ')}` : ''}` : suns > 1 ? `${suns} suns` : sys.hole ? `circles a ${sys.quasar ? 'quasar' : 'black hole'}` : ''].filter(Boolean).join(', '), pc, real: !sys.drawn && !b.parent, go: () => { const was = this.cat.unlisted && o.endless ? this.cat.unlisted(o) : o; return this.cat.worldIn(was, body); } };
   }
   *worlds(T) {
@@ -155,7 +162,7 @@ export class Finder {
     if (!noStar) {
       if (T.any('sun', 'sol') && T.inside('suns', 1) && T.all('with', k => k === 'sol')) for (const b of this.ours()) {
         const t = OURS[b.name]?.split(' ') ?? [], R = b.km / 6371, kind = b.of ? 'moon' : b.deep ? R < 5.5 ? 'small' : 'gas' : 'rock', heat = WARM[b.name];
-        if (((T.want.kind ? T.want.kind.has(kind) : !b.of) && !T.not.kind?.has(kind)) && T.all('has', k => t.includes(k)) && T.inside('size', R) && T.inside('heat', heat) && T.inside('moons', MOONS[b.name] ?? 0) && !T.lim.far && !['lock', 'dusk', 'eye'].some(k => T.want.is?.has(k)) && !(T.want.hue && !(b.name === 'Earth' && T.want.hue.has('green'))) && !(T.not.hue?.has('green') && b.name === 'Earth') && !(T.want.is?.has('zone') && !/^(Earth|Moon|Mars)$/.test(b.name))) yield { name: b.name, about: `${EARTHS(R)}, ${celsius(heat)}${MOONS[b.name] ? `, ${MOONS[b.name]} moon${MOONS[b.name] > 1 ? 's' : ''}` : ''}`, pc: 1e-6, near: 'Our own', real: true, go: () => this.cat.search(b.name, 1)[0].obj }; else yield;
+        if (((T.want.kind ? T.want.kind.has(kind) : !b.of) && !T.not.kind?.has(kind)) && T.all('has', k => t.includes(k)) && this.made(T, b) && T.inside('size', R) && T.inside('heat', heat) && T.inside('moons', MOONS[b.name] ?? 0) && !T.lim.far && !['lock', 'dusk', 'eye'].some(k => T.want.is?.has(k)) && !(T.want.hue && !(b.name === 'Earth' && T.want.hue.has('green'))) && !(T.not.hue?.has('green') && b.name === 'Earth') && !(T.want.is?.has('zone') && !/^(Earth|Moon|Mars)$/.test(b.name))) yield { name: b.name, about: `${EARTHS(R)}, ${celsius(heat)}${MOONS[b.name] ? `, ${MOONS[b.name]} moon${MOONS[b.name] > 1 ? 's' : ''}` : ''}`, pc: 1e-6, near: 'Our own', real: true, go: () => this.cat.search(b.name, 1)[0].obj }; else yield;
       }
       for (const o of this.hosted()) {
         if (!T.inside('far', o.dist * LY)) { yield; continue; } const f = describe(o); if (!T.any('sun', sunKind(f))) { yield; continue; }
@@ -261,7 +268,7 @@ export class Helpers {
   constructor(n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 2))) { this.n = n; this.alive = typeof Worker !== 'undefined'; this.job = 0; }
   take(hunt) {
     this.hunt = hunt; this.job++; this.next = hunt.shared; clearTimeout(this.rest);
-    if (!this.crew) try { this.crew = Array.from({ length: this.n }, () => { const w = new Worker(new URL('./seeker.js?v=f294d8d920', import.meta.url), { type: 'module' }); w.owes = 0; w.onerror = () => this.lost(); w.onmessage = ({ data: m }) => { w.owes--; if (m.job === this.job) { this.hunt.ahead.set(m.at, m); this.pump(this.hunt); } }; return w; }); } catch { this.lost(); }
+    if (!this.crew) try { this.crew = Array.from({ length: this.n }, () => { const w = new Worker(new URL('./seeker.js?v=04b362273f', import.meta.url), { type: 'module' }); w.owes = 0; w.onerror = () => this.lost(); w.onmessage = ({ data: m }) => { w.owes--; if (m.job === this.job) { this.hunt.ahead.set(m.at, m); this.pump(this.hunt); } }; return w; }); } catch { this.lost(); }
   }
   pump(hunt) {
     if (hunt !== this.hunt || !this.crew || !hunt.busy) return; clearTimeout(this.rest); this.rest = setTimeout(() => this.lost(true), 20000);

@@ -1,7 +1,8 @@
 // Moons of other stars' planets. None is surely known yet, so they are drawn from what our own giants keep, from how
 // moons form (Canup & Ward 2006), and from how far out a planet can hold on to one (Domingos+ 2006). Also the
 // lumpy shapes of the small ones: below a few hundred kilometers rock is stronger than its own weight, and stays as it broke.
-import { rng, cross, unit } from './engine.js?v=6b659f4db9';
+import { rockyChem } from './chem.js?v=ed27d29489';
+import { rng, cross, unit } from './engine.js?v=86b263817c';
 
 const AU = 149597870.7, EARTH_KM = 6371;
 const roman = n => [[100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']].reduce((s, [v, c]) => { while (n >= v) { s += c; n -= v; } return s; }, ''), ROMAN = Array.from({ length: 16 }, (_, i) => roman(i + 1));
@@ -45,8 +46,8 @@ export function moonsOf(planet, M, star, looks) {
     const face = lump ? { kind: 'rock', craters: 1, tint: LUMP[Math.floor(next() * LUMP.length)].map(v => v * (icy && next() < 0.3 ? 1.6 : 1)), say: '', lump: seed }
       : told ? looks(r, T, next, name + ' i', star)
       // Squeezed and stretched by its planet and its sisters, the innermost can melt inside, like Io.
-      : hot ? { kind: 'rock', craters: 0.05, tint: [1, 1, 1], volcanic: true, say: 'drawn here like Io: kneaded by its planet’s pull until it melts inside', crust: { tone: [0.62, 0.5, 0.16], other: [0.34, 0.16, 0.06], grain: 0.8, molten: 0.02 + 0.05 * next() }, lava: 0.35 }
-      : r > 0.25 ? looks(r, T, next, `${name} ${ROMAN[k]}`, { T: star.T, locked: false }) : { ...looks(Math.min(r, 0.3), icy ? T : 360, next, `${name} ${ROMAN[k]}`, star), sky: null, cloud: null, craters: icy ? 0.25 + 0.7 * next() : 1 };
+      : hot ? { kind: 'rock', craters: 0.05, tint: [1, 1, 1], volcanic: true, chem: { ...rockyChem(Math.max(r, 0.05), weight, T, { T: star.T }, `${name} ${ROMAN[k]}`, 'bare'), ground: ['sulfur', 'basalt'], air: [], thin: 'only a breath of sulfur dioxide from its volcanoes' }, say: 'drawn here like Io: kneaded by its planet’s pull until it melts inside', crust: { tone: [0.62, 0.5, 0.16], other: [0.34, 0.16, 0.06], grain: 0.8, molten: 0.02 + 0.05 * next() }, lava: 0.35 }
+      : r > 0.25 ? looks(r, T, next, `${name} ${ROMAN[k]}`, { T: star.T, locked: false, M: weight }) : { ...looks(Math.min(r, 0.3), icy ? T : 360, next, `${name} ${ROMAN[k]}`, { T: star.T, locked: false, M: weight, bare: true }), sky: null, haze: null, cloud: null, craters: icy ? 0.25 + 0.7 * next() : 1 };
     return { name: told ? `${name} i` : `${name} ${ROMAN[k]}`, short: told ? `${short} i` : `${short} ${ROMAN[k]}`, of: name, parent: planet, exo: true, told: told?.[2], km: m.r, R: r, mass: weight, P, a: m.a / AU, e: m.e, T, year: planet.year, x, y, z, turn: next() * 6.283, start: next(), seed, wild: m.sort === 'far', back: m.tip > 1.57, ...face, p: [0, 0, 0], frame: null, pole: z };
   });
   // The crowd rolls its own dice, so the moons above stay as they were. Crumbs come in families: pieces of one caught

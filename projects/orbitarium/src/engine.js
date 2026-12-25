@@ -208,6 +208,11 @@ export class Engine {
     this.gas.step(Math.min(0.07, this.rest)); this.rest = 0;
     this.toHdr();
   }
+  /** Something drawn on its own first, as the picture that a scene then bends: what stands behind a black hole. */
+  beyond(draw) {
+    const gl = this.gl; if (this.far_?.w !== this.W || this.far_?.h !== this.H) { this.far_?.free(); gl.activeTexture(gl.TEXTURE0); this.far_ = target(gl, this.W, this.H); Object.assign(this.far_, { w: this.W, h: this.H }); }
+    this.toHdr(); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); draw(); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.hdr.fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.far_.fb); gl.blitFramebuffer(0, 0, this.W, this.H, 0, 0, this.W, this.H, gl.COLOR_BUFFER_BIT, gl.NEAREST); this.toHdr(); gl.clear(gl.COLOR_BUFFER_BIT); return this.far_.tex;
+  }
   toHdr() { const gl = this.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, this.hdr.fb); gl.viewport(0, 0, this.W, this.H); }
 
   /** cam: { n: from the thing to the camera, right, up, look, alt (in the scene's own unit), far (parsecs) } */

@@ -9,7 +9,7 @@ export const SMOOTH = LIFT.map((_, k) => [0.3, 0.42, 0.72, 0.8, 0.7, 1.0][k]);
 export const LAND = `
 uniform vec2 uBase[${TILES.length * 3}], uFrac; uniform ivec2 uCell;
 uniform sampler2D uMap, uSlopes, uScars, uHills;
-uniform float uCraters, uWorn, uSeed, uWater;
+uniform float uCraters, uWorn, uSeed, uWater, uMolten;
 const float TILE[${TILES.length}] = float[](${TILES.map(t => (t / (Math.PI / 2)).toFixed(5)).join(', ')});
 const float LIFT[${TILES.length}] = float[](${LIFT.map(t => t.toFixed(5)).join(', ')});
 const float RISE[${TILES.length}] = float[](${TILES.map((t, k) => (AMP[k] * 56.25 / 1024 / (t / (Math.PI / 2))).toExponential(5)).join(', ')});
@@ -30,9 +30,9 @@ float luck(ivec2 c, int s) { uint h = uint(c.x & 127) * 374761393u + uint(c.y & 
 // Every patch of ground is cut from another part of the scarred square and turned another way, so nothing repeats.
 vec4 scarred(sampler2D ground, vec2 q, int s, float l) {
   vec2 c = floor(q), f = q - c; ivec2 I = ivec2(c); bool low = f.x + f.y < 1.0;
-  vec3 w = low ? vec3(1.0 - f.x - f.y, f.x, f.y) : vec3(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x); vec4 sum = vec4(0.0); float all = 0.0;
+  vec3 w = low ? vec3(1.0 - f.x - f.y, f.x, f.y) : vec3(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x); vec4 sum = vec4(0.0); float all = 0.0, most = max(w.x, max(w.y, w.z));
   for (int i = 0; i < 3; i++) {
-    float k = pow(w[i], 7.0); if (k < 0.0004) continue;
+    float k = pow(w[i] / most, 7.0) - 0.02; if (k <= 0.0) continue;      // fades to nothing before it is left out, or the ground would have a step there
     ivec2 at = low ? (i == 0 ? I : i == 1 ? I + ivec2(1, 0) : I + ivec2(0, 1)) : (i == 0 ? I + ivec2(1, 1) : i == 1 ? I + ivec2(1, 0) : I + ivec2(0, 1));
     float a = luck(at, s) * 6.2831853, C = cos(a), S = sin(a); vec2 d = q - vec2(at); vec4 m = textureLod(ground, vec2(C * d.x - S * d.y, S * d.x + C * d.y) * (0.8 + 0.5 * luck(at, s + 9)) + vec2(luck(at, s + 3), luck(at, s + 6)), l);
     vec2 g = m.rg * 255.0 - 128.0; sum += k * vec4(C * g.x + S * g.y, C * g.y - S * g.x, m.ba); all += k;
@@ -73,6 +73,8 @@ float terrain(vec3 pb, vec3 nb, vec3 db, float step_, out float E, out float wil
   if (uWater != 0.0) { float W = float(textureSize(uMap, 0).x); vec2 in_ = within(pb, nb, db, W);
     if (uWater > 0.0) E = (spline(uSlopes, in_).a * 255.0 - 128.0) / 15.875; else { float k = spline(uMap, in_).a; E = 1.6 * (0.5 - k) - 9.0 * max(k - 0.5, 0.0) * textureLod(uMap, polar2(pb), 3.0).a; }
     E += fine * W / 2048.0; h = h * smoothstep(0.0, 0.09, E) + clamp(E, 0.0, 0.4) * 5e-5; }
+  // Melt finds its own level. Along its shore lies what it froze to and shoved up: a low broken bank.
+  if (uMolten > 0.0) { float hot = spline(uSlopes, within(pb, nb, db, float(textureSize(uSlopes, 0).x))).b; h = mix(h, h * 0.05, smoothstep(0.2, 0.44, hot)); h += smoothstep(0.1, 0.28, hot) * (1.0 - smoothstep(0.34, 0.46, hot)) * 5e-7 * max(0.0, 0.4 + fine * 9.0); }
   return h * uRelief;
 }
 `;
