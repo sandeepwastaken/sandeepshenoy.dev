@@ -85,14 +85,14 @@ window.SITE = {
       tags: ["Astronomy", "Real data"]
     },
     {
-      title: "Generative Series",
-      blurb: "Code-driven art",
-      role: "Personal · WebGL",
-      href: "/gallery/",
-      thumb: "",
+      title: "Runaway Growth",
+      blurb: "Professional page for a Satish Shenoy",
+      role: "Modern · Dynamic",
+      href: "https://runawaygrowth.com/",
+      thumb: "/images/thumbnails/runawaygrowth.png?v=9f8e7c1d3b",
       accent: "#12303a",
-      date: "2024-08-24",
-      tags: ["Creative", "WebGL"]
+      date: "2026-12-25",
+      tags: ["UI/UX Design", "Professional"]
     },
     {
       title: "Generative Series",
