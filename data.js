@@ -95,14 +95,14 @@ window.SITE = {
       tags: ["UI/UX Design", "Professional"]
     },
     {
-      title: "Generative Series",
-      blurb: "Code-driven art",
-      role: "Personal · WebGL",
-      href: "/gallery/",
-      thumb: "",
+      title: "Bridge",
+      blurb: "Give people with impairments a way to communicate",
+      role: "Medical · Assistive",
+      href: "/bridge/",
+      thumb: "/images/thumbnails/bridge.png?v=1234567890",
       accent: "#12303a",
-      date: "2024-08-24",
-      tags: ["Creative", "WebGL"]
+      date: "2026-10-20",
+      tags: ["Real World Applications", "Mobile Development"]
     },
   ],
 
