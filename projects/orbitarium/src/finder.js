@@ -2,7 +2,7 @@
 // after that the unlisted stars and galaxies are grown and looked over, thousands a second, until enough of them fit.
 import { describe, colorWord } from './physics.js?v=6eb61a9070';
 import { comoving } from './identify.js?v=c97d9b8c9a';
-import { familyOf, blanetFamily, isDyed, seedFor, isQuasar, eaten, feeding } from './visit.js?v=c14a5b8978';
+import { familyOf, blanetFamily, isDyed, seedFor, isQuasar, eaten, feeding } from './visit.js?v=df29174368';
 import { drawFamily } from './system.js?v=920fec4192';
 import { drawMates } from './mates.js?v=a287e0f4b7';
 import { hasKnown, outline, REMNANTS, EVERY } from './remnants.js?v=57d31ba14e';

@@ -10,10 +10,10 @@ import { Glow } from './glow.js?v=a2b852211f';
 import { Crafts } from './craft.js?v=d31d36ad78';
 import { Tails, lively } from './small.js?v=af4c2b3b25';
 import { Rubble } from './rubble.js?v=a73a2fb4ef';
-import { Relief } from './relief.js?v=7e4226e784';
-import { Storm, warmth, drift } from './storm.js?v=370edc93af';
+import { Relief } from './relief.js?v=45649f6a18';
+import { Storm, warmth, drift } from './storm.js?v=8d4a58a01e';
 import { make } from './cloud.js?v=7f94d7301a';
-import { LAND, AIR, TILES } from './land.js?v=da226080be';
+import { LAND, AIR, TILES } from './land.js?v=0c21f7ac36';
 
 
 const VS = `#version 300 es
@@ -39,7 +39,7 @@ vec3 curved(vec2 uv, float W) {
   vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0, w3 = f3 / 6.0, w2 = 1.0 - w0 - w1 - w3, g0 = w0 + w1, g1 = w2 + w3, a = (i - 0.5 + w1 / g0) / S, b = (i + 1.5 + w3 / g1) / S;
   return g0.y * (g0.x * textureLod(uMap, a, 0.0).rgb + g1.x * textureLod(uMap, vec2(b.x, a.y), 0.0).rgb) + g1.y * (g0.x * textureLod(uMap, vec2(a.x, b.y), 0.0).rgb + g1.x * textureLod(uMap, b, 0.0).rgb);
 }
-uniform float uDust, uRises, uCirrus, uRains, uLush; precision highp sampler2DArray; precision highp sampler2DShadow;
+uniform float uStands, uDust, uRises, uCirrus, uRains, uLush; precision highp sampler2DArray; precision highp sampler2DShadow;
 uniform sampler2DArray uPhotoC, uPhotoN; uniform vec4 uPhoto, uCastX, uCastY, uCastZ; uniform sampler2DShadow uCast; uniform float uCasts;
 uniform vec3 uSun2, uLight2;      // a second sun, where there is one
 vec2 polar(vec3 q) { return vec2(atan(q.y, q.x) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(q.z, -1.0, 1.0)) / PI); }
@@ -169,7 +169,8 @@ void main() {
       alb = mix(alb, vec3(dot(alb, vec3(0.33))) * vec3(0.92, 0.86, 0.8) + 0.012, uWorn * 0.5 * smoothstep(0.16, 0.7, steep));
     }
     // Green country is a patchwork: straw where the soil is thin, dark copses in the folds.
-    { float green = calm * uNearby, g2 = mottle.x * 0.8 + mottle.y; alb = verdure(alb); alb = mix(alb, alb * vec3(1.55, 1.14, 1.0), green * smoothstep(-0.02, 0.24, g2)); alb = mix(alb, alb * vec3(0.42, 0.55, 0.5), green * 0.7 * smoothstep(0.02, 0.24, mottle.y * 1.2 - mottle.x * 0.9) * smoothstep(0.15, 0.9, spread * uPhoto.z)); }
+    float wood = 0.0; if (uWoods > 0.0 && uPhoto.z > 1.0) wood = forest(pow(max(map.rgb, 0.0), vec3(2.2)), map.a, pb, nb, db, share.x > 0.5 ? 0 : share.y > 0.5 ? 1 : 2, max(0.0, log2(spread * TILE[3] * 1024.0))) * (1.0 - smoothstep(0.5, 0.9, steep));
+    { float green = calm * uNearby * (1.0 - wood), g2 = mottle.x * 0.8 + mottle.y; alb = verdure(alb, wood); alb = mix(alb, alb * vec3(1.55, 1.14, 1.0), green * smoothstep(-0.02, 0.24, g2)); alb = mix(alb, alb * vec3(0.42, 0.55, 0.5), green * 0.7 * smoothstep(0.02, 0.24, mottle.y * 1.2 - mottle.x * 0.9) * smoothstep(0.15, 0.9, spread * uPhoto.z)); }
     // The shore. How far a place stands above the water is known from the map and, between its points, from the hills themselves;
     // it is counted in points of the map, so that one stands for some twenty kilometers of gently rising ground.
     float wet = 0.0, beach = 0.0, damp_ = 0.0, D = 0.0, surf = 0.0; vec3 seaC = vec3(0.0);
@@ -214,12 +215,22 @@ void main() {
     float mpx = spread * uPhoto.z; if (uPhoto.w > 0.0 && mpx < 5.0 && wet < 1.0) {
       int F = share.x > 0.5 ? 0 : share.y > 0.5 ? 1 : 2; vec2 q = place(pb, nb, db, F, 5), qx = place(pb, nb, db + dbx, F, 5) - q, qy = place(pb, nb, db + dby, F, 5) - q, q4 = place(pb, nb, db, F, 4), hx = qx * (TILE[4] / TILE[5]), hy = qy * (TILE[4] / TILE[5]); float on = smoothstep(5.0, 2.0, mpx) * (1.0 - wet), patch_ = textureLod(uHills, q4 * 2.0 + 0.55, 1.0).a - 0.4;
       float cold = smoothstep(0.3, 0.5, min(map.r, min(map.g, map.b)) - 0.8 * (max(map.r, max(map.g, map.b)) - min(map.r, min(map.g, map.b)))), leafy = (uWater < 0.0 ? smoothstep(1.0, 1.2, map.g / max(map.r, 1e-3)) : map.a) * uLush * (1.0 - cold) * (1.0 - beach), bare = 1.0 - leafy, warm = alb.r / max(alb.b, 1e-3), W_[8];
-      W_[0] = leafy * (0.75 - patch_); W_[1] = leafy * (0.42 + patch_ * 1.6); W_[2] = smoothstep(0.12, 0.6, steep) * 1.5; W_[3] = bare * (0.42 + patch_ * 1.4) * (1.0 - cold); W_[4] = beach * 1.3 + bare * 0.5 * smoothstep(1.2, 1.9, warm) * (1.0 - cold); W_[5] = bare * 0.62 * smoothstep(2.2, 3.6, warm); W_[6] = cold * 1.1; W_[7] = uAir.w > 0.0 ? 0.0 : 1.1 * (1.0 - cold);
+      W_[0] = leafy * (0.75 - patch_); W_[1] = leafy * (0.42 + patch_ * 1.6 + wood * 0.7); W_[2] = smoothstep(0.12, 0.6, steep) * 1.5; W_[3] = bare * (0.42 + patch_ * 1.4) * (1.0 - cold); W_[4] = beach * 1.3 + bare * 0.5 * smoothstep(1.2, 1.9, warm) * (1.0 - cold); W_[5] = bare * 0.62 * smoothstep(2.2, 3.6, warm); W_[6] = cold * 1.1; W_[7] = uAir.w > 0.0 ? 0.0 : 1.1 * (1.0 - cold);
       int A = 0, B = 1; if (W_[1] > W_[0]) { A = 1; B = 0; } for (int i = 2; i < 8; i++) if (W_[i] > W_[A]) { B = A; A = i; } else if (W_[i] > W_[B]) B = i;
       vec3 ca, sa, cb = vec3(1.0), sb = vec3(0.0), far1, far2; photo(A, q, qx, qy, uPhoto.x, ca, sa); float mixed_ = 0.0; if (W_[A] - W_[B] < 0.45) { photo(B, q, qx, qy, uPhoto.x, cb, sb); mixed_ = smoothstep(-0.12, 0.12, W_[B] - W_[A] + (sb.z - sa.z) * 0.5); }
       vec3 grain = mix(ca, cb, mixed_), sl = mix(sa, sb, mixed_); photo(A < 2 ? 8 : A, q4, hx, hy, uPhoto.y, far1, far2); sl.xy += far2.xy * 0.45; grain *= mix(vec3(1.0), far1, 0.5 * smoothstep(1.2, 0.2, mpx));
       grain = mix(vec3(dot(grain, vec3(0.333))), grain, 0.7); alb *= mix(vec3(1.0), clamp(grain, 0.12, 3.2) * mix(1.0, 0.45 + 1.1 * sl.z, 0.6), on); lean += back(vec3(sl.xy * sign(turn(pb, F).z), 0.0), F) * on * 0.85;
     }
+    // Past the trees that stand as solids one looks down on the roof of the forest: crown beside crown, each a dome of its own height, dark in between.
+    { float canopy = wood * uRelief * smoothstep(0.5, 1.0, t * uPhoto.z / uStands) * (1.0 - wet) * (1.0 - beach); if (canopy > 0.01) {
+      float fine = smoothstep(9.0, 2.5, mpx / sqrt(mu)), flat_ = smoothstep(0.5, 0.08, mu), top = 0.0; int F = share.x > 0.5 ? 0 : share.y > 0.5 ? 1 : 2; vec2 q = place(pb, nb, db, F, 5), tip = vec2(0.0), q4 = place(pb, nb, db, F, 4), q3 = place(pb, nb, db, F, 3); vec3 own = vec3(1.0);
+      if (fine > 0.0) { q += (textureLod(uHills, q4 * 5.0, 1.0).rg - 0.5) * 2.4; ivec2 I = ivec2(floor(q)); for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { ivec2 at = I + ivec2(i, j); vec4 u = lucks(at, 31); vec2 d = q - vec2(at) - 0.5 - 0.95 * (u.xy - 0.5); float r = 0.5 + 0.5 * u.z, h = (0.5 + 0.5 * u.w) * (1.0 - dot(d, d) / (r * r)); if (h > top) { top = h; tip = d / (r * r); own = vec3(u.x, u.z, u.x); } } own = own * vec3(0.6, 0.45, 0.4) + vec3(0.72, 0.78, 0.75);
+        vec2 g = textureLod(uHills, q * 0.75 + 0.2, max(0.0, log2(mpx * 100.0))).rg * 255.0 - 128.0; lean += back(vec3((tip * mix(1.5, 0.55, flat_) + g / 90.0) * sign(turn(pb, F).z), 0.0), F) * canopy * fine; top = mix(top, max(top, 0.5 + 0.3 * top), flat_); }
+      // Stands of older and younger trees, seen long after single crowns have run together.
+      float l4 = log2(max(1.0, spread * TILE[4] * 1024.0)); vec4 s4 = scarred(uHills, q4 * 2.0 + 0.13, 4, l4 + 0.8), s5 = textureLod(uScars, q4 * 5.0 + 0.4, l4 + 2.3); s5.rg = s5.rg * 255.0 - 128.0; float wide_ = textureLod(uScars, q3 * 3.0 + 0.71, max(0.0, log2(spread * TILE[3] * 3072.0))).a - 0.4;
+      lean += back(vec3((s4.rg / 110.0 + s5.rg / 130.0) * sign(turn(pb, F).z), 0.0), F) * canopy * 0.8; float grit = 0.0, l5 = log2(max(1.0, spread * TILE[5] * 2048.0)); if (l5 < 9.0) grit = 1.5 * (scarred(uHills, place(pb, nb, db, F, 5) * 2.0 + 0.3, 5, max(0.0, l5 - 1.2)).a - 0.4) * (1.0 - smoothstep(7.0, 9.0, l5));
+      own = mix(vec3(1.0), own, fine) * (1.0 + clamp(grit * 1.7, -0.6, 0.9)) * clamp(1.0 + vec3(0.95, 0.75, 0.45) * (s4.a - 0.4) + vec3(0.8, 0.65, 0.5) * (s5.a - 0.4) + vec3(0.8, 0.5, 0.3) * wide_, 0.4, 1.8);
+      alb = mix(alb, uCrown * own * mix(0.44, 0.1 + 0.74 * smoothstep(0.0, 0.75, top), fine), canopy * 0.9); } }
     n -= (lean * uFrame) * (1.0 - max(wet, melt * smoothstep(0.0015, 0.0005, spread)));
     n = normalize(n);
     float up = dot(out0, uSun), lam = max(dot(n, uSun), 0.0) * smoothstep(-uStarR - 0.004, uStarR + 0.02, up), sun = open_, m = max(dot(n, -rd), 0.03);
@@ -540,7 +551,7 @@ export class Worlds {
   /** Tell a program where on a world it is: the maps, and the place below the camera, worked out in double precision. */
   lay(P, b, n, alt) {
     const e = this.e, gl = e.gl, u = P.u, slopes = b.slopeSlot?.tex, scars = this.maps.get('scars')?.tex, hilly = this.maps.get('hills')?.tex, g = b.frame, nb = [0, 3, 6].map(i => g[i] * n[0] + g[i + 1] * n[1] + g[i + 2] * n[2]), base = [];
-    gl.uniformMatrix3fv(u.uFrame, true, g); gl.uniform1f(u.uWater, !b.mapSlot?.tex ? 0 : b.map === 'earth' ? -1 : b.crust?.sea ? 1 : 0); gl.uniform1f(u.uSeed, (b.seed ?? 7) % 97);
+    gl.uniformMatrix3fv(u.uFrame, true, g); gl.uniform1f(u.uWater, !b.mapSlot?.tex ? 0 : b.map === 'earth' ? -1 : b.crust?.sea ? 1 : 0); gl.uniform1f(u.uSeed, (b.seed ?? 7) % 97); gl.uniform1f(u.uStands, this.relief.stands ?? 250); gl.uniform1f(u.uWoods, b.map === 'earth' || b.crust?.leaf ? 1 : 0); gl.uniform3fv(u.uCrown, b.crust?.leaf ? b.crust.leaf.map(v => v * 1.35 + 0.006) : [0.066, 0.098, 0.022]);
     gl.uniform1f(u.uWorn, hilly && scars && alt < 60 ? this.worn(b) : 0); gl.uniform1f(u.uCraters, scars && alt < 60 ? b.craters ?? 0 : 0);
     bind(gl, P, 'uMap', 0, b.mapSlot?.tex ?? this.white); bind(gl, P, 'uSlopes', 1, slopes ?? this.level); bind(gl, P, 'uScars', 2, b.deep ? e.rand : scars ?? this.level); bind(gl, P, 'uHills', 8, hilly ?? this.level);
     for (const T of TILES) for (const [i, j, k] of [[1, 2, 0], [2, 0, 1], [0, 1, 2]]) base.push(wrap(Math.atan(nb[i] / nb[k]) * T / (Math.PI / 2)), wrap(Math.atan(nb[j] / nb[k]) * T / (Math.PI / 2)));

@@ -3,10 +3,12 @@
 import { tune } from './tune.js?v=8fc950e9bc';
 import { compileAll, bind } from './gpu.js?v=4347bdabb9';
 import { cross, unit, wrap, rng } from './engine.js?v=6b659f4db9';
-import { LAND, AIR, TILES } from './land.js?v=da226080be';
-import { garden } from './flora.js?v=f4545360bd';
+import { LAND, AIR, TILES } from './land.js?v=0c21f7ac36';
+import { garden } from './flora.js?v=68fe7a4283';
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
+/** How sure one can be, from its color on a photograph from orbit, that a spot on Earth is forest: greener than red, and dark. */
+export const wooded = (r, g, b) => ease(0.98, 1.22, g / Math.max(r, 1e-3)) * ease(0.075, 0.035, r * 0.3 + g * 0.55 + b * 0.15) * ease(1.05, 1.5, g / Math.max(b, 1e-3));
 const TOP = 0.0045, SIDE = 128;      // where hills begin to rise, in radii; and how many plants fit on one side of the list
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
@@ -30,7 +32,7 @@ const NET_FS = `#version 300 es
 precision highp float; in vec3 from; out vec4 o; void main() { o = vec4(length(from), 0.0, 0.0, 1.0); }`;
 // Every plant asks the land whether it may stand where it was sown, how high that is, and what color the ground has.
 const SOW_FS = `${HEAD}
-uniform sampler2D uList, uFoot, uClouds; uniform vec4 uTaste[8], uCloud; uniform float uRises; uniform vec3 uSunny; layout(location=0) out vec4 o; layout(location=1) out vec4 c; layout(location=2) out vec4 oThin; layout(location=3) out vec4 oAir;
+uniform sampler2D uList, uFoot, uClouds; uniform float uKindOf[8]; uniform vec4 uTaste[8], uCloud; uniform float uRises; uniform vec3 uSunny; layout(location=0) out vec4 o; layout(location=1) out vec4 c; layout(location=2) out vec4 oThin; layout(location=3) out vec4 oAir;
 ${AIR}
 void main() {
   ivec2 at = ivec2(gl_FragCoord.xy); vec4 s = texelFetch(uList, at, 0); int kind = int(s.w); float fade = fract(s.w) / 0.99; vec4 T = uTaste[kind]; vec3 dn = afar(s.xy), pb = uFrame * normalize(uN + dn), db = uFrame * dn, nb = uFrame * uN; float E, wild, l = length(s.xy), h = terrain(pb, nb, db, max(l * 0.004, uAlt * 0.004), E, wild);
@@ -38,12 +40,15 @@ void main() {
   // Each kind has its own favorite places, so that groves, thickets and clearings follow from the lie of the land.
   vec3 share = shares(pb); int F = share.x > 0.5 ? 0 : share.y > 0.5 ? 1 : 2; vec2 q = place(pb, nb, db, F, 3); float grove = textureLod(uHills, q * 1.7 + T.z, 2.0).a * 0.5 + textureLod(uScars, q * 0.31 + T.z * 1.7, 2.0).a * 0.8 + textureLod(uHills, q * 7.3 + T.z * 0.3, 2.0).a * 0.3;
   float gloom = 0.0; if (uRises > 0.0) { vec2 g2 = polar2(pb); gloom = smoothstep(0.22, 0.72, clamp((textureLod(uClouds, vec2(g2.x * uCloud.z + uCloud.y, uCloud.w > 0.0 ? g2.y : 1.0 - g2.y), 1.5).r - 0.035 - (1.0 - uCloud.x) * 0.365) / 0.965, 0.0, 1.0)) * uRises; }
-  float luck_ = s.z, may = smoothstep(T.w - 0.16, T.w + 0.16, grove) * smoothstep(0.04, 0.5, much + T.y) * smoothstep(T.x, T.x + 0.003, E) * (E < 9.0 || uWater == 0.0 ? 1.0 : 1.0);
+  float luck_ = s.z, may = smoothstep(T.w - 0.16, T.w + 0.16, grove) * smoothstep(0.04, 0.5, much + T.y) * smoothstep(T.x, T.x + 0.003, E) * 1.0, stem = uKindOf[kind], woods = forest(g, m.a, pb, nb, db, F, 0.0);
+  // Trees close ranks where the forest is, each kind thicker here and thinner there. On Earth: needles in the cold north, palms near the equator. Under them little grass finds light.
+  if (stem > 0.0) { float zone = 1.0, lat = abs(asin(clamp(pb.z, -1.0, 1.0))); if (uWater < 0.0) zone = stem < 1.5 ? 1.0 - 0.85 * smoothstep(0.86, 1.02, lat) : stem < 2.5 ? smoothstep(0.7, 0.95, lat) : 0.5 * smoothstep(0.4, 0.28, lat); may = max(uWater < 0.0 ? 0.03 * may : may, woods * zone * (0.5 + 0.5 * smoothstep(T.w - 0.25, T.w + 0.1, grove)) * smoothstep(T.x, T.x + 0.003, E)); }
+  else if (stem < 0.0) may *= 1.0 - 0.6 * woods;
   o = vec4(h - texelFetch(uFoot, ivec2(0), 0).r, luck_ < may ? fade * (0.62 + 0.38 * may) : 0.0, gloom, wild);
   // The air in between and the color of the sunlight are the same for a whole plant, so they are worked out here, once.
   vec3 through = vec3(1.0), air = vec3(0.0), sun = vec3(1.0); if (uAir.w > 0.0) { vec3 from = uT1 * s.x + uT2 * s.y - uN * (0.5 * dot(s.xy, s.xy) + uAlt - o.x); float t = length(from), up = dot(uN, uSunny); vec3 rd = from / t; sun = sunlight(up, 1.0);
     air = airOver(max(-dot(uN, rd), max(uAlt / t, 0.004)), up, dot(rd, uSunny), 1.0 - exp(-uAlt / uAir.w), through); float deep_ = sunk(uAlt); if (deep_ > 0.0) { vec3 T1, L1 = airWithin(uAlt, dot(uN, rd), up, dot(rd, uSunny), t, 6, T1); air = mix(air, L1, deep_); through = mix(through, T1, deep_); } }
-  c = vec4(verdure(g), sun.r); oThin = vec4(through, sun.g); oAir = vec4(air, sun.b);
+  c = vec4(verdure(g, woods), sun.r); oThin = vec4(through, sun.g); oAir = vec4(air, sun.b);
 }`;
 const PLANT_VS = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
@@ -58,7 +63,7 @@ void main() {
   if (uShade > 0.5 && uShade < 1.5) { vec3 flat_ = uSunny - uN * dot(uSunny, uN); float l = length(flat_), rise = max(dot(uSunny, uN), 0.12); vec3 way = l > 1e-3 ? -flat_ / l : uT1, side = cross(uN, way); float run = min(l / rise, 3.5); from = root + size * (way * (aPos.x * 0.5 + 0.5) * (run + 0.7) - way * 0.35 + side * aPos.y * aSoft.x + uN * 0.015); spot = aPos.xy; soft = vec3(smoothstep(0.75, 1.0, length(s.xy - uReachOf.xy) / uReachOf.z)); }
   else {
     vec3 p = aPos, n = aNor; float gust = textureLod(uHeat, s.xy / uTall * 0.004 + vec2(uTime * 0.017, uTime * 0.006), 4.0).r - 0.46, own = textureLod(uHeat, vec2(s.z * 7.0, uTime * 0.05 + b), 3.0).r - 0.46; vec2 lean = vec2(b - 0.5, c - 0.5) * 0.16 * p.y;
-    p.xz *= 0.86 + 0.3 * c; if (uThin > 0.0) { float w = clamp(length(s.xy) / uThin, 1.0, 5.0); p.xz = aFoot * w + (p.xz - aFoot) * min(w, 1.5); } p.xz = vec2(C * p.x + S * p.z, C * p.z - S * p.x); n.xz = vec2(C * n.x + S * n.z, C * n.z - S * n.x); p.xz += lean + aSoft.x * vec2(gust * 0.9 + own * 0.35, gust * 0.4 - own * 0.3) * (0.4 + p.y);
+    p.xz *= 0.86 + 0.3 * c; if (uThin > 0.0) { float w = clamp(length(s.xy) / uThin, 1.0, 5.0); p.xz = aFoot * w + (p.xz - aFoot) * min(w, dot(aFoot, aFoot) > 0.0 ? 1.5 : 1.4); } p.xz = vec2(C * p.x + S * p.z, C * p.z - S * p.x); n.xz = vec2(C * n.x + S * n.z, C * n.z - S * n.x); p.xz += lean + aSoft.x * vec2(gust * 0.9 + own * 0.35, gust * 0.4 - own * 0.3) * (0.4 + p.y);
     from = root + size * (uT1 * p.x + uN * p.y + uT2 * p.z) - uN * size * 0.03; nor = uT1 * n.x + uN * n.y + uT2 * n.z;
     vec3 own_ = aTone * mix(vec3(1.0), vec3(0.72 + 0.62 * b, 0.8 + 0.42 * c, 0.75 + 0.5 * fract(s.z * 311.0)), uVary); tone = uEarthy > 0.9 ? soil.rgb * aTone * (0.75 + 0.6 * b) : mix(own_, soil.rgb * 1.25 + own_ * 0.45, uEarthy); spot = vec2(aPos.x + aPos.y * 0.7, aPos.z - aPos.y * 0.6) + s.z * 9.0; if (uEarthy > 0.9) { spot = aPos.xz + s.z * 9.0; pic.x = aPos.y; } soft = vec3(aSoft.y, clamp(0.35 + 0.65 * aPos.y, 0.0, 1.0), aSoft.x); }
   if (uShade > 1.5) { vec4 v = vec4(from, 1.0); gl_Position = vec4(vec3(dot(uCastX, v), dot(uCastY, v), dot(uCastZ, v)) * 2.0 - 1.0, 1.0); return; }
@@ -108,8 +113,8 @@ export class Relief {
   photos() {
     return this.fetching ??= (async () => {
       const gl = this.e.gl, S = (window.Pace?.level ?? 0) > 0 ? 512 : 1024, buf = await (await fetch('assets/ground.bin?v=2')).arrayBuffer(), n = new DataView(buf).getUint32(0, true), { pics } = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), many = Math.log2(S) + 1, sharp = gl.getExtension('EXT_texture_filter_anisotropic');
-      const sheet = (f, layers) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, many, f, S, S, layers); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); if (sharp) gl.texParameteri(gl.TEXTURE_2D_ARRAY, sharp.TEXTURE_MAX_ANISOTROPY_EXT, S > 512 ? 8 : 4); return t; };
-      const C = sheet(gl.SRGB8_ALPHA8, 9), N = sheet(gl.RGBA8, 9), L = sheet(gl.SRGB8_ALPHA8, 7); let at = 4 + n;
+      const sheet = (f, layers, fine = S > 512 ? 8 : 4) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, many, f, S, S, layers); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); if (sharp) gl.texParameteri(gl.TEXTURE_2D_ARRAY, sharp.TEXTURE_MAX_ANISOTROPY_EXT, fine); return t; };
+      const C = sheet(gl.SRGB8_ALPHA8, 9), N = sheet(gl.RGBA8, 9), L = sheet(gl.SRGB8_ALPHA8, 7, 2); let at = 4 + n;
       for (let i = 0; i < pics.length; i++) { const p = await createImageBitmap(new Blob([new Uint8Array(buf, at, pics[i])], { type: 'image/webp' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none', resizeWidth: S, resizeHeight: S, resizeQuality: 'high' }); at += pics[i]; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, i < 9 ? C : i < 18 ? N : L); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i < 18 ? i % 9 : i - 18, S, S, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); p.close(); await new Promise(r => requestAnimationFrame(r)); }
       for (const t of [C, N, L]) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); await new Promise(r => requestAnimationFrame(r)); } this.sheets = { C, N, L };
     })().catch(err => console.warn('ground photographs', err));
@@ -122,6 +127,12 @@ export class Relief {
     const m = k => b.km * 1000 * Math.PI / 2 / TILES[k]; gl.uniform4f(u.uPhoto, Math.max(1, Math.round(m(5) / 2.3)), Math.max(1, Math.round(m(4) / 19)), b.km * 1000, s ? this.k : 0); gl.uniform1f(u.uLush, b.map === 'earth' || b.crust?.leaf ? 1 : 0); this.shadows(P, low);
   }
   shadows(P, low) { const gl = this.e.gl, u = P.u, c = low && this.casting; bind(gl, P, 'uCast', 14, c ? this.castTex : this.dark); gl.uniform1f(u.uCasts, c ? 1 : 0); if (c) { gl.uniform4fv(u.uCastX, c.X); gl.uniform4fv(u.uCastY, c.Y); gl.uniform4fv(u.uCastZ, c.Z); } }
+  /** Where on a world things grow, looked up on a small copy of its map: [place, how much], the thickest first. Earth's woods are the dark green on photographs from orbit. */
+  woods(b) {
+    if (b.woods) return b.woods; const t = b.mapSlot?.tex, gl = this.e.gl; if (!t) return []; const W = 256, H = 128, fb = gl.createFramebuffer(), px = new Uint8Array(W * H * 4), full = this.worlds.width(b.mapSlot), lod = Math.round(Math.log2(full / W)); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, lod); const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE; if (ok) gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); this.e.toHdr(); if (!ok) return [];
+    const out = [], lin = v => (v / 255) ** 2.2; for (let y = 6; y < H - 6; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4, [r, g, q] = [0, 1, 2].map(k => lin(px[i + k])), much = b.map === 'earth' ? wooded(r, g, q) * (1 - px[i + 3] / 255) ** 2 : px[i + 3] / 255; if (much < 0.4) continue; const lon = ((x + 0.5) / W - 0.5) * 2 * Math.PI, lat = (0.5 - (y + 0.5) / H) * Math.PI, c = Math.cos(lat); out.push([[c * Math.cos(lon), c * Math.sin(lon), Math.sin(lat)], much]); }
+    return b.woods = out.sort((a, c) => c[1] - a[1]);
+  }
   load() { return this.loading ??= compileAll(this.e.gl, { foot: [FULL, FOOT_FS], net: [NET_VS, NET_FS], sow: [FULL, SOW_FS], plant: [PLANT_VS, PLANT_FS], cast: [PLANT_VS, CAST_FS], copy: [FULL, COPY_FS] }).then(p => { Object.assign(this, p); this.setUp(); this.ready = true; }).catch(err => console.warn('ground', err)); }
   setUp() {
     const e = this.e, gl = e.gl, few = (window.Pace?.level ?? 0) > 0, A = this.A = few ? 144 : 240, B = this.B = few ? 220 : 420, idx = new Uint32Array(A * B * 6); let n = 0; for (let j = 0; j < B; j++) for (let i = 0; i < A; i++) { const a = j * (A + 1) + i, b = a + A + 1; idx.set([a, a + 1, b, b, a + 1, b + 1], n); n += 6; }
@@ -140,7 +151,7 @@ export class Relief {
   where(P, b, cam, k) { const gl = this.e.gl, u = P.u; gl.useProgram(P.p); gl.uniform3fv(u.uN, cam.n); gl.uniform1f(u.uAlt, cam.alt); gl.uniform3fv(u.uT1, this.t1); gl.uniform3fv(u.uT2, this.t2); this.worlds.lay(P, b, cam.n, cam.alt); gl.uniform1f(u.uRelief, k); return u; }
   /** Draw how far the ground is, for every point of the picture. Returns how much of its height the ground shows: 0 from afar. */
   ground(b, cam, sys) {
-    if (cam.alt > 0.012 || b.lump || b.deep || b.craft || b.lava > 0.3 || !(b.kind === 'rock' || b.kind === 'ice' || b.map === 'earth') || !b.mapSlot?.tex || this.e.plain) return 0; if (!this.ready) { this.load(); return 0; }
+    if (cam.alt > 0.012 || b.lump || b.deep || b.craft || !(b.kind === 'rock' || b.kind === 'ice' || b.map === 'earth') || !b.mapSlot?.tex || this.e.plain) return 0; if (!this.ready) { this.load(); return 0; }
     const k = 1 - ease(TOP * 0.35, TOP, cam.alt); if (k <= 0 || !this.worlds.maps.get('scars')?.tex) return 0; const e = this.e, gl = e.gl; this.room();
     const f = add(cam.look, cam.n, -dot(cam.look, cam.n)), flat = Math.hypot(...f); this.t1 = flat > 0.02 ? f.map(v => v / flat) : unit(cross(cam.up, cam.n).map(v => -v)); if (flat <= 0.02) this.t1 = unit(add(cam.up, cam.n, -dot(cam.up, cam.n))); this.t2 = cross(cam.n, this.t1); this.k = k; this.t0 = [0, 3, 6].map(i => dot(b.frame.slice(i, i + 3), cam.n));
     gl.disable(gl.BLEND); gl.bindVertexArray(e.none); gl.bindFramebuffer(gl.FRAMEBUFFER, this.underFb); gl.viewport(0, 0, 1, 1); this.where(this.foot, b, cam, k); gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -162,9 +173,10 @@ export class Relief {
     const len = (Math.hypot(...U) + Math.hypot(...V)) / 2, rows = this.rows, jobs = []; let n = 0; const cap = SIDE * SIDE, slow = tune.crowd, near_ = tune.leaf, mid_ = Math.sqrt(near_), { DQ, DR, tags, dist } = this.empty, cosHalf = this.half > 3 ? -2 : Math.cos(Math.min(3.1, this.half + 0.04)), back = tallest * 1.2;
     // While nothing has moved, what was sown stands as it stood.
     const mark = [u0, v0, alt, this.half, ...this.t1, f, tune.level, F, this.empty.turn, ...sun].join(); const same = was && was.mark === mark && was.b === b; if (!same) this.casting = null;
-    if (same) { jobs.push(...was.jobs); n = was.n; } else G.kinds.forEach((kind, id) => {
-      const S = kind.tall / b.km / 1000, m = Math.round(Math.log2(len * b.km * 1000 / kind.apart)), cell = 2 ** -m, size = len * cell, share = kind.share * cap * slow, all = [[], [], [], []], tag = [[], [], [], []], many = 128 * 2 ** m;
-      if (S / alt * f < 2) return; const K = Math.min(kind.span ?? 34, Math.max(18, alt * 1.3 / size)) * Math.sqrt(slow), I0 = Math.round(u0 / cell), J0 = Math.round(v0 / cell); let left = share;
+    const plain = k => k.low === 2 ? 16 : 2, seen_ = G.kinds.filter(k => k.tall / b.km / 1000 / alt * f >= plain(k)), more = G.kinds.reduce((s, k) => s + k.share, 0) / Math.max(0.05, seen_.reduce((s, k) => s + k.share, 0));      // what is too small to see from up here leaves its room to the rest
+    let wide_ = 0; if (same) { jobs.push(...was.jobs); n = was.n; } else G.kinds.forEach((kind, id) => {
+      const S = kind.tall / b.km / 1000, m = Math.round(Math.log2(len * b.km * 1000 / kind.apart)), cell = 2 ** -m, size = len * cell, share = kind.share * cap * slow * more, all = [[], [], [], []], tag = [[], [], [], []], many = 128 * 2 ** m;
+      if (S / alt * f < plain(kind)) return; const K = Math.min(kind.span ?? 34 * Math.min(1.5, Math.sqrt(more)), Math.max(18, alt * 1.3 / size)) * Math.sqrt(slow); if (kind.stem > 0 && kind.tall > 3) wide_ = Math.max(wide_, K * size * b.km * 1000); const I0 = Math.round(u0 / cell), J0 = Math.round(v0 / cell); let left = share;
       for (let ring = 0; ring < 9 && left > 0; ring++) {
         const step = 2 ** ring, outer = K * size * step, inner = ring ? outer / 2 : 0; const least = kind.least ?? 1.6; if (S / Math.hypot(alt, inner) * f < least) break; if (outer < alt * 0.25) continue; const A0 = Math.round(I0 / step) * step, B0 = Math.round(J0 / step) * step, N = Math.ceil(K) + 1;
         for (let y = -N; y <= N; y++) for (let x = -N; x <= N; x++) {
@@ -175,10 +187,13 @@ export class Relief {
           all[lod].push(X, Y, ((q >>> 3) & 0xfffff) / 1048576, id + Math.min(0.989, fade * 0.99)); if (--left <= 0) break;
         }
       }
-      all.forEach((l, lod) => { const take = Math.min(l.length / 4, cap - n); if (take <= 0) return; rows.set(take * 4 === l.length ? l : l.slice(0, take * 4), n * 4); for (let i = 0; i < take; i++) { tags[n + i] = tag[lod][i * 2]; dist[n + i] = tag[lod][i * 2 + 1]; } jobs.push({ kind, lod, first: n, n: take, S, thin: kind.low === 2 ? K * size * 0.8 : 0 }); n += take; });
+      all.forEach((l, lod) => { const take = Math.min(l.length / 4, cap - n); if (take <= 0) return; rows.set(take * 4 === l.length ? l : l.slice(0, take * 4), n * 4); for (let i = 0; i < take; i++) { tags[n + i] = tag[lod][i * 2]; dist[n + i] = tag[lod][i * 2 + 1]; } jobs.push({ kind, lod, first: n, n: take, S, thin: kind.low === 2 || kind.stem > 0 && kind.tall > 3 && lod === 2 ? K * size * 0.8 : 0 }); n += take; });
     }); this.count = n; if (!n) return; this.kept = { mark, b, jobs, n }; this.sownAt = e.frame; const still = same && e.frame % 12 !== 0;
     gl.disable(gl.BLEND); gl.bindVertexArray(e.none); const high = Math.ceil(n / SIDE); let u; if (!same) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.list); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SIDE, high, gl.RGBA, gl.FLOAT, rows.subarray(0, SIDE * high * 4)); }
-    if (!still) { gl.bindFramebuffer(gl.FRAMEBUFFER, this.sowFb); gl.viewport(0, 0, SIDE, high); u = this.where(this.sow, b, cam, this.k); bind(gl, this.sow, 'uList', 13, this.list); bind(gl, this.sow, 'uFoot', 12, this.under); bind(gl, this.sow, 'uClouds', 11, this.worlds.maps.get('clouds')?.tex ?? e.black); gl.uniform4fv(u.uCloud, cloud ?? [0, 0, 1, 1]); gl.uniform1f(u.uRises, cloud ? rises : 0); gl.uniform4fv(u.uAir, b.veil); gl.uniform3fv(u.uSunny, sun); const taste = new Float32Array(32); G.kinds.forEach((k, i) => taste.set(k.taste, i * 4)); gl.uniform4fv(u.uTaste, taste); gl.drawArrays(gl.TRIANGLES, 0, 3); this.ask(b, n, high); }
+    if (!still) { gl.bindFramebuffer(gl.FRAMEBUFFER, this.sowFb); gl.viewport(0, 0, SIDE, high); u = this.where(this.sow, b, cam, this.k); bind(gl, this.sow, 'uList', 13, this.list); bind(gl, this.sow, 'uFoot', 12, this.under); bind(gl, this.sow, 'uClouds', 11, this.worlds.maps.get('clouds')?.tex ?? e.black); gl.uniform4fv(u.uCloud, cloud ?? [0, 0, 1, 1]); gl.uniform1f(u.uRises, cloud ? rises : 0); gl.uniform4fv(u.uAir, b.veil); gl.uniform3fv(u.uSunny, sun); const taste = new Float32Array(32); G.kinds.forEach((k, i) => taste.set(k.taste, i * 4)); gl.uniform4fv(u.uTaste, taste); const sorts = new Float32Array(8); G.kinds.forEach((k, i) => sorts[i] = k.stem ?? 0); gl.uniform1fv(u.uKindOf, sorts); gl.drawArrays(gl.TRIANGLES, 0, 3); this.ask(b, n, high); }
+    // The nearest first, and the large before the small: what they hide need not be painted.
+    if (!same) { const rank = j => (j.lod === 3 ? -1 : j.lod) * 2 + (j.kind.stem > 0 ? 0 : 1); jobs.sort((a, b) => rank(a) - rank(b)); }
+    if (wide_) this.stands = wide_;      // how far trees stand close together, in meters: past that, the roof of the forest is drawn on the land
     this.jobs = jobs; const up = dot(sun, cam.n); if (up < 0.03) { this.casting = null; return; } if (this.casting && this.castSize === tune.cast && e.frame % tune.rest) return;
     // The sun's own view of the plants near the eye.
     const size = tune.cast; if (this.castSize !== size) { if (this.castTex) { gl.deleteTexture(this.castTex); gl.deleteFramebuffer(this.castFb); } this.castTex = this.depth(size); this.castFb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.castFb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.castTex, 0); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE); this.castSize = size; }

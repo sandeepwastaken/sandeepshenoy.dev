@@ -82,7 +82,7 @@ export function crust(o, next) {
   if (!o.rain) for (let i = 0; i < (o.molten ? 500 : 5200); i++) { const r = Math.min(0.16, 0.0045 * Math.pow(1 - next(), -0.52)); blow(z, w2, h2, r, r ** 0.8 * 0.5 * (0.35 + 0.65 * next()) * (r > 0.05 ? 0.6 : 1), 1, true); }
   // Young craters are splashed with bright, freshly broken rock; old floors are filled with dark.
   const fresh = o.rain ? null : new Float32Array(w2 * h2); if (fresh) for (let i = 0; i < 900; i++) { const r = Math.min(0.2, 0.007 * Math.pow(1 - next(), -0.55)), young = next() < 0.4; blow(fresh, w2, h2, r * (young ? 2.4 : 1), young ? 0.5 * next() : -0.22 * next(), young ? 0.9 : 3); }
-  const melt = o.molten ? at(o.molten) : 0, out = new Uint8Array(w2 * h2 * 4), slopes = new Uint8Array(w2 * h2 * 4), T = o.tone, low = at(0.34), dry = T.map(t => Math.min(0.75, t * 1.1 + 0.01)), damped = (o.leaf ?? (o.other ?? T).map(v => v * 0.6)), stone = [0.2, 0.185, 0.17].map((v, k) => v * 0.6 + T[k] * 0.4);
+  const melt = o.molten ? at(o.molten) : 0, out = new Uint8Array(w2 * h2 * 4), slopes = new Uint8Array(w2 * h2 * 4), T = o.tone, low = at(0.34), dry = T.map(t => Math.min(0.75, t * 1.1 + 0.01)), damped = (o.other ?? T).map(v => v * 0.6), stone = [0.2, 0.185, 0.17].map((v, k) => v * 0.6 + T[k] * 0.4);
   // Where a world has both seas and lava, the lava wells up in a few hot provinces and fills the valleys there.
   const both = o.molten && o.sea, broad = both ? grow(wide, 256, 128, w2, h2) : null, hot = both ? rank(wet)(o.molten) : 0, near_ = both ? Math.max(1e-6, rank(wet)(0.5) - hot) : 1;
   const damp0 = dusk ? rank(wet)(0.5) : 0, damp1 = dusk ? Math.max(1e-6, rank(wet)(0.9) - rank(wet)(0.1)) : 1, sway = j => (m[j] - damp0) / damp1, local = dusk ? grow(wide, 256, 128, w2, h2) : null;

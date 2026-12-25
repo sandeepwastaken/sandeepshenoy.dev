@@ -2,7 +2,7 @@
 // keeps to, how far off it hangs, which way it looks, and when. Short enough to read, exact enough to come back to the same view.
 import { unit, cross } from './engine.js?v=6b659f4db9';
 import { PC_KM } from './physics.js?v=6eb61a9070';
-import { farOf } from './roam.js?v=2c73b8c299';
+import { farOf } from './roam.js?v=4753f1a788';
 import { called } from './endless.js?v=dfeaeaae72';
 import { plain } from './names.js?v=d1a555749b';
 import { here, tidy, enter, nameOf } from './universe.js?v=0aa567a5f6';

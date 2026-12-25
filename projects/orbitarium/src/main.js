@@ -7,26 +7,26 @@ import { Catalog } from './catalog.js?v=053a47b661';
 import { SkyGL } from './skygl.js?v=28f3142327';
 import { Overlay } from './overlay.js?v=132686e732';
 import { Gaia } from './gaia.js?v=4dac1d87b9';
-import { Sketches } from './sketch.js?v=a9938a4883';
+import { Sketches } from './sketch.js?v=75aa4c8dee';
 import { buildEvents, visibility, KINDS } from './events.js?v=457dada4d5';
 import { NOTES } from './notes.js?v=02cf3cbfd6';
 import { matched } from './fuzzy.js?v=c078ebd11b';
 import { flights, sunlit } from './craft.js?v=d31d36ad78';
 import { solarSystem } from './system.js?v=920fec4192';
 import { Cosmos } from './cosmos.js?v=69eae0497f';
-import { Roam, farOf } from './roam.js?v=2c73b8c299';
+import { Roam, farOf } from './roam.js?v=4753f1a788';
 import { Pairs } from './mates.js?v=a287e0f4b7';
-import { worldOf } from './visit.js?v=c14a5b8978';
-import { Dive, readStars } from './dive.js?v=43cf6c4198';
-import { visitOf, heartOf, distance, lightYears } from './visit.js?v=c14a5b8978';
+import { worldOf } from './visit.js?v=df29174368';
+import { Dive, readStars } from './dive.js?v=f8a2f4152e';
+import { visitOf, heartOf, distance, lightYears } from './visit.js?v=df29174368';
 import { identify, lookup } from './identify.js?v=c97d9b8c9a';
 import { colorWord, blackbody } from './physics.js?v=6eb61a9070';
 import { Explorer, Finder } from './explore.js?v=ba58144648';
-import * as Place from './place.js?v=a4fd6b8f43';
+import * as Place from './place.js?v=e4b9b66b63';
 import { plain, alphabet, realmName, anyAddress } from './names.js?v=d1a555749b';
 import { here as realm, numberOf } from './universe.js?v=0aa567a5f6';
 import { Rubble } from './rubble.js?v=a73a2fb4ef';
-import { RIM, OUTSIDE } from './roam.js?v=2c73b8c299';
+import { RIM, OUTSIDE } from './roam.js?v=4753f1a788';
 import { Era } from './era.js?v=a117f4461b';
 import { here } from './endless.js?v=dfeaeaae72';
 import { PRESETS, guessZone, fmtLatLon } from './locations.js?v=239452245c';
@@ -315,7 +315,7 @@ async function setOut(how) {
     else if (typeof how === 'object') { roam.set(how, [1, 0, 0], 2); roam.on = true; roam.land(how); await roam.settle(); }
     else if (was) await roam.loose(was.o, { ...was.eye, unit: was.unit, flat: was.flat });
     else await roam.lift({ zenith: [...sky.toEqj([0, 0, 1])], look: [...sky.toEqj(view.f)], up: [...sky.toEqj(view.u)] });
-    if (how === 'loose') roam.free(); if (/^(lift|orbit)$/.test(how)) select(null); else if (how.place) select(roam.pivot ?? roam.stand?.o ?? null, { announce: false });
+    if (how === 'loose') roam.free(); if (/^(lift|orbit)$/.test(how)) { if (st.sel === target) select(null); } else if (how.place) select(roam.pivot ?? roam.stand?.o ?? null, { announce: false });
     document.body.classList.add('away', 'roam'); $('roamBar').hidden = false; $('roamPad').hidden = !matchMedia('(pointer: coarse)').matches; roamHint(); if (st.sel) renderFacts(true); melt(); return true;
   } catch (err) { console.warn('set out', err); busy(''); if (roam?.on) comeHome(true); $('ghost').hidden = true; toast(`Space could not be opened: ${err.message}.`, 6000); return false; }
   finally { leaving = false; }
@@ -427,6 +427,11 @@ function roamFloor() { const o = roam.pivot, v = roam.thing; if (o?.body?.name =
 function intoRing(o) {
   if (!roam?.on || !o) return; const name = o.body?.name ?? o.name, near = () => roam.focus?.visit.open.body?.name === name && !roam.flight, go = () => { if (roam.dip(o)) { roamHint('W A S D to fly among the rocks. Scroll to go nearer or away.'); return true; } };
   if (near() && go()) return; if (!near()) flyTo(o); const until = performance.now() + 15000, wait = setInterval(() => { if (performance.now() > until || near() && go()) clearInterval(wait); }, 200);
+}
+/** Over the treetops of a world that has any; first to that world, if we are elsewhere. */
+function intoWoods(o) {
+  if (!roam?.on || !o) return; const name = o.body?.name ?? o.name, near = () => roam.focus?.visit.open.body?.name === name && !roam.flight, go = () => { if (roam.stand) roam.rise(); if (roam.toWoods(o)) { roamHint('Scroll down to walk under the trees. Drag to look around.'); return true; } };
+  if (near() && go()) return; if (!near()) flyTo(o); const until = performance.now() + 40000, wait = setInterval(() => { if (performance.now() > until || near() && go()) clearInterval(wait); }, 200);
 }
 async function standOn(o) {
   if (!roam?.on) { if (await setOut(o)) say(`Standing on ${titleOf(o)}.`); return; }
@@ -957,7 +962,7 @@ function renderFacts(fresh) {
   $('tGo').hidden = !visit; $('tGo').querySelector('span').textContent = dive.on ? 'Back to the sky' : 'Fly there';
   $('tGo').classList.toggle('back', dive.on);
   if (roam?.on) { const off = !visit || roam.pivot === o || roam.flight?.o === o || roam.stand?.o === o; $('tGo').hidden = off; $('tGo').classList.remove('back'); if (!off) $('tGo').querySelector('span').textContent = `Go, ${wayTo(o)}`; }
-  const floor = visit?.scene === 'world' && !visit.open.hole && !visit.open.body.craft && (visit.open.body.name !== 'Earth' || roam?.on) && roam?.stand?.o !== o; $('tPass').hidden = !(roam?.on && visit?.passed && Math.abs((visit.passed + 14 - 2440587.5) * 864e5 - st.time) > 40 * 864e5); if (visit?.passed) $('tPass').textContent = `See it by the Sun, ${new Date((visit.passed - 2440587.5) * 864e5).getUTCFullYear()}`; $('tStand').hidden = !floor; $('tRing').hidden = !(roam?.on && visit?.open.body?.rings && !visit.open.hole); if (floor) $('tStand').textContent = visit.open.body.kind === 'air' && visit.open.body.map !== 'earth' ? 'Float in its sky' : 'Stand on it';
+  const floor = visit?.scene === 'world' && !visit.open.hole && !visit.open.body.craft && (visit.open.body.name !== 'Earth' || roam?.on) && roam?.stand?.o !== o; $('tPass').hidden = !(roam?.on && visit?.passed && Math.abs((visit.passed + 14 - 2440587.5) * 864e5 - st.time) > 40 * 864e5); if (visit?.passed) $('tPass').textContent = `See it by the Sun, ${new Date((visit.passed - 2440587.5) * 864e5).getUTCFullYear()}`; $('tStand').hidden = !floor; $('tWoods').hidden = !(roam?.on && floor && (visit.open.body.map === 'earth' || visit.open.body.crust?.leaf)); if (floor) $('tWoods').textContent = visit.open.body.map === 'earth' ? 'Fly to a forest' : 'Fly to its plants'; $('tRing').hidden = !(roam?.on && visit?.open.body?.rings && !visit.open.hole); if (floor) $('tStand').textContent = visit.open.body.kind === 'air' && visit.open.body.map !== 'earth' ? 'Float in its sky' : 'Stand on it';
   const tale = roam?.on ? era.offer(o, visit) : ''; $('tAge').hidden = !tale; $('tAge').textContent = tale; $('tCenter').hidden = dive.on || !!visit || roam?.on; $('tTrack').hidden = dive.on || roam?.on;
   const hole = visit?.hole && holeOf(visit.hole);
   $('tHole').hidden = !hole; $('tHole').onclick = () => flyTo(hole);
@@ -1284,7 +1289,7 @@ function initUI() {
   $('leaveBtn').addEventListener('click', () => setOut('orbit')); $('roamHome').addEventListener('click', homeward); $('roamShare').addEventListener('click', share);
   // Reaching for the address bar takes the page's focus away: that is when a link is about to be copied.
   for (const k of ['pointerdown', 'wheel', 'keydown']) addEventListener(k, () => { touched = performance.now(); rested = false; if (roam?.on || $('boot').hidden) cameBy = ''; }, { passive: true, capture: true });
-  addEventListener('blur', () => setTimeout(() => document.activeElement?.tagName !== 'IFRAME' && leaveShot(), 60)); document.documentElement.addEventListener('mouseleave', e => { if (e.clientY <= 0) leaveShot(); }); $('tStand').addEventListener('click', () => standOn(st.sel)); $('tRing').addEventListener('click', () => intoRing(st.sel)); $('roamAge').addEventListener('click', () => { era.start(roam.pivot); $('roamAge').hidden = true; }); $('tAge').addEventListener('click', () => { era.start(st.sel); renderFacts(true); });
+  addEventListener('blur', () => setTimeout(() => document.activeElement?.tagName !== 'IFRAME' && leaveShot(), 60)); document.documentElement.addEventListener('mouseleave', e => { if (e.clientY <= 0) leaveShot(); }); $('tStand').addEventListener('click', () => standOn(st.sel)); $('tWoods').addEventListener('click', () => intoWoods(st.sel)); $('tRing').addEventListener('click', () => intoRing(st.sel)); $('roamAge').addEventListener('click', () => { era.start(roam.pivot); $('roamAge').hidden = true; }); $('tAge').addEventListener('click', () => { era.start(st.sel); renderFacts(true); });
   $('roamPad').querySelectorAll('button').forEach(b => { b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); if (roam.pivot || roam.stand) roam.free(); roam.push = [0, 0, +b.dataset.push]; }); for (const k of ['pointerup', 'pointercancel']) b.addEventListener(k, () => (roam.push = [0, 0, 0])); });
 
   // layers
@@ -1322,7 +1327,7 @@ function initUI() {
     const got = q ? cat.suggest(q) : { list: [], near: 0 }; results = got.list; let guess = q && (!results.length || results[0].close), note = '';
     // "rocky planets", "a random pulsar": a kind of thing rather than a thing.
     const lucky = /^(random|surprise|anywhere|somewhere)/i.test(q), kinds = q.length > 3 && !lucky ? Finder.asks(q) : [];
-    const ask = [...(lucky ? [{ random: true, label: 'Somewhere random', sub: 'A different place every time' }] : []), ...kinds.map(k => ({ find: k.state, label: k.label, sub: 'Browse them, nearest first' }))];
+    const ask = [...(/^(earth.*)?(forests?|woods?|woodlands?|jungles?|rainforests?|trees?)( .*earth.*)?$/i.test(q) ? [{ woods: true, label: 'A forest on Earth', sub: 'A different one every time' }] : []), ...(lucky ? [{ random: true, label: 'Somewhere random', sub: 'A different place every time' }] : []), ...kinds.map(k => ({ find: k.state, label: k.label, sub: 'Browse them, nearest first' }))];
     if (ask.length) { const exact = results.filter(r => !r.close && r.score > 60); results = [...exact.filter(r => r.score >= 95), ...ask, ...exact.filter(r => r.score < 95)].slice(0, 8); guess = false; }
     if (guess) {      // nothing is called exactly that: offer the closest names, and ask NASA meanwhile
       const far = asked.get(key);
@@ -1354,7 +1359,7 @@ function initUI() {
   const choose = i => {
     const r = results[i]; if (!r) return;
     closeSearch(); input.value = ''; input.blur();
-    if (r.random) { explorer.show(null); return explorer.any(); } if (r.find) { openSheet('exploreSheet'); return explorer.show(r.find); }
+    if (r.woods) return intoWoods(cat.worlds('earth')); if (r.random) { explorer.show(null); return explorer.any(); } if (r.find) { openSheet('exploreSheet'); return explorer.show(r.find); }
     // Out in space, naming a place is asking to go there.
     if (roam?.on && r.obj.kind !== 'constellation' && visitOf(r.obj, { cat, sky, time: st.time })) flyTo(r.obj); else follow(r.obj);
     $('sky').focus({ preventScroll: true });
@@ -1400,7 +1405,7 @@ function initUI() {
   explorer = new Explorer({ cat, els: { root: $('finder'), list: $('exploreList') }, far: lightYears, ready: () => cat.ready ?? new Promise(r => setTimeout(r, 2500)),
     at: () => roam?.on ? roam.P : [0, 0, 0], ours: () => solarSystem(sky).bodies, go: (o, lucky) => { closeSheet('exploreSheet', false); if (lucky) toast(`Off to ${lucky.name}${lucky.near ? '' : `, ${lightYears(lucky.pc)} away`}.`); flyTo(o); } });
   explorer.anywhere = anywhere;
-  $('exploreList').addEventListener('click', e => { const mo = e.target.closest('button[data-moment]'); if (mo) return goMoment(MOMENTS[+mo.dataset.moment]); const b = e.target.closest('button[data-find]'); if (!b) return; const o = cat.search(b.dataset.find, 1)[0]?.obj; if (o) { closeSheet('exploreSheet', false); flyTo(o); } });
+  $('exploreList').addEventListener('click', e => { if (e.target.closest('button[data-woods]')) { closeSheet('exploreSheet', false); return intoWoods(cat.worlds('earth')); } const mo = e.target.closest('button[data-moment]'); if (mo) return goMoment(MOMENTS[+mo.dataset.moment]); const b = e.target.closest('button[data-find]'); if (!b) return; const o = cat.search(b.dataset.find, 1)[0]?.obj; if (o) { closeSheet('exploreSheet', false); flyTo(o); } });
 
   // time
   $('playBtn').addEventListener('click', togglePlay);
@@ -1607,7 +1612,7 @@ let explorer = null;
 let exploreOld = true;
 function renderExplore() {
   exploreOld = true; if ($('exploreSheet').hidden) return; exploreOld = false;
-  $('exploreList').innerHTML = `<section><h3>Moments</h3>${MOMENTS.map(([t, d], i) => `<button type="button" data-moment="${i}"><i style="background:#ffd9a0"></i><b>${esc(t)}</b><span>${d.slice(0, 4)}</span></button>`).join('')}</section>` + PLACES.map(([title, ids]) => `<section><h3>${title}</h3>${ids.map(id => {
+  $('exploreList').innerHTML = `<section><h3>On Earth</h3><button type="button" data-woods><i style="background:#6f9a4a"></i><b>A forest</b><span>new each time</span></button></section><section><h3>Moments</h3>${MOMENTS.map(([t, d], i) => `<button type="button" data-moment="${i}"><i style="background:#ffd9a0"></i><b>${esc(t)}</b><span>${d.slice(0, 4)}</span></button>`).join('')}</section>` + PLACES.map(([title, ids]) => `<section><h3>${title}</h3>${ids.map(id => {
     const o = cat.search(id, 1)[0]?.obj; if (!o) return '';
     const v = visitOf(o, { cat, sky, time: st.time }), label = o.kind === 'dso' && !o.extra && o.name ? o.name : titleOf(o).split(' · ')[0];
     return `<button type="button" data-find="${esc(id)}"><i style="background:${v?.tint ?? '#fff'}"></i><b>${esc(label)}</b><span>${v?.stats?.[0]?.[0] === 'Distance' ? esc(v.stats[0][1]) : v?.true ? /minutes|hours|seconds/.exec(v.lead) ? esc(v.lead.match(/[\d.,]+ (seconds|minutes|hours)/)[0].replace(/(\d) /, '$1 light‑')) : '' : ''}</span></button>`;

@@ -8,7 +8,7 @@ import { solarSystem, otherSystem, drawFamily } from './system.js?v=920fec4192';
 import { remnantFamily } from './remnants.js?v=57d31ba14e';
 import { matesOf, drawMates } from './mates.js?v=a287e0f4b7';
 import { blanetsOf, slowed } from './blanets.js?v=e6b6f6fb9f';
-import { forecast, warmth } from './storm.js?v=370edc93af';
+import { forecast, warmth } from './storm.js?v=8d4a58a01e';
 import { seedOf, comoving } from './identify.js?v=c97d9b8c9a';
 import { mealOf, MEALS } from './hearts.js?v=3302e40fe3';
 
@@ -135,7 +135,7 @@ function ground(b, system, ctx) {
 const moonStat = (sys, b) => { const all = sys.bodies.filter(x => x.parent === b), wee = all.filter(x => x.mini).length; return all.length ? [['Moons', `${all.length}`, `${wee ? `${wee} of them crumbs caught far out, ` : ''}imagined`]] : []; };
 function plainGround(b, system, ctx) {
   const km = b.km, sun = system.star.name === 'Sun', across = `${big(km * 2)} km`;
-  const base = { scene: 'world', surface: 1, over: b.kind === 'air' && b.name !== 'Earth' ? 'above the clouds' : 'above the ground', tip: b.kind === 'air' ? 0.82 : 0.72, unit: km, arrive: b.view ?? (b.rings ? 5.2 : 2.6), near: b.deep ? 0.0004 : b.name === 'Venus' ? 0.0005 : b.kind === 'air' && b.map !== 'earth' ? 0.09 : b.lump ? 0.02 : b.lava > 0.3 ? 0.00012 : 0.0019 / km, open: { system, body: b }, tint: b.bands ? `rgb(${b.bands[1].map(v => Math.round(110 + 145 * Math.pow(v, 1 / 2.2)))})` : { mars: '#ffc3a0', earth: '#bcd8ff', neptune: '#a8c4ff', uranus: '#c4eef4', io: '#f4e3a0', venus: '#ffe9bd', jupiter: '#ffdcb4', saturn: '#ffe7b8' }[b.map] ?? '#e6e2da' };
+  const base = { scene: 'world', surface: 1, over: b.kind === 'air' && b.name !== 'Earth' ? 'above the clouds' : 'above the ground', tip: b.kind === 'air' ? 0.82 : 0.72, unit: km, arrive: b.view ?? (b.rings ? 5.2 : 2.6), near: b.deep ? 0.0004 : b.name === 'Venus' ? 0.0005 : b.kind === 'air' && b.map !== 'earth' ? 0.09 : b.lump ? 0.02 : 0.0019 / km, open: { system, body: b }, tint: b.bands ? `rgb(${b.bands[1].map(v => Math.round(110 + 145 * Math.pow(v, 1 / 2.2)))})` : { mars: '#ffc3a0', earth: '#bcd8ff', neptune: '#a8c4ff', uranus: '#c4eef4', io: '#f4e3a0', venus: '#ffe9bd', jupiter: '#ffdcb4', saturn: '#ffe7b8' }[b.map] ?? '#e6e2da' };
   if (sun && b.craft) return { ...base, arrive: 2.3, near: 0.35, tint: '#cfd8e6', kind: b.small, over: 'away', stats: [...b.stats, ...(b.far ? [['From the Sun', `${big(Math.hypot(...b.p) / AU, 3)} AU`, `${big(Math.hypot(...b.p) / AU / 0.27, 3)} × as far as Earth`.replace(/.*/, `light takes ${big(Math.hypot(...b.p) / 299792 / 3600, 2)} hours`)]] : [])],
     made: (['tiangong', 'lucy'].includes(b.craft) ? 'Built from its published sizes, with small parts left out. ' : 'The shape is NASA’s own model; the wear on it is added. ') + (b.tle ? 'Its orbit is the tracked one (CelesTrak). It is nudged every few weeks, so where along the orbit it is slowly stops matching.' : 'Its path is the one it really flew (JPL Horizons), carried on in a straight line after 2030.') };
   if (sun && b.el) { const live = lively(b, Math.hypot(...b.p)); if (b.crust) base.tint = `rgb(${b.crust.tone.map(v => Math.round(110 + 145 * Math.pow(v, 1 / 2.2)))})`;

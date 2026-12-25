@@ -78,7 +78,7 @@ window.SITE = {
       title: "Orbitarium",
       blurb: "Explore the universe, from planet surfaces to the cosmic web",
       role: "WebGL2 · Simulation",
-      href: "/projects/orbitarium/?v=407e4cba24",
+      href: "/projects/orbitarium/?v=7d150fce72",
       thumb: "/images/thumbnails/orbitarium.webp?v=eb0ab79c15",
       accent: "#0b1424",
       date: "2026-11-04",
@@ -89,7 +89,7 @@ window.SITE = {
       blurb: "Professional page for a Satish Shenoy",
       role: "Modern · Dynamic",
       href: "https://runawaygrowth.com/",
-      thumb: "/images/thumbnails/runawaygrowth.png?v=9f8e7c1d3b",
+      thumb: "/images/thumbnails/runawaygrowth.png?v=d334e175fd",
       accent: "#12303a",
       date: "2026-12-25",
       tags: ["UI/UX Design", "Professional"]
@@ -99,7 +99,7 @@ window.SITE = {
       blurb: "Give people with impairments a way to communicate",
       role: "Medical · Assistive",
       href: "/bridge/",
-      thumb: "/images/thumbnails/bridge.png?v=1234567890",
+      thumb: "/images/thumbnails/bridge.png?v=fe6709f46d",
       accent: "#12303a",
       date: "2026-10-20",
       tags: ["Real World Applications", "Mobile Development"]

@@ -2,7 +2,7 @@
 // travels along with. It can circle a thing from its ground out to the edge of everything, fly where it is steered, or stand.
 import { cross, unit, TAN } from './engine.js?v=6b659f4db9';
 import { PC_KM } from './physics.js?v=6eb61a9070';
-import { visitOf, worldOf } from './visit.js?v=c14a5b8978';
+import { visitOf, worldOf } from './visit.js?v=df29174368';
 import { MILKY } from './cosmos.js?v=69eae0497f';
 import { here, enter, beside } from './universe.js?v=0aa567a5f6';
 import { R as SHELL } from './many.js?v=d71fcd83b9';
@@ -110,7 +110,7 @@ export class Roam {
 
   /* ---------- hands ---------- */
   drag(dx, dy) {
-    if (this.exit) return; this.dipping = null; this.flightHand = true; const k = TAN / this.lens * 2 / Math.min(innerWidth, innerHeight);
+    if (this.exit) return; this.dipping = this.trek = null; this.flightHand = true; const k = TAN / this.lens * 2 / Math.min(innerWidth, innerHeight);
     if (this.stand) { const s = this.stand; s.az -= dx * k / Math.max(0.25, Math.cos(s.up)); s.up = clamp(s.up + dy * k, -0.6, 1.5); return; }
     // Down in the weather the hand turns the head instead of the world.
     if (this.pivot && !this.flight && this.lowness() > 0.5) { const e = this.edge(), least = -e * 0.98, most = 2.75 - e; this.path = false; this.nod = clamp((this.nod ?? 0) + dy * k, least, most); this.spinning = [0, 0]; const a = dx * k / Math.max(0.3, Math.sin(clamp(e + this.nod, 0.3, 2.84))); this.look = unit(spin(this.look, this.n, a)); this.up = square(spin(this.up, this.n, a), this.look); return; }
@@ -130,7 +130,7 @@ export class Roam {
   }
   /** One notch in (positive) or out. */
   zoom(f, x = innerWidth / 2, y = innerHeight / 2) {
-    this.dipping = null;
+    this.dipping = this.trek = null;
     this.glide = null;
     if (this.stand) { if (f < 0 && this.lens <= 0.541) { this.rise(); return; } this.lensGoal = clamp((this.lensGoal ?? this.lens) * Math.exp(f * 1.3), 0.54, 30); return; }
     // Quick turns of the wheel run together, so that the emptiness between things is not an eternity.
@@ -302,7 +302,7 @@ export class Roam {
 
   /* ---------- time passing ---------- */
   step(dt, held) {
-    this.slide(dt); this.focus?.visit.system?.update(this.time()); this.thing?.system?.update?.(this.time()); this.ride();
+    this.slide(dt); this.walk(dt); this.focus?.visit.system?.update(this.time()); this.thing?.system?.update?.(this.time()); this.ride();
     this.lens += ((this.lensGoal ?? 1) - this.lens) * (1 - Math.exp(-dt * 8)); const F = this.flight;
     if (this.exit) { this.depart(this.exit, dt); return; }
     if (F?.tour) this.tour(F, dt);
@@ -342,6 +342,18 @@ export class Roam {
     if (pc > 1e-3) this.put(p, d); else { const b = this.pivot.body ?? this.pivot.mate ?? this.thing.open.body ?? null; if (this.body !== b || len(add(this.S, p.S, -1)) > 1e-12) { this.S = [...p.S]; this.body = b; this.under = null; } this.e = d; }
     const f = this.first, down = this.n.map(x => -x), k = f ? ease(Math.log(f.at ? 0.0001 : 0.0012), Math.log(0.9), Math.log(Math.max(1e-5, alt))) : 1; if (f && !f.at) { this.look = blend(f.look, down, k); this.up = square(f.up, this.look); if (k >= 1) this.first = null; }
     else { const low = this.lowness(); if (low === 0) this.nod = 0; const edge = this.edge(alt) + (this.nod ?? 0) * low, c = dot(this.look, down), s = Math.sqrt(Math.max(0, 1 - c * c)), up = square(add(this.up.map(x => x * c), this.look, s), down); const to = add(down.map(x => x * Math.cos(edge)), up, Math.sin(edge)), a = f ? 1 - Math.exp(-dt * 2.5) : 1; this.look = blend(this.look, unit(to), a); this.up = square(add(up.map(x => x * Math.cos(edge)), this.n, Math.sin(edge)), this.look); if (f && (f.t = (f.t ?? 0) + dt) > 2.5) this.first = null; }
+  }
+  /** To where something grows, in daylight: over the land if one is high up, over the hills if one is already down. Each time to another place. */
+  toWoods(o) {
+    const f = this.focus, b = f?.visit.open.body; if (this.pivot !== o || this.flight || this.exit || !b) return false; const W = f.scene?.all?.relief?.woods(b); if (!W?.length) return false;
+    const F = b.frame, sun = unit(b.p.map(x => -x)); let best = null, most = -9; for (const [q, much] of W) { const n = [0, 1, 2].map(m => F[m] * q[0] + F[m + 3] * q[1] + F[m + 6] * q[2]), day = dot(n, sun), here_ = dot(n, this.n), w = much * 1.5 + ease(0.05, 0.45, day) * 2 + 0.5 * here_ - (here_ > 0.996 ? 2 : 0) + 0.7 * Math.random(); if (w > most) { most = w; best = n; } }
+    const far = Math.acos(clamp(dot(this.n, best), -1, 1)); Object.assign(this, { path: false, first: null, glide: null, dipping: null, mark: null, grip: null, spinning: [0, 0] });
+    this.trek = { t: 0, s: 4.5 + far * 1.2, n0: [...this.n], n1: best, b, g0: Math.log(Math.exp(this.L) / this.size - 1), g1: Math.log(0.055 / b.km), top: Math.log(Math.max(0.02, far * 0.35)), nod: this.nod ?? 0 }; return true;
+  }
+  walk(dt) {
+    const T = this.trek; if (!T) return; if (!this.pivot || this.flight || this.stand || this.keys.size) { this.trek = null; return; } T.t += dt / T.s; const t = clamp(T.t), k = t * t * t * (t * (6 * t - 15) + 10), over = Math.max(0, T.top - Math.max(T.g0, T.g1)) * (4 * k * (1 - k)) ** 1.5, a = ease(0, T.g0 < T.top ? 0.8 : 0.6, t);
+    this.goal = this.L = Math.log((1 + Math.exp(T.g0 + (T.g1 - T.g0) * k + over)) * this.size); const gap = Math.acos(clamp(dot(T.n0, T.n1), -1, 1)), s = Math.sin(gap); this.swing(s < 1e-6 ? T.n1 : unit(add(T.n0.map(x => x * Math.sin((1 - a) * gap) / s), T.n1, Math.sin(a * gap) / s)));
+    this.nod = T.nod + (Math.PI / 2 - 0.2 - this.edge() - T.nod) * ease(0.55, 1, t); if (t >= 1) this.trek = null;
   }
   swing(n) { const ax = cross(this.n, n), s = len(ax); if (s < 1e-9) return; const k = ax.map(x => x / s), a = Math.asin(Math.min(1, s)); this.n = unit(n); this.look = unit(spin(this.look, k, a)); this.up = square(spin(this.up, k, a), this.look); }
   steer(dt) {

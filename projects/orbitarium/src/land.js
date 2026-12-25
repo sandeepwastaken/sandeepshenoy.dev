@@ -14,9 +14,9 @@ const float TILE[${TILES.length}] = float[](${TILES.map(t => (t / (Math.PI / 2))
 const float LIFT[${TILES.length}] = float[](${LIFT.map(t => t.toFixed(5)).join(', ')});
 const float RISE[${TILES.length}] = float[](${TILES.map((t, k) => (AMP[k] * 56.25 / 1024 / (t / (Math.PI / 2))).toExponential(5)).join(', ')});
 const float SMOOTH[${TILES.length}] = float[](${SMOOTH.map(t => t.toFixed(5)).join(', ')});
-uniform float uRelief, uNearby;
+uniform float uRelief, uNearby, uWoods; uniform vec3 uCrown;
 // The photographs from orbit show green land as dark, bluish forest. Seen from close by, grass is olive and much paler, and has dry straw in it.
-vec3 verdure(vec3 a) { if (uWater >= 0.0) return a; float lum = dot(a, vec3(0.3, 0.55, 0.15)), leafy = smoothstep(0.98, 1.3, a.g / max(a.r, 1e-3)); return mix(a, vec3(0.99, 1.13, 0.43) * mix(lum, 0.115, 0.7), leafy * uNearby * 0.92); }
+vec3 verdure(vec3 a, float wood) { if (uWater >= 0.0) return a; vec3 deep_ = vec3(0.066, 0.098, 0.022) * (0.75 + 6.0 * min(dot(a, vec3(0.3, 0.55, 0.15)), 0.09)); float lum = dot(a, vec3(0.3, 0.55, 0.15)), leafy = smoothstep(0.98, 1.3, a.g / max(a.r, 1e-3)); return mix(a, vec3(0.99, 1.13, 0.43) * mix(lum, 0.115, 0.7), leafy * uNearby * 0.92 * (1.0 - wood)) * (1.0 - wood * uNearby) + deep_ * wood * uNearby; }
 vec3 turn(vec3 p, int f) { return f == 0 ? p.yzx : f == 1 ? p.zxy : p; }
 vec3 back(vec3 p, int f) { return f == 0 ? p.zxy : f == 1 ? p.yzx : p; }
 // Measured from the point straight below, whose place was worked out in double precision.
@@ -25,6 +25,7 @@ vec2 place(vec3 p, vec3 n, vec3 dn, int f, int s) {
   if (dot(dn, dn) < 0.01 && abs(b.z) > 0.35) { vec2 q = (d.xy * b.z - b.xy * d.z) / (b.z * (b.z + d.z)), q0 = b.xy / b.z; return uBase[s * 3 + f] + atan(q / (1.0 + q0 * (q0 + q))) * TILE[s]; }
   return atan(a.xy / a.z) * TILE[s];
 }
+vec4 lucks(ivec2 c, int s) { uint h = uint(c.x & 127) * 374761393u + uint(c.y & 127) * 668265263u + uint(s) * 2246822519u; h = (h ^ (h >> 13)) * 1274126177u; h ^= h >> 16; h *= 2654435761u; h ^= h >> 15; return vec4(uvec4(h, h >> 8, h >> 16, h >> 24) & 255u) / 255.0; }
 float luck(ivec2 c, int s) { uint h = uint(c.x & 127) * 374761393u + uint(c.y & 127) * 668265263u + uint(s) * 2246822519u; h = (h ^ (h >> 13)) * 1274126177u; h ^= h >> 16; return float(h & 65535u) / 65536.0; }
 // Every patch of ground is cut from another part of the scarred square and turned another way, so nothing repeats.
 vec4 scarred(sampler2D ground, vec2 q, int s, float l) {
@@ -55,6 +56,12 @@ float wornAt(vec3 pb, int F) { return uWorn > 0.0 && uWorn < 1.0 ? smoothstep(0.
 // Plains here, mountains there.
 float rugged(float a) { return mix(0.1, 1.0, smoothstep(0.22, 0.6, a)); }
 vec2 polar2(vec3 q) { return vec2(atan(q.y, q.x) / 6.2831853 + 0.5, 0.5 - asin(clamp(q.z, -1.0, 1.0)) / 3.14159265); }
+// Closed forest: where the map is dark with it, broken by clearings and ragged at its edges. a: how much grows there, where that is known.
+float wooded(vec3 g) { return smoothstep(0.98, 1.22, g.g / max(g.r, 1e-3)) * smoothstep(0.075, 0.035, dot(g, vec3(0.3, 0.55, 0.15))) * smoothstep(1.05, 1.5, g.g / max(g.b, 1e-3)); }
+float forest(vec3 g, float a, vec3 pb, vec3 nb, vec3 db, int F, float l) {
+  if (uWoods <= 0.0) return 0.0; float k = uWater < 0.0 ? wooded(g) * smoothstep(0.35, 0.05, a) : smoothstep(0.4, 0.78, a); if (k <= 0.0) return 0.0;
+  vec2 q = place(pb, nb, db, F, 3); float v = scarred(uHills, q + 0.37, 11, l).a * 0.6 + textureLod(uHills, q * 5.0 + 0.61, l + 2.3).a * 0.4; return smoothstep(0.3, 0.52, k * 0.62 + (v - 0.4) * 1.1) * smoothstep(0.0, 0.2, k);
+}
 /** How high the ground stands, in radii. step_: how far apart the points are that ask. E: how far above the sea, as for the shore. */
 float terrain(vec3 pb, vec3 nb, vec3 db, float step_, out float E, out float wild) {
   vec3 share = shares(pb); float h = 0.0, fine = 0.0, big = 0.0;
