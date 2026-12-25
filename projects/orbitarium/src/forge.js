@@ -5,8 +5,8 @@ import { carve } from './smoke.js?v=913c30258a';
 import { build } from './wonders.js?v=b7e18dd681';
 import { forgeGalaxy } from './galaxy.js?v=20a4162c5f';
 
-import { scars, crust, hills, waves, skin } from './ground.js?v=89c7cce4dc';
-import { puffs } from './storm.js?v=9cab67f6b1';
+import { scars, crust, hills, waves, skin } from './ground.js?v=1fabd148df';
+import { puffs } from './storm.js?v=5ea90b7747';
 import { weather } from './jets.js?v=afcb3dc425';
 
 onmessage = ({ data: { id, kind, object, seed, light } }) => {

@@ -5,7 +5,7 @@ Options -Indexes
 RewriteRule ^\.(githooks|tools)(/|$) - [F,L]
 
 # Orbitarium links that say where one is get a preview of that place.
-RewriteCond %{QUERY_STRING} (^|&)(at|u)=
+RewriteCond %{QUERY_STRING} (^|&)(at|u|sky)=
 RewriteRule ^projects/orbitarium/?(index\.html)?$ projects/orbitarium/place.php [L]
 
 AddDefaultCharset UTF-8

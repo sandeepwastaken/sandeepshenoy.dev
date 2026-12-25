@@ -1,34 +1,34 @@
 // Orbitarium — orchestration: state, render loop, and the instrument UI.
 import { tune } from './tune.js?v=c7bf265e6d';
 import { AE, Sky, DEG, RAD, horFromAzAlt, azAltFromHor, vecFromRaDec, raDecFromVec, riseSet, nextSunEvent, moonPhaseName,
-  constellationAt, fmtRA, fmtDec, fmtAngle, fmtDate, fmtTime, zoneLabel, localParts, zonedToUtc, pad2, compassPoint, MONTH_NAMES } from './astro.js?v=8054998e71';
-import { View, bindInput, zoomAt, FOV_MAX } from './view.js?v=0b2f29b5fc';
-import { Catalog } from './catalog.js?v=15c6d60eaf';
+  constellationAt, fmtRA, fmtDec, fmtAngle, fmtDate, fmtTime, zoneLabel, localParts, zonedToUtc, pad2, compassPoint, MONTH_NAMES } from './astro.js?v=ca9a40051e';
+import { View, bindInput, zoomAt, FOV_MAX } from './view.js?v=4a96ddec31';
+import { Catalog } from './catalog.js?v=3b343d67d8';
 import { SkyGL } from './skygl.js?v=b1bc6e0594';
-import { Overlay } from './overlay.js?v=fe45848ca8';
-import { Gaia } from './gaia.js?v=70ac2f9a94';
-import { Sketches } from './sketch.js?v=572d510f57';
-import { buildEvents, visibility, KINDS } from './events.js?v=3df995217c';
+import { Overlay } from './overlay.js?v=132686e732';
+import { Gaia } from './gaia.js?v=4dac1d87b9';
+import { Sketches } from './sketch.js?v=12967e1924';
+import { buildEvents, visibility, KINDS } from './events.js?v=457dada4d5';
 import { NOTES } from './notes.js?v=02cf3cbfd6';
-import { matched } from './fuzzy.js?v=ac8e7aefb1';
+import { matched } from './fuzzy.js?v=c078ebd11b';
 import { flights, sunlit } from './craft.js?v=3cdaffa34f';
-import { solarSystem } from './system.js?v=db3936bdf3';
-import { Cosmos } from './cosmos.js?v=05f9d1543f';
-import { Roam, farOf } from './roam.js?v=5d00e99c82';
+import { solarSystem } from './system.js?v=1fc1ae47b4';
+import { Cosmos } from './cosmos.js?v=9ea163d2ff';
+import { Roam, farOf } from './roam.js?v=850a32c96f';
 import { Pairs } from './mates.js?v=0f56e19774';
-import { worldOf } from './visit.js?v=2542e24912';
-import { Dive, readStars } from './dive.js?v=ded6ee575e';
-import { visitOf, heartOf, distance, lightYears } from './visit.js?v=2542e24912';
-import { identify, lookup } from './identify.js?v=1088a0ca9c';
+import { worldOf } from './visit.js?v=36fd150040';
+import { Dive, readStars } from './dive.js?v=4cf3d5b315';
+import { visitOf, heartOf, distance, lightYears } from './visit.js?v=36fd150040';
+import { identify, lookup } from './identify.js?v=c97d9b8c9a';
 import { colorWord, blackbody } from './physics.js?v=6eb61a9070';
-import { Explorer, Finder } from './explore.js?v=1ec4db8ffd';
-import * as Place from './place.js?v=a413c6df44';
+import { Explorer, Finder } from './explore.js?v=ba58144648';
+import * as Place from './place.js?v=682654c7a8';
 import { plain, alphabet, realmName, anyAddress } from './names.js?v=d1a555749b';
 import { here as realm, numberOf } from './universe.js?v=0aa567a5f6';
 import { Rubble } from './rubble.js?v=53f5847dbd';
-import { RIM } from './roam.js?v=5d00e99c82';
+import { RIM, OUTSIDE } from './roam.js?v=850a32c96f';
 import { Era } from './era.js?v=a117f4461b';
-import { here } from './endless.js?v=8ec3379857';
+import { here } from './endless.js?v=083d686620';
 import { PRESETS, guessZone, fmtLatLon } from './locations.js?v=239452245c';
 
 const $ = id => document.getElementById(id);
@@ -94,7 +94,7 @@ async function boot() {
         cat.pairs = new Pairs(t); cat.partner = (label, s) => cat.standing(label, s);
         // Families put together before the pairs were known are put together again.
         for (const o of cat.made) if (o.system !== dive.visit?.system) { delete o.system; } cat.made.clear(); if (st.sel && !dive.on) { familyKey = ''; renderFacts(true); }
-      }).catch(err => console.warn('pairs', err)).then(() => fetch('data/pulsars.json')).then(r => r.json()).then(d => cat.addPulsars(d)).catch(err => console.warn('pulsars', err)).then(() => fetch('data/holes.json')).then(r => r.json()).then(d => cat.addHoles(d, heartOf)).then(renderExplore).catch(err => console.warn('black holes', err)) });
+      }).catch(err => console.warn('pairs', err)).then(() => fetch('data/pulsars.json')).then(r => r.json()).then(d => cat.addPulsars(d)).catch(err => console.warn('pulsars', err)).then(() => fetch('data/holes.json')).then(r => r.json()).then(d => cat.addHoles(d, heartOf)).then(() => cat.warm()).then(renderExplore).catch(err => console.warn('black holes', err)) });
     }).catch(err => console.warn('deep catalogue', err));
   // What only the sky from the ground needs waits until someone stands there.
   forGround = () => {
@@ -195,6 +195,14 @@ function ease_(gap) {
 }
 const era = new Era({ roam: () => roam, time: () => st.time, visit: o => visitOf(o, { cat, sky, time: st.time }), fly: (o, ms) => { select(null); roam.flyTo(o, ms ?? 4200); }, toast: t => toast(t, 5200), objOf: (sys, b) => worldOf(sys, b, sys.owner ?? cat.bodies[0]) ?? cat.bodies.find(x => x.name === b.name), starOf: o => o.kind === 'star' || o.kind === 'sun' ? o : o.owner ?? o.star ?? cat.bodies[0], changed: () => { familyKey = ''; if (st.sel) renderFacts(true); } });
 let last = performance.now(), lastBodies = -Infinity, lastFacts = 0, lastClock = 0;
+/** The arrow keys, a little each frame, setting off and stopping softly. */
+const turning = [0, 0];
+function turnByKeys(dt) {
+  const on = (a, b) => downKeys.has('arrow' + a) - downKeys.has('arrow' + b), fast = downKeys.has('shift') ? 2.4 : 1, k = 1 - Math.exp(-dt * 8), want = [on('right', 'left') * fast, on('up', 'down') * fast]; for (const i of [0, 1]) turning[i] += (want[i] - turning[i]) * k;
+  if (Math.abs(turning[0]) + Math.abs(turning[1]) < 0.002) { turning[0] = turning[1] = 0; return; } touched = performance.now(); rested = false; const x = turning[0] * dt, y = turning[1] * dt;
+  if (roam?.on) { roam.drag(-x * 620, y * 620); roam.spinning = [0, 0]; } else if (dive.on) dive.drag(-x * 620, y * 620);
+  else { view.anim = null; const step = Math.max(0.01, view.fov * 0.75); view.az += x * step / Math.max(0.2, Math.cos(view.alt * DEG)); view.alt += y * step; view.update(); if (st.track) { st.track = false; $('tTrack').setAttribute('aria-pressed', 'false'); } }
+}
 function frame(now) {
   const dt = Math.min(0.25, (now - last) / 1000); ease_((now - last) / 1000);
   last = now;
@@ -209,6 +217,7 @@ function frame(now) {
     const d = dirOfSel();
     if (d) { const h = sky.toHor(d); const p = azAltFromHor(h); view.az = p.az; view.alt = p.alt; view.update(); }
   }
+  turnByKeys(dt);
   if (roam?.on) { drawRoam(now, dt); requestAnimationFrame(frame); return; }
   view.step(now);
   if (st.lock && !dive.on) stepLock(dt);
@@ -278,7 +287,7 @@ function drawSky(now, dt) {
     overlay.draw(view, sky, cat, { layers: { snames: st.layers.snames && !dive.held && dive.visit.scene !== 'galaxy' }, limMag: lim, dayDim: 0, reserved, img: near, away: true, marks, cover: k > 0 ? [x, y, Math.min(1e4, dive.disc || (dive.visit.scene === 'world' || dive.visit.scene === 'star' ? 0 : 0.8 * dive.focal / Math.max(0.3, dive.alt)))] : [0, 0, 1e5] }, st.sel);
   } else overlay.limit = lim, overlay.draw(view, sky, cat, { lock: lockSpot(), layers: st.layers, limMag: lim, dayDim, focus: st.focus, reserved, img: near }, st.sel);
 
-  photograph();
+  photograph(); develop();
 }
 
 /* =================================================================== loose among the stars */
@@ -317,10 +326,14 @@ const realmTitle = (a = realm.name) => { const n = a ? realmName(a, numberOf(a))
 const greet = () => { if (!store.get('hinted2', false)) { store.set('hinted2', true); hintUntil = performance.now() + 14000; } };
 /** Earth again, from wherever one has strayed to. */
 async function homeward() {
-  if (leaving || !roam?.on) return; keepPlace(); const earth = cat.worlds('earth'); if (roam.pivot === earth && realm.ours) return; if (!realm.ours || Math.hypot(...roam.P) > 1.05 * RIM) await crossTo(''); select(null); roam.flyTo(earth, reduced.matches ? 300 : 6000);
+  if (leaving || !roam?.on) return; keepPlace(); const earth = cat.worlds('earth'); if (roam.exit) { bound = earth; return; } if (roam.pivot === earth && realm.ours) return; if (!realm.ours || Math.hypot(...roam.P) > 1.05 * RIM) { bound = earth; await crossTo(''); if (!roam.on) return; if (bound !== earth) return flyTo(bound); } select(null); roam.flyTo(earth, reduced.matches ? 300 : Math.hypot(...roam.P) > 2 * RIM ? 8500 : 6000);
 }
 /** Step across to another universe, and come to it from its edge. */
-async function crossTo(name) { await photo(); const way = roam.look; roam.pivot = roam.stand = roam.flight = roam.mark = null; roam.lens = roam.lensGoal = 1; roam.world(name); roam.S = way.map(v => -v * 2.2e10); roam.e = [0, 0, 0]; roam.body = null; roam.v = [0, 0, 0]; roam.reach = 2.2e10 * 3.0857e13; roam.wait = 0; melt(); }
+let bound = null;
+async function crossTo(name) {
+  if (roam.pivot || roam.stand || Math.hypot(...roam.P) < 3 * RIM) if (!reduced.matches) { keepPlace(); select(null); await roam.leave(); }
+  await photo(); if (!roam.on) { roam.exit = null; return; } const way = roam.look; roam.exit = roam.pivot = roam.stand = roam.flight = roam.mark = null; roam.lens = roam.lensGoal = 1; roam.world(name); roam.S = way.map(v => -v * OUTSIDE); roam.e = [0, 0, 0]; roam.body = null; roam.v = [0, 0, 0]; roam.reach = OUTSIDE * 3.0857e13; roam.wait = 0; melt();
+}
 const placeTools = {
   find: async q => { if (!q) return null; const one = () => { const r = cat.search(q, 1)[0] ?? cat.search(q.split(' · ')[0], 1)[0]; return r && (r.label.toLowerCase() === q.toLowerCase() || titleOf(r.obj).toLowerCase() === q.toLowerCase() || r.score >= 90) ? r.obj : null; }; return one() ?? (await cat.ready, one()); },
   world: (o, name) => { const sys = visitOf(o, { cat, sky, time: st.time })?.system, full = plain(`${titleOf(sys?.owner ?? o)} ${name}`), b = sys?.bodies.find(b => b.name === name || plain(b.name) === full) ?? sys?.mates?.stars.find(m => (m.label ?? m.name) === name); return b ? worldOf(sys, b, o) : null; },
@@ -328,15 +341,27 @@ const placeTools = {
 };
 
 /* ---------- the address follows the camera ---------- */
-let wrote = '', lastWrite = 0, shotFor = null; const sent = new Set();
-function follow_(now) {
-  if (now - lastWrite < 420 || leaving || !roam?.on) return; lastWrite = now; const q = Place.write(roam, { time: st.time, title: o => plain(titleOf(o)) }), s = Place.same(q); if (s === wrote) return; wrote = s;
-  try { history.replaceState(history.state, '', `${location.pathname}?${Place.join(q)}`); } catch { /* some browsers count these */ }
+let wrote = '', wroteTime = 0, lastWrite = 0, stillSince = 0, touched = 0, rested = false, shotFor = null, noShots = false; const sent = new Map();
+/** A link someone came by, until its picture has been taken. */
+let cameBy = Place.read(location.search) || new URLSearchParams(location.search).has('sky') ? location.search : '';
+/** pose: where one stands, without the time. The time alone is written again now and then, sooner when it runs fast. */
+function address(now, pose, whole, exact) {
+  if (pose !== wrote) stillSince = now; if (!exact) rest(now); if (pose === wrote && !exact && Math.abs(st.time - wroteTime) < 1e4) return;
+  wrote = pose; wroteTime = st.time; try { history.replaceState(history.state, '', `${location.pathname}?${whole}`); } catch { /* some browsers count these */ }
+}
+function follow_(now, exact = false) {
+  if (!exact && now - lastWrite < 420 || leaving || !roam?.on) return; lastWrite = now; const q = Place.write(roam, { time: st.time, title: o => plain(titleOf(o)) }); address(now, Place.same(q), Place.join(q), exact);
 }
 /** From the ground, the address says which way one looks. Where someone lives is nobody's business: only a rough spot is written. */
-function followSky(now) {
-  if (now - lastWrite < 900 || !dive || dive.on || roam?.on || leaving || !$('boot').hidden) return; lastWrite = now; const r = v => +v.toFixed(2), known = PRESETS.some(p => p.id === st.loc.id), s = `sky=1&az=${r(view.az)}&alt=${r(view.alt)}&fov=${r(view.fov)}&${known ? `loc=${st.loc.id}` : `lat=${Math.round(st.loc.lat)}&lon=${Math.round(st.loc.lon)}`}`; if (s === wrote) return; wrote = s;
-  try { history.replaceState(history.state, '', `${location.pathname}?${s}&t=${new Date(st.time).toISOString().slice(0, 16)}Z`); } catch { /* likewise */ }
+function followSky(now, exact = false) {
+  if (!exact && now - lastWrite < 900 || !dive || roam?.on || leaving || !$('boot').hidden) return; lastWrite = now; const r = v => +v.toFixed(view.fov < 2 ? 5 : 2), known = PRESETS.some(p => p.id === st.loc.id), to = dive.on && !dive.hopped && !dive.held ? `&target=${encodeURIComponent(titleOf(dive.target))}&dive=${+dive.u.toFixed(5)}` : '', s = `sky=1&az=${r(view.az)}&alt=${r(view.alt)}&fov=${+view.fov.toPrecision(5)}&${known ? `loc=${st.loc.id}` : `lat=${Math.round(st.loc.lat)}&lon=${Math.round(st.loc.lon)}`}${to}`;
+  address(now, s, `${s}&t=${new Date(st.time).toISOString()}`, exact);
+}
+/** Once the view has come to rest its picture is taken, so that the link has one however it gets copied. */
+function rest(now) {
+  if (roam?.on && (roam.flight || roam.exit)) { touched = now; rested = false; } if (rested || document.hidden) return;
+  // The ground turns under whoever stands on it, so there it is enough that nobody has touched anything for a while.
+  if ((now - stillSince > 1500 || now - touched > 4000) && !(roam?.on && roam.focus && roam.focus.show < 0.98)) { rested = true; leaveShot(); }
 }
 /** A photograph of the view without anything written over it, the size link previews are. */
 const shoot = () => new Promise(done => { shotFor?.(null); shotFor = done; });
@@ -344,10 +369,14 @@ function develop() {
   if (!shotFor) return; const done = shotFor, a = $('gl'), b = $('dive'), c = document.createElement('canvas'), g = c.getContext('2d'); shotFor = null; c.width = 1200; c.height = 630; const k = Math.max(1200 / a.width, 630 / a.height), w = a.width * k, h = a.height * k, at = [(1200 - w) / 2, (630 - h) / 2, w, h];
   g.fillStyle = '#020306'; g.fillRect(0, 0, 1200, 630); g.imageSmoothingQuality = 'high'; g.globalAlpha = a.style.opacity === '' ? 1 : +a.style.opacity; g.drawImage(a, ...at); if (!b.hidden) { g.globalAlpha = +b.style.opacity; g.drawImage(b, ...at); } c.toBlob(done, 'image/jpeg', 0.88);
 }
-/** Leave the picture with the link, so that whoever is sent it sees this very view. */
+/** Leave the picture with the link, so that whoever is sent it sees this very view on its card. */
 async function leaveShot() {
-  if (!roam?.on || roam.flight || leaving) return false; lastWrite = 0; follow_(performance.now()); const q = location.search; if (sent.has(q)) return true; sent.add(q); const pic = await Promise.race([shoot(), new Promise(r => setTimeout(r, 1500))]); if (!pic) { sent.delete(q); return false; }
-  try { const r = await fetch(`shot.php${q}`, { method: 'POST', body: pic, headers: { 'Content-Type': 'image/jpeg' }, keepalive: pic.size < 60000 }); if (!r.ok) throw new Error(r.status); return true; } catch { return false; }
+  if (leaving || noShots || !dive || !roam?.on && !$('boot').hidden) return; const now = performance.now(); (roam?.on ? follow_ : followSky)(now, true); const pose = wrote, q = location.search;
+  if (!pose || Math.abs((sent.get(pose) ?? -1e15) - st.time) < 2e4) return; sent.set(pose, st.time); if (sent.size > 500) sent.delete(sent.keys().next().value);
+  // The link one came by gets this picture too, unless it led nowhere or one has moved on.
+  const first = cameBy; cameBy = ''; const p = first && Place.read(first), both = first && first !== q && (!p || !p.dir || roam?.pivot || roam?.stand || roam?.focus) ? [q, first] : [q];
+  const pic = await Promise.race([shoot(), new Promise(r => setTimeout(r, 1500))]); if (!pic) { sent.delete(pose); return; }
+  for (const to of both) try { const r = await fetch(`shot.php${to}`, { method: 'POST', body: pic, headers: { 'Content-Type': 'image/jpeg' }, keepalive: pic.size < 60000 }); if (r.status === 501 || r.status === 404) noShots = true; } catch { sent.delete(pose); }
 }
 async function share() {
   const b = $('roamShare'); b.setAttribute('aria-busy', 'true'); await leaveShot(); b.removeAttribute('aria-busy'); const url = location.href, title = `${$('roamWhere').textContent} · Orbitarium`;
@@ -355,7 +384,7 @@ async function share() {
   try { await navigator.clipboard.writeText(url); toast('Link copied. It opens on exactly this view.'); } catch { toast('The link to this view is in the address bar.'); }
 }
 /** Before setting off, leave this place behind in the browser's history: Back then means back here. */
-function keepPlace() { if (!roam?.on || roam.flight) return; lastWrite = 0; follow_(performance.now()); try { history.pushState({ orbit: true }, '', location.href); } catch { /* likewise */ } }
+function keepPlace() { if (!roam?.on || roam.flight || roam.exit) return; follow_(performance.now(), true); try { history.pushState({ orbit: true }, '', location.href); } catch { /* likewise */ } }
 addEventListener('popstate', async () => {
   const p = Place.read(location.search); if (!roam?.on || leaving || !p) return; leaving = true;
   try { await photo(); await Place.open(roam, p, placeTools); if (p.t) st.time = p.t; select(roam.pivot ?? roam.stand?.o ?? null, { announce: false }); } catch (err) { console.warn('back', err); } finally { leaving = false; wrote = ''; melt(); }
@@ -364,7 +393,7 @@ addEventListener('popstate', async () => {
 /* ---------- the ladder: how far out ---------- */
 const LEVELS = [['Earth', 0], ['Planets', 7.2e-5], ['Stars', 22], ['Galaxy', 4.6e4], ['Galaxies', 5e6], ['Cosmic web', 4.5e8], ['Universe', 3.9e10], ['Multiverse', 2.4e11]];
 function markLevel() {
-  const s = roam.stand ? 0 : Math.max(roam.cam.scale, roam.pivot ? 0 : Math.min(1e30, roam.reach / 3.0857e13)); let k = 0; for (let i = 1; i < LEVELS.length; i++) if (s > Math.sqrt(Math.max(LEVELS[i - 1][1], 1e-9) * LEVELS[i][1])) k = i; if (k === 0 && !(realm.ours && Math.hypot(...roam.cam.P) < 1e-4 && (roam.pivot?.body?.name === 'Earth' || roam.stand))) k = -1;
+  const s = roam.stand ? 0 : Math.max(roam.cam.scale, roam.pivot || roam.flight ? 0 : Math.min(1e30, roam.reach / 3.0857e13)); let k = 0; for (let i = 1; i < LEVELS.length; i++) if (s > Math.sqrt(Math.max(LEVELS[i - 1][1], 1e-9) * LEVELS[i][1])) k = i; if (k === 0 && !(realm.ours && Math.hypot(...roam.cam.P) < 1e-4 && (roam.pivot?.body?.name === 'Earth' || roam.stand))) k = -1;
   $('ladder').querySelectorAll('button').forEach((b, i) => i === k ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'));
 }
 async function goLevel(i) {
@@ -374,7 +403,7 @@ async function goLevel(i) {
 /* ---------- anywhere at all ---------- */
 /** Every place in the universe is as likely as any other: a point is thrown into all of space, and whatever stands nearest is the goal. */
 async function anywhere() {
-  if (!roam?.on && !await setOut(dive.on ? 'loose' : 'orbit')) return; const C = roam.cosmos; await C.whole; if (C.failed) return toast('The map of galaxies did not load, so there is nowhere to go yet.');
+  if (!roam?.on && !await setOut(dive.on ? 'loose' : 'orbit')) return; if (roam.exit) return; const C = roam.cosmos; await C.whole; if (C.failed) return toast('The map of galaxies did not load, so there is nowhere to go yet.');
   if (Math.hypot(...roam.P) > 1.2 * RIM) { await crossTo(anyAddress()); toast(`Off to the universe ${realmTitle()}.`); }
   let g = null; for (let i = 0; i < 30 && !g; i++) { const z = Math.random() * 2 - 1, a = Math.random() * 6.2831853, r = 13400 * Math.cbrt(Math.random()), s = Math.sqrt(1 - z * z); g = C.nearestGalaxy([r * s * Math.cos(a), r * s * Math.sin(a), r * z]); } if (!g) return;
   const o = g.tile ? C.islandAt(g.tile, g.id) : C.realObject(g.real), dice = Math.random(); let goal = o; if (dice > 0.24) goal = lodger(o, dice > 0.46) ?? o;
@@ -434,8 +463,9 @@ function whereabouts() {
   const P = roam.cam.P, out = Math.hypot(...P), pivot = roam.pivot, d = pivot ? roam.L && Math.exp(roam.L) : 0, wide = Math.max(out, d / 3.0857e13), f = roam.focus;
   if (pivot?.bang && !roam.flight) return [titleOf(pivot), `${pivot.typeName} · ${distance(d)} away`]; if (roam.stand) return [`${roam.stand.o.body?.kind === 'air' && roam.stand.o.body.name !== 'Earth' ? 'In the clouds of' : 'Standing on'} ${titleOf(roam.stand.o)}`, out > 0.01 ? `${lightYears(out)} from ${realm.ours ? 'the Sun' : 'its middle'}` : `${distance(Math.hypot(...roam.body.p))} from the Sun`];
   const where = f && f.show > 0.5 && f.visit.system && (f.visit.system.name !== 'Sun' || out < 0.5) ? f.visit.system.name === 'Sun' ? 'The Solar System' : `Near ${f.visit.system.name}` : roam.cam.host ? `Inside ${titleOf(roam.host.o)}` : out > 1.3 * RIM ? 'Between universes' : wide > 1.2e10 ? realm.ours ? 'All we can ever see' : `The universe ${realmTitle()}` : wide > 7e7 ? 'The cosmic web' : wide > 3e6 ? 'Among the galaxies' : wide > 6e4 && realm.ours ? 'The Local Group' : wide > 9000 && realm.ours ? 'The Milky Way' : f && f.show > 0.5 && f.visit.system ? f.visit.system.name === 'Sun' ? 'The Solar System' : `Near ${f.visit.system.name}` : 'Between the stars';
-  if (roam.flight?.tour?.way) { const w = roam.w; const home = realm.ours && Math.hypot(...roam.place(roam.flight.o).S) < 6e4; return [w < 0.02 ? roam.flight.tour.passed ? 'Nearly there' : 'Setting out' : w < 2e3 ? 'Among the stars' : w < 3e5 ? (roam.flight.tour.passed ? `Coming into ${home ? 'the Milky Way' : titleOf(farOf(roam.flight.o)?.host ?? roam.flight.o)}` : 'Leaving the galaxy') : w < 2e7 ? (c => c ? `In the ${c.n}` : roam.flight.tour.passed || !realm.ours || out > 4e6 + w ? 'Among neighboring galaxies' : 'The Local Group')(realm.ours && CLUSTERS.find(c => Math.hypot(...c.p.map((v, i) => v - roam.S[i])) < 4e6 + w * 1.2 && roam.flight.tour.passed)) : w < 3e8 ? 'Over the cosmic web' : 'Across the universe', `on the way to ${titleOf(roam.flight.o)}, ${distance(Math.hypot(...roam.from(roam.place(roam.flight.o))))} to go`]; }
-  if (roam.flight) return [`Flying to ${titleOf(roam.flight.o)}`, `${distance(Math.hypot(...roam.from(roam.place(roam.flight.o))))} to go`];
+  if (roam.exit) { const w = roam.w ?? 0; return [w < 0.02 ? 'Setting out' : w < 2e3 ? 'Among the stars' : w < 3e5 ? 'Leaving the galaxy' : w < 2e7 ? 'Among neighboring galaxies' : w < 3e8 ? 'Over the cosmic web' : w < 1.5 * RIM ? `Leaving ${realm.ours ? 'our universe' : `the universe ${realmTitle()}`}` : 'Between universes', bound ? `on the way to ${titleOf(bound)}` : 'on the way to another universe']; }
+  if (roam.flight?.tour?.way) { const w = roam.w; const home = realm.ours && Math.hypot(...roam.place(roam.flight.o).S) < 6e4; return [w < 0.02 ? (D => !roam.flight.tour.passed ? 'Setting out' : Math.hypot(...roam.from(roam.place(roam.flight.o))) < D * 3.0857e13 * 0.12 ? 'Nearly there' : 'Halfway over')(roam.flight.tour.D) : w < 2e3 ? 'Among the stars' : w < 3e5 ? (roam.flight.tour.passed ? `Coming into ${home ? 'the Milky Way' : titleOf(farOf(roam.flight.o)?.host ?? roam.flight.o)}` : 'Leaving the galaxy') : w < 2e7 ? (c => c ? `In the ${c.n}` : roam.flight.tour.passed || !realm.ours || out > 4e6 + w ? 'Among neighboring galaxies' : 'The Local Group')(realm.ours && CLUSTERS.find(c => Math.hypot(...c.p.map((v, i) => v - roam.S[i])) < 4e6 + w * 1.2 && roam.flight.tour.passed)) : w < 3e8 ? 'Over the cosmic web' : 'Across the universe', `on the way to ${titleOf(roam.flight.o)}, ${distance(Math.hypot(...roam.from(roam.place(roam.flight.o))))} to go`]; }
+  if (roam.flight) { const km = Math.hypot(...roam.from(roam.place(roam.flight.o))), w = km / 3.0857e13, far = Math.exp(roam.flight.l) > 1.2 * RIM * 3.0857e13; return [!far ? `Flying to ${titleOf(roam.flight.o)}` : w < 0.02 ? 'Nearly there' : w > 1.3 * RIM ? 'Between universes' : w > 3e8 ? `Coming into ${realm.ours ? 'our universe' : `the universe ${realmTitle()}`}` : w > 2e7 ? 'Over the cosmic web' : w > 3e5 ? 'Among the galaxies' : w > 2e3 ? 'Coming into the galaxy' : 'Among the stars', far ? `on the way to ${titleOf(roam.flight.o)}, ${distance(km)} to go` : `${distance(km)} to go`]; }
   if (roam.mark?.o && !roam.mark.back) return [where, `${distance(Math.exp(roam.mark.L))} to ${titleOf(roam.mark.o)}`];
   if (pivot) return [where, `${distance(Math.max(0.001, d - (roam.solid() ? roam.size : 0)))} from ${titleOf(pivot)}`];
   return [where, out > 0.01 ? `${lightYears(out)} from ${realm.ours ? 'the Sun' : 'its middle'}${roam.speed > 1 ? ` · ${paceOf(roam.speed)}` : ''}` : `${distance(out * 3.0857e13)} from the Sun${roam.speed > 1 ? ` · ${paceOf(roam.speed)}` : ''}`];
@@ -445,7 +475,7 @@ function drawRoam(now, dt) {
   if (!lowSaid && roam.pivot && !roam.flight && roam.lowness?.() > 0.7) { lowSaid = true; roamHint(matchMedia('(pointer: coarse)').matches ? 'Drag to look around and up.' : 'Drag to look around and up. Scroll out to climb.'); }
   era.step(dt); roam.blur = st.layers.blur && !reduced.matches; roam.paths = st.layers.orbits; roam.sats = st.layers.swarm; roam.step(Math.max(dt, 0.001), hooks.held?.()); roam.render(Math.max(dt, 0.001), { canvas: $('dive'), back: $('gl'), twinkle: reduced.matches ? 0 : 0.6, spike: 0.6 });
   if (now - lastReserve > 400) { reserved = [...reserveUI(), ...['#roamBar', '#roamPad', '#ages'].map(s => document.querySelector(s)).filter(e => !e.hidden).map(e => { const r = e.getBoundingClientRect(); return [r.left - 4, r.top - 4, r.width + 8, r.height + 8]; })]; lastReserve = now; applyShift(); }
-  document.body.classList.toggle('touring', !!roam.flight?.tour);
+  document.body.classList.toggle('touring', !!(roam.flight?.tour || roam.exit));
   if (now - lastNames > 350) { lastNames = now; roamNames = roam.night < 0.3 ? [] : roamLabels(); const [a, b] = whereabouts(); $('roamWhere').textContent = a; $('roamFar').textContent = Math.abs(st.time - Date.now()) > 2 * 864e5 ? `${b} · ${fmtDate(st.time, st.loc.tz, false)}` : b; $('roamToday').hidden = Math.abs(st.time - Date.now()) < 2 * 864e5; const p_ = roam.pivot, v_ = p_ && !roam.flight && roam.focus?.o === p_ && !p_.bang && roam.focus.visit; $('roamAge').hidden = !(v_ && era.offer(p_, v_)); markLevel(); if (now > hintUntil) $('roamHint').hidden = true; }
   const f = roam.focus, body = f?.visit.open.body ?? (f && /^(star|neutron|hole|smash|merge)$/.test(f.visit.scene) ? { p: [0, 0, 0], km: f.visit.unit * (f.visit.scene === 'smash' ? 1.8 : f.visit.scene === 'merge' ? 14 : f.visit.scene === 'hole' ? 3 : 1) } : null), P = roam.cam.P, hid = p => { if (!body || f.show < 0.5) return false; const c = roam.from({ S: f.S, k: body.p }), l = Math.hypot(...c), q = [0, 1, 2].map(i => p[i] - P[i]), m = Math.hypot(...q); if (body.rings && Rubble.veils(body, c, q.map(v => v / m), m * 3.0857e13)) return true; const t = -(c[0] * q[0] + c[1] * q[1] + c[2] * q[2]) / l / m; return m * 3.0857e13 > l && Math.acos(Math.min(1, Math.max(-1, t))) < Math.asin(Math.min(1, body.km / l)); };
   const rows = [], sys = f?.visit.system, own = sys && (sys.owner ?? (sys.name === 'Sun' ? cat.bodies[0] : f.o.star ?? f.o.owner ?? f.o)); const suns = roam.marks.filter(m => !m.body); for (const m of roam.marks) { if (roam.night < 0.3 && m.body && m.r < 5) continue; if (m.body && m.r < 4 && suns.some(s => Math.hypot((s.x - m.x) * view.W, (s.y - m.y) * view.H) < 16)) continue; const obj = m.body ? worldOf(sys, m.body, own) ?? cat.bodies.find(b => b.name === m.body.name) : own; rows.push({ x: m.x * view.W, y: m.y * view.H, r: m.r, text: m.name, obj, world: true }); }
@@ -581,13 +611,13 @@ function handOver(o) {
 function wayTo(o) { const km = Math.hypot(...roam.from(roam.place(o))), au = km / 149597870.7; return au < 0.02 ? `${(+km.toPrecision(3)).toLocaleString('en-US')} km` : au < 2000 ? `${(+au.toPrecision(3)).toLocaleString('en-US')} au` : lightYears(km / 3.0857e13); }
 /** Go: turn to it first, then leave. */
 async function flyTo(o) {
-  if (roam?.on) { const at = o.star ?? o.owner ?? o, its = at.realm ?? at.far?.host?.realm ?? ''; if (its !== realm.name) await crossTo(its); }
+  if (roam?.on) { const at = o.star ?? o.owner ?? o, its = at.realm ?? at.far?.host?.realm ?? ''; if (roam.exit) { bound = o; return; } if (its !== realm.name) { bound = o; await crossTo(its); if (!roam.on) return; if (bound !== o) return flyTo(bound); } }      // whoever changes their mind on the way out goes there instead
   if (o.body?.craft) {
     await flights(); o.system.update(st.time); if (o.body.hidden) { goNow(); o.system.update(st.time); }      // not launched yet, at the time being shown
     // Half of every orbit is night. Rather than arrive at something unseen, wait for its next sunrise.
     if (roam?.on && o.body.tle && roam.pivot !== o) { const by = o.system.by, jd = t => t / 864e5 + 2440587.5; let t = st.time; while (!sunlit(o.body, by, jd(t + 5600)) && t - st.time < 45 * 6e4) t += 6e4; if (t > st.time) { t += 5 * 6e4; toast(`It was in Earth’s shadow, so time skipped ${Math.round((t - st.time) / 6e4)} minutes to its sunrise.`, 6000); setTime(t, false); o.system.update(t); } }
   }
-  if (roam?.on) { if (o.kind === 'constellation') return; if (st.sel !== o) select(o); if (roam.pivot === o) return; keepPlace(); if (!roam.flyTo(o, reduced.matches ? 300 : 5600)) toast('A gravitational lens only works from Earth. Go back there to see it.'); else renderFacts(true); return; }
+  if (roam?.on) { if (o.kind === 'constellation') return; if (st.sel !== o) select(o); if (roam.pivot === o) return; keepPlace(); if (!roam.flyTo(o, reduced.matches ? 300 : Math.hypot(...roam.P) > 2 * RIM ? 8500 : 5600)) toast('A gravitational lens only works from Earth. Go back there to see it.'); else renderFacts(true); return; }
   if (dive.on && dive.target === o) { dive.fly(dive.there, reduced.matches ? 400 : 3600); return; }
   if (dive.on && dive.visit.system) { const next = visitOf(o, { cat, sky, time: st.time }); if (next?.system === dive.visit.system) return hopTo(o); }
   if (dive.on && o.inside && o.inside === dive.target || dive.on && holeOf(dive.visit.hole ?? {}) === o) { dive.fly(1, 2600); st.goCore = true; return; }
@@ -1192,7 +1222,7 @@ function initUI() {
     onManual() { st.lock = null; if (st.track) { st.track = false; $('tTrack').setAttribute('aria-pressed', 'false'); } },
     zoomTo,
     async onClick(x, y) {
-      if (roam?.flight?.tour) { roam.flight.rush = 5; return; }      // a touch hurries a long journey along
+      if (roam?.exit) { roam.exit.rush = 4; return; } if (roam?.flight?.tour) { roam.flight.rush = 5; return; }      // a touch hurries a long journey along
       if (roam?.on) { const o = overlay.pick(x, y) ?? roam.pick(x, y); if (o && (o !== roam.pivot || $('target').hidden)) select(o); else if (!o && st.sel && st.sel !== roam.pivot) select(null); return; }
       if (dive.on) { const o = overlay.pick(x, y); if (o && o !== dive.target) flyTo(o); return; }
       const o = overlay.pick(x, y);
@@ -1213,17 +1243,6 @@ function initUI() {
   bindInput(skyEl, view, hooks);
   initRuler();
   skyEl.addEventListener('keydown', e => {
-    const step = (e.shiftKey ? 3 : 1) * Math.max(0.01, view.fov / 18);
-    const keys = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
-    if (keys[e.key] && roam?.on) { e.preventDefault(); roam.drag(-keys[e.key][0] * 40, keys[e.key][1] * 40); return; }
-    if (keys[e.key] && dive.on) { e.preventDefault(); dive.drag(-keys[e.key][0] * 40, keys[e.key][1] * 40); return; }
-    if (keys[e.key]) {
-      e.preventDefault();
-      view.anim = null;
-      view.az += keys[e.key][0] * step / Math.max(0.2, Math.cos(view.alt * DEG));
-      view.alt += keys[e.key][1] * step; view.update();
-      if (st.track) { st.track = false; $('tTrack').setAttribute('aria-pressed', 'false'); }
-    }
     if (e.key === 'Enter' && st.sel) visitOf(st.sel, { cat, sky, time: st.time }) ? flyTo(st.sel) : center();
   });
 
@@ -1240,6 +1259,8 @@ function initUI() {
     }
     if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key;
+    // Arrows turn the view for as long as they are held, unless a list or slider that has the focus wants them.
+    if (/^Arrow/.test(k)) { if (e.defaultPrevented || openSheetId || document.activeElement?.closest?.('[role=slider],[role=tablist],[role=listbox],[role=radiogroup]')) return; e.preventDefault(); downKeys.add(k.toLowerCase()); if (e.shiftKey) downKeys.add('shift'); return; }
     if (k === '/') { e.preventDefault(); $('searchInput').focus(); return; }
     if (k === '+' || k === '=') { zoomBy(0.34); return; }
     if (k === '-' || k === '_') { zoomBy(-0.34); return; }
@@ -1260,7 +1281,8 @@ function initUI() {
   addEventListener('keyup', e => { downKeys.delete(e.key.toLowerCase()); roam?.keys.delete(e.key.toLowerCase()); }); addEventListener('blur', () => { downKeys.clear(); roam?.keys.clear(); });
   $('leaveBtn').addEventListener('click', () => setOut('orbit')); $('roamHome').addEventListener('click', homeward); $('roamShare').addEventListener('click', share);
   // Reaching for the address bar takes the page's focus away: that is when a link is about to be copied.
-  addEventListener('blur', () => setTimeout(() => document.activeElement?.tagName !== 'IFRAME' && leaveShot(), 60)); $('tStand').addEventListener('click', () => standOn(st.sel)); $('tRing').addEventListener('click', () => intoRing(st.sel)); $('roamAge').addEventListener('click', () => { era.start(roam.pivot); $('roamAge').hidden = true; }); $('tAge').addEventListener('click', () => { era.start(st.sel); renderFacts(true); });
+  for (const k of ['pointerdown', 'wheel', 'keydown']) addEventListener(k, () => { touched = performance.now(); rested = false; if (roam?.on || $('boot').hidden) cameBy = ''; }, { passive: true, capture: true });
+  addEventListener('blur', () => setTimeout(() => document.activeElement?.tagName !== 'IFRAME' && leaveShot(), 60)); document.documentElement.addEventListener('mouseleave', e => { if (e.clientY <= 0) leaveShot(); }); $('tStand').addEventListener('click', () => standOn(st.sel)); $('tRing').addEventListener('click', () => intoRing(st.sel)); $('roamAge').addEventListener('click', () => { era.start(roam.pivot); $('roamAge').hidden = true; }); $('tAge').addEventListener('click', () => { era.start(st.sel); renderFacts(true); });
   $('roamPad').querySelectorAll('button').forEach(b => { b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); if (roam.pivot || roam.stand) roam.free(); roam.push = [0, 0, +b.dataset.push]; }); for (const k of ['pointerup', 'pointercancel']) b.addEventListener(k, () => (roam.push = [0, 0, 0])); });
 
   // layers
@@ -1572,7 +1594,7 @@ const MOMENTS = [
   ['The Moon’s shadow crosses Egypt', '2027-08-02T10:07Z', 'Earth', 'sun'], ['The Moon’s shadow crosses Texas', '2024-04-08T18:40Z', 'Earth', 'sun'], ['Voyager 1 nears Jupiter', '1979-03-04T06:00Z', 'Voyager 1'], ['Voyager 2 nears Neptune', '1989-08-24T14:00Z', 'Voyager 2'], ['New Horizons nears Pluto', '2015-07-14T09:40Z', 'New Horizons'], ['Halley comes by the Sun', '1986-02-23T00:00Z', 'Halley'], ['Parker grazes the Sun', '2024-12-24T11:50Z', 'Parker Solar Probe'], ['The great comet of 1997', '1997-04-15T00:00Z', 'Hale-Bopp'],
 ];
 async function goMoment([, when, name, how]) {
-  closeSheet('exploreSheet', false); if (!roam?.on || leaving) return; await flights(); if (!realm.ours) await crossTo(''); const o = cat.search(name, 2)[0]?.obj; if (!o) return; keepPlace(); st.rate = 1; setTime(Date.parse(when), false); const v = visitOf(o, { cat, sky, time: st.time }); v.system.update(st.time);
+  closeSheet('exploreSheet', false); if (!roam?.on || leaving || roam.exit) return; await flights(); if (!realm.ours) await crossTo(''); const o = cat.search(name, 2)[0]?.obj; if (!o) return; keepPlace(); st.rate = 1; setTime(Date.parse(when), false); const v = visitOf(o, { cat, sky, time: st.time }); v.system.update(st.time);
   select(o); roam.flyTo(o, 5200); if (how === 'sun' && roam.flight) {      // from over the shoulder of the Moon, so its shadow is in full view
     const u = d => { const l = Math.hypot(...d); return d.map(x => x / l); }, m = v.system.by.Moon, b = v.open.body, n = u(m.p.map((x, i) => x - b.p[i])), k = u([n[1], -n[0], 0]); roam.flight.n1 = u(n.map((x, i) => x + k[i] * 0.42 + (i === 2 ? 0.12 : 0)));
   }

@@ -1,7 +1,7 @@
 // The faint sky, streamed as it is needed: real stars from Gaia DR3 (down to magnitude 20.5) and
 // real galaxies from HyperLEDA, fetched in small squares around the view. Each level adds only
 // stars fainter than the one before, so nothing is drawn twice.
-import { DEG, vecFromRaDec } from './astro.js?v=8054998e71';
+import { DEG, vecFromRaDec } from './astro.js?v=ca9a40051e';
 
 const SERVER = 'https://vizier.cfa.harvard.edu/viz-bin/asu-tsv';
 const LEVELS = [

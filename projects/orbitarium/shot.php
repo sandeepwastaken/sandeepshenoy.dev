@@ -6,15 +6,16 @@ header('Content-Type: application/json');
 header('Cache-Control: no-store');
 function done(int $code, string $why = ''): never { http_response_code($code); echo json_encode($why === '' ? ['ok' => true] : ['error' => $why]); exit; }
 
-const MOST_BYTES = 700_000, MOST_KEPT = 4000, PER_HOUR = 60;
+const MOST_BYTES = 700_000, MOST_KEPT = 9000, PER_HOUR = 240;
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') done(405, 'POST only');
 $origin = parse_url($_SERVER['HTTP_ORIGIN'] ?? '', PHP_URL_HOST);
 if (!$origin || $origin !== parse_url('//' . ($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_HOST)) done(403, 'wrong origin');
 if (!function_exists('imagecreatefromjpeg')) done(501, 'no image library');
 $p = link_parts();
-if (!isset($p['at']) || !isset($p['look'])) done(400, 'no place');
+if (!(isset($p['at'], $p['look']) || isset($p['u']) || isset($p['sky'], $p['az'], $p['alt']))) done(400, 'no place');
 if (!is_dir(SHOTS) && !mkdir(SHOTS, 0755, true)) done(500, 'no room');
-$file = SHOTS . '/' . link_name($p) . '.jpg';
+$names = link_names($p);
+$file = SHOTS . '/' . $names[0];
 if (is_file($file)) done(200);      // the first picture of a place stays
 
 // A limit for each visitor. Addresses are kept only as a hash that changes daily.
@@ -33,12 +34,9 @@ $is = @getimagesizefromstring($raw);
 if (!$is || $is[2] !== IMAGETYPE_JPEG || $is[0] !== 1200 || $is[1] !== 630) done(415, 'not a 1200 by 630 JPEG');
 $img = @imagecreatefromstring($raw);
 if (!$img) done(415, 'unreadable');
-$tmp = tempnam(SHOTS, '.new');
-if (!$tmp || !imagejpeg($img, $tmp, 84)) done(500, 'not saved');
-chmod($tmp, 0644);
-rename($tmp, $file);
+if (!keep_card($img, $names)) done(500, 'not saved');
 
-// Now and then, clear out the oldest.
+// Now and then, clear out those that have gone longest without being shown to anyone.
 if (random_int(1, 40) === 1) {
     $all = glob(SHOTS . '/*.jpg') ?: [];
     if (count($all) > MOST_KEPT) { usort($all, fn($a, $b) => filemtime($a) <=> filemtime($b)); foreach (array_slice($all, 0, count($all) - MOST_KEPT) as $old) @unlink($old); }

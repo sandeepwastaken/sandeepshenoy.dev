@@ -8,7 +8,7 @@
 // Atmospheric refraction is not applied anywhere so stars, planets and imagery stay on one
 // geometric frame; near the horizon real objects appear up to ~0.6° higher.
 
-export const AE = window.Astronomy;
+export const AE = globalThis.Astronomy;
 export const DEG = Math.PI / 180;
 export const RAD = 180 / Math.PI;
 

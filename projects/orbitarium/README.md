@@ -58,6 +58,7 @@ python3 tools/build-web.py grow <work folder> && python3 tools/build-web.py pack
 | `src/moons.js`, `src/blanets.js`, `src/rings.js` | Moons, planets of black holes, and rings |
 | `src/tune.js` | Keeps slow machines smooth: measures each frame and trades the least visible detail first, per kind of place |
 | `src/land.js`, `src/relief.js`, `src/flora.js` | Air and light near the ground, the ground itself, and the plants and stones on it |
+| `src/aurora.js`, `src/lights.js` | Auroras from space down to the ground, and which worlds have them |
 | `src/storm.js` | Clouds with depth, lightning, and whatever falls: rain, snow, mushballs, diamonds, glass, iron |
 | `src/smoke.js` | Nebulae eaten into pillars and hollows by the light of the stars beside them |
 | `src/donor.js` | Stars losing gas to a black hole |
@@ -70,7 +71,7 @@ python3 tools/build-web.py grow <work folder> && python3 tools/build-web.py pack
 | `src/names.js` | Names that are numbers said out loud, and the alphabet of each universe |
 | `src/wonders.js` | Remnants, jets, light echoes, bubbles, star streams, voids, and stars born from black holes, placed and sized as measured |
 | `src/place.js`, `link.php`, `place.php`, `shot.php` | The address that follows the camera, and link previews that show the place |
-| `src/finder.js`, `src/explore.js`, `src/fuzzy.js` | Filters and sliders, the panel that shows them, and search that forgives typos |
+| `src/finder.js`, `src/seeker.js`, `src/explore.js`, `src/fuzzy.js` | Filters and sliders, the panel that shows them, and search that forgives typos |
 | `src/visit.js`, `src/physics.js`, `src/identify.js` | What each object is, its numbers, and looking up faint dots |
 | `src/astro.js`, `src/events.js`, `src/catalog.js`, `src/notes.js`, `src/locations.js` | Ephemerides, events, search, notes, sites |
 
@@ -101,10 +102,10 @@ Keep zooming in on a planet to come down to its ground, or below the clouds of a
 **Take me somewhere random** throws a point anywhere into the visible universe, every place as likely as any other.
 
 The address bar follows the camera, so copying it shares the exact view: `at` is parsecs from the Sun, `from` how far from that
-point and in which direction, `look` where the camera points, `t` the time, `u` which universe. Any word works as `u`, so
-`?u=your-name` is a place. Copying the address or pressing the share button also sends a picture of the view to `shot.php`, and
-`place.php` puts it in the link's preview. That needs PHP with GD; without it, links work and show the usual picture. Pictures are
-decoded and drawn again on arrival, limited per visitor, and the oldest are cleared away past 4,000. Seen from the ground, only
+point and in which direction, `look` where the camera points, `zoom` how far it is zoomed in, `t` the time, `u` which universe. Any word works as `u`, so
+`?u=your-name` is a place. Whenever the view comes to rest, and when the address is about to be
+copied, a picture of it goes to `shot.php`, which adds the title (`assets/card.png`), and `place.php` puts it in the link's preview. That needs PHP with GD; without it, links work and show the usual picture. Pictures are
+decoded and drawn again on arrival, limited per visitor, and those longest unseen are cleared away past 9,000. Seen from the ground, only
 a rough location (one degree) goes into the address.
 
 Links to the sky from the ground set the starting state, for example
@@ -128,7 +129,8 @@ term), `dive` (0 to 1, how far along the journey).
    26 letters of their own out of a pool of 182. Codes of the older kind (`FS 3JZ9-J6GM`) still work.
    Two percent of giant black holes have planets, which theory allows and nobody has seen.
    Four percent of quasars do, all scorched but one planet in 10,000. Dead stars rarely have any: about one in 150, as with pulsars.
-   Plants cover at least 30% of any world that has them, seas included. Gas giants keep crowds of moons, as ours do.
+   Plants cover at least 30% of any world that has them, seas included. Their color follows the light of their star.
+   Some worlds that always face their star are molten below it and frozen behind, with plants in the ring between. Gas giants keep crowds of moons, as ours do.
 5. **Black holes at galaxy centers** use the measured mass where there is one (Kormendy & Ho 2013
    and later), an estimate where there is not, and none where none was found (M 33, M 110).
 6. **Time changes the sky.** Every frame recomputes the Earth's turning and the planets' places.

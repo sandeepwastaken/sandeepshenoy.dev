@@ -9,7 +9,7 @@ import { blackbody, describe } from './physics.js?v=6eb61a9070';
 import { FS as GALAXY } from './galaxy.js?v=20a4162c5f';
 import { make } from './cloud.js?v=7f94d7301a';
 import { STAR_FS, bvToRgb } from './skygl.js?v=b1bc6e0594';
-import { LAYERS, cell, crowding, island, chart, CENTER, AXES, RIM } from './endless.js?v=8ec3379857';
+import { LAYERS, cell, crowding, island, chart, CENTER, AXES, RIM } from './endless.js?v=083d686620';
 import { poleOf } from './galaxy.js?v=20a4162c5f';
 import { BAND } from './engine.js?v=8dbc65ad37';
 import { here, own, OWN } from './universe.js?v=0aa567a5f6';
@@ -203,7 +203,7 @@ export class Cosmos {
     const get = f => fetch(`data/${f}`).then(r => { if (!r.ok) throw new Error('the map of galaxies did not load'); return r.arrayBuffer(); });
     const files = (this.hold ?? Promise.resolve()).then(() => Promise.all([get('near.bin'), get('web.bin'), get('matter.bin')]));
     Object.assign(this, await compileAll(gl, { stars: [STAR_VS, STARS_FS], rocks: [ROCK_VS(CAM), ROCK_FS], lights: [LIGHT_VS, LIGHT_FS], real: [GAL_VS(false), GAL_FS], web: [GAL_VS(true), GAL_FS], mist: [FULL_VS, MIST_FS], back: [FULL_VS, BACK_FS], lay: [FULL_VS, LAY_FS], milky: [FULL_VS, GALAXY] }));
-    this.web.most = 7; this.real.most = 16; this.lights.most = 24;      // there are hundreds of thousands of these: long smears would cost more than they show
+    this.web.most = 7; this.real.most = 16; this.lights.most = 24; this.rocks.most = 5;      // there are hundreds of thousands of these: long smears would cost more than they show
     this.stars.unit = 1; this.real.unit = this.web.unit = 1e-6; this.rocks.unit = AU; this.lights.unit = 1 / MILKY.r; this.many = await Many.create(gl); this.placeStars(); this.none = gl.createVertexArray(); this.black = this.texture(1, 1, new Uint8Array([0, 0, 0, 255])); this.up = true;
     // The stars are enough to set out by. The galaxies and the threads follow while one is still looking at Earth.
     this.whole = this.fill(engine, files, slow); this.whole.catch(err => { console.warn('galaxies', err); this.failed = err; });
@@ -356,7 +356,7 @@ export class Cosmos {
       if (!host) { gl.bindVertexArray(this.catalogue.vao); gl.drawArrays(gl.POINTS, 0, this.catalogue.n); } if (this.made.n) { gl.bindVertexArray(this.made.vao); gl.drawArrays(gl.POINTS, 0, this.made.n); }
       }
     // The rocks between the planets. No eye would see one from here; they are brought out as the view draws back.
-    const span = Math.max(cam.scale ?? 0, home * 0.35) * AU, rocks = here.ours ? ease(0.012, 0.5, span) * (1 - ease(900, 5000, home * AU)) * (cam.night ?? 1) : 0;
+    const span = Math.max(cam.scale ?? 0, home * 0.35) * AU, rocks = here.ours ? ease(0.012, 0.5, span) * (1 - ease(140, 1100, span)) * (cam.night ?? 1) : 0;
     if (rocks > 0.01) { if (!this.rockSet) this.placeRocks(); else if (this.rockSet.n) { u = this.use(this.rocks, cam); this.split(u, P.map(v => v * AU)); gl.uniform1f(u.uDays, julian(cam.time ?? Date.now()) - 2461200.5); gl.uniform1f(u.uShow, rocks); gl.uniform1f(u.uReach, Math.max(0.6, span)); gl.bindVertexArray(this.rockSet.vao); gl.drawArrays(gl.POINTS, 0, this.rockSet.n); } }
     if (model > 0.002 && milkyPx > 6) { u = this.use(this.lights, cam); gl.uniform3fv(u.uCam, mid.map(v => v / MILKY.r)); gl.uniformMatrix3fv(u.uFrame, false, FRAME); gl.uniform1f(u.uShow, model * 0.8 * ease(6, 60, milkyPx)); gl.bindVertexArray(this.own.vao); gl.drawArrays(gl.POINTS, 0, this.own.n); }
     gl.bindVertexArray(null); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); this.watch.end();

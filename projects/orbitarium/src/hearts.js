@@ -3,7 +3,7 @@
 // astronomers find in about two galaxies in five (Ho 2008). A few are fed well, and shine.
 import { rng } from './engine.js?v=8dbc65ad37';
 import { KINDS, PICK, extras, WORDS } from './kinds.js?v=a97022b44f';
-import { seedOf, comoving } from './identify.js?v=1088a0ca9c';
+import { seedOf, comoving } from './identify.js?v=c97d9b8c9a';
 
 const list = s => new Set(s.split(' ').map(n => /^\d/.test(n) ? 'NGC ' + n : n.replace('_', ' ')));
 /** Seen to be feeding well: Seyfert galaxies and strong radio galaxies. */

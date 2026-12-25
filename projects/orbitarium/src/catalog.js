@@ -2,10 +2,11 @@
 // with a small search index over common names and catalog identifiers.
 import { bangs } from './bangs.js?v=a8962b391b';
 import { wonders } from './wonders.js?v=b7e18dd681';
-import { vecFromRaDec, BODIES } from './astro.js?v=8054998e71';
+import { vecFromRaDec, BODIES } from './astro.js?v=ca9a40051e';
 import { linear } from './physics.js?v=6eb61a9070';
-import { named, called } from './endless.js?v=8ec3379857';
-import { Fuzzy } from './fuzzy.js?v=ac8e7aefb1';
+import { named, called } from './endless.js?v=083d686620';
+import { Keys } from './keys.js?v=b829e6121c';
+import { Fuzzy } from './fuzzy.js?v=c078ebd11b';
 
 const GREEK = {
   α: 'alpha', β: 'beta', γ: 'gamma', δ: 'delta', ε: 'epsilon', ζ: 'zeta', η: 'eta', θ: 'theta', ι: 'iota',
@@ -65,7 +66,7 @@ export class Catalog {
     this.byHip = new Map(all.filter(o => o.hip).map(o => [o.hip, o]));
   }
   /** The same unlisted thing twice is one thing. */
-  unlisted(o) { if (!o) return null; const k = o.id ?? o.i, was = this.grown.get(k); if (was) return was; if (this.grown.size > 400) this.grown.delete(this.grown.keys().next().value); this.grown.set(k, o); return o; }
+  unlisted(o) { if (!o) return null; const k = `${o.realm ?? ''}/${o.id ?? o.i}`, was = this.grown.get(k); if (was) return was; if (this.grown.size > 400) this.grown.delete(this.grown.keys().next().value); this.grown.set(k, o); return o; }
   grown = new Map();
   made = new Set();
   /** The star of this catalogue that is a given member of a system, if it is here on its own. */
@@ -129,7 +130,7 @@ export class Catalog {
   suggest(q, limit = 8) {
     const sure = this.search(q, limit), seen = new Set(sure.map(r => r.obj)); let near = 0;
     if (sure.length < limit) {
-      if (this.fuzzy?.size !== this.index.length) this.fuzzy = new Fuzzy(this.index, norm);
+      this.similar();
       // Next to good matches, only near misses worth a glance.
       const strong = sure[0]?.score >= 60;
       for (const r of this.fuzzy.search(q, limit)) { if (!sure.length) near = Math.max(near, r.quality); if (seen.has(r.obj) || strong && r.quality < 0.68) continue; seen.add(r.obj); sure.push({ ...r, close: true }); if (sure.length >= limit) break; }
@@ -176,7 +177,7 @@ export class Catalog {
   }
   extra = [];
   /** The moons, dwarf planets, asteroids and comets of our own family. */
-  addOurs(rows) { for (const [o, also] of rows) if (o) for (const n of [o.name, ...(also ?? [])]) this.index.push({ k: norm(n), obj: o, label: o.name === n ? n : `${o.name} · ${n}`, w: 24 }); this.fuzzy = null; }
+  addOurs(rows) { for (const [o, also] of rows) if (o) for (const n of [o.name, ...(also ?? [])]) this.index.push({ k: norm(n), obj: o, label: o.name === n ? n : `${o.name} · ${n}`, w: 24 }); }
 
   async load(url, onProgress) {
     const res = await fetch(url, { cache: 'force-cache' });
@@ -261,7 +262,7 @@ export class Catalog {
   search(q, limit = 9) {
     const known = this.listed(q, limit), told = this.told(q); if (!told) return known;
     // A real name always comes first; one that is only a slip away from a real one comes after what was asked for.
-    const k = norm(q), sure = !k || known.length && !/[\d-]|^umbra /i.test(q) && !told.obj.far || known.some(r => r.score >= 100 || r.label.split(' · ').some(l => norm(l).startsWith(k))) || this.index.some(e => e.k.startsWith(k)); return (sure ? [...known.slice(0, Math.max(1, limit - 1)), told] : [told, ...known]).slice(0, limit);
+    const k = norm(q), sure = !k || known.length && !/[\d-]|^umbra /i.test(q) && !told.obj.far || known.some(r => r.score >= 100 || r.label.split(' · ').some(l => norm(l).startsWith(k))) || this.keys.begins(k); return (sure ? [...known.slice(0, Math.max(1, limit - 1)), told] : [told, ...known]).slice(0, limit);
   }
   /** Something nobody has listed, by the name it goes by here. */
   told(q) {
@@ -274,35 +275,27 @@ export class Catalog {
     const far = /^f[shlg] ?/i.test(q.trim()) && q.trim().match(/^(FL ?[0-9A-Z]{6,12}-[0-9A-Z]{2}|F[SHG] ?(?:J[\d.]+[+\-−]\d+|[0-9A-Z]{1,6}-?[0-9A-Z]{4}))(?:\*? ?([A-D][a-c]?[12]?|[b-p](?: [IVXLCivxlc]+)?))?$/i);
     if (far) { const o = this.unlisted(named(far[1])); if (o) { const w = far[2] && this.familyOf ? this.familyOf(o, far[2], /^[A-D]/.test(far[2])) : null, x = w ?? o; return [{ obj: x, label: x.label ?? x.name ?? x.id, score: 101 }]; } }
     // A capital letter after a star's name is another star: Sirius B, Castor Ba.
-    const two = q.trim().match(/^(.{3,}?) ?([A-D][a-c]?[12]?)$/); if (two && this.familyOf && this.pairs) { const k = norm(two[1]), host = this.index.find(e => e.k === k && e.obj.kind === 'star'), sun = host && this.familyOf(host.obj, two[2], true); if (sun?.mate) return [{ obj: sun, label: sun.label, score: 101 }, ...this.find(q, limit)].slice(0, limit); }
+    const two = q.trim().match(/^(.{3,}?) ?([A-D][a-c]?[12]?)$/); if (two && this.familyOf && this.pairs) { const k = norm(two[1]), host = this.keys.named(k, e => e.obj.kind === 'star'), sun = host && this.familyOf(host.obj, two[2], true); if (sun?.mate) return [{ obj: sun, label: sun.label, score: 101 }, ...this.find(q, limit)].slice(0, limit); }
     const n = norm(q), found = this.find(q, limit), at = n.match(/^(.{3,}?)\*? ?([b-n](?: [ivxlc]+)?)$/), own = this.worlds?.(n);
     if (own) return [{ obj: own, label: own.name, score: 100 }, ...found].slice(0, limit);
     if (at && this.familyOf && !found.some(r => norm(r.label) === n)) {
-      const host = this.index.find(e => e.k === at[1] && (e.obj.kind === 'star' || e.obj.type === 'bh' || e.obj.type === 'qso')), world = host && this.familyOf(host.obj, at[2]); if (world) return [{ obj: world, label: world.name, score: 100 }, ...found].slice(0, limit);
+      const host = this.keys.named(at[1], e => e.obj.kind === 'star' || e.obj.type === 'bh' || e.obj.type === 'qso'), world = host && this.familyOf(host.obj, at[2]); if (world) return [{ obj: world, label: world.name, score: 100 }, ...found].slice(0, limit);
     }
     return found;
   }
   find(q, limit) {
     const n = norm(q);
     if (!n) return [];
-    const out = new Map(), words = n.split(' '), star = q.trim().endsWith('*'), hip = n.match(/^hip ?(\d+)$/);
+    const hip = n.match(/^hip ?(\d+)$/);
     if (hip && this.byHip?.has(+hip[1])) { const s = this.byHip.get(+hip[1]); return [{ obj: s, label: this.starLabel(s), score: 100 }]; }
-    for (const e of this.index) {
-      let score = -1;
-      if (e.k === n) score = 100;
-      else if (e.k.startsWith(n)) score = (/\d$/.test(n) && /^\d/.test(e.k.slice(n.length)) ? 40 : 70) - (e.k.length - n.length) * 0.5;
-      else if (n.length >= 3 && e.k.includes(' ' + n)) score = 45;
-      else if (n.length >= 3 && e.k.includes(n)) score = 30;
-      else if (words.length > 1 && n.length > 6 && words.every(w => e.k.includes(w))) score = 22;
-      if (score < 0) continue;
-      if (star && e.obj.type === 'bh') score += 60;                                         // a star after a galaxy's name means its black hole
-      score += e.w;
-      if (e.obj.extra && e.obj.id.toLowerCase() === q.trim().toLowerCase()) score += 60;      // M87* is not M87
-      const prev = out.get(e.obj);
-      if (!prev || prev.score < score) out.set(e.obj, { obj: e.obj, label: e.label, score });
-    }
-    return [...out.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+    return this.keys.find(n, limit, { star: q.trim().endsWith('*'), whole: q.trim().toLowerCase() });      // a star after a galaxy's name means its black hole
   }
+  #keys = new Keys();
+  get keys() { return this.#keys.grow(this.index); }
+  /** The list of nearly right names, brought up to date. until: when to stop for now. */
+  similar(until) { return (this.fuzzy ??= new Fuzzy(norm)).grow(this.index, until); }
+  /** Get both lists ready while nobody is waiting, so that the first letter typed is as quick as the last. */
+  warm() { const idle = window.requestIdleCallback ?? (f => setTimeout(() => f({ timeRemaining: () => 6 }), 30)), go = t => { void this.keys; if (!this.similar(performance.now() + Math.max(3, Math.min(12, t.timeRemaining())))) idle(go); }; idle(go); }
 
   starLabel(s) { return s.name || s.label || (s.desig ? this.prettyDesig(s.desig) : s.hip ? `HIP ${s.hip}` : 'Unnamed star'); }
   prettyDesig(desig) { const [sym, con] = desig.split(' '); return con ? `${sym} ${this.genOf(con)}` : desig; }

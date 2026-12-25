@@ -64,7 +64,7 @@ float cover(vec3 db, out float swell) {
   vec2 uv = globe(pb), cuv = vec2(uv.x * uCloud.z + uCloud.y, uCloud.w > 0.0 ? uv.y : 1.0 - uv.y); float d = clamp((textureLod(uClouds, cuv, 0.0).r - 0.035 - (1.0 - uCloud.x) * 0.365) / 0.965, 0.0, 1.0); return clamp(d * 1.25 + (lf.r - 0.5) * 0.7 * smoothstep(0.02, 0.3, d), 0.0, 1.0);
 }`;
 const FS = `${COMMON}
-uniform vec3 uRight, uUp, uLook; uniform vec2 uTan, uSize; uniform float uFrameNo, uShow, uOut, uStride; uniform sampler2D uGround; uniform float uHasGround; layout(location=0) out vec4 o; layout(location=1) out float away;
+uniform vec3 uRight, uUp, uLook; uniform vec2 uTan, uSize; uniform float uFrameNo, uShow, uOut, uStride; uniform sampler2D uGround; uniform float uHasGround; layout(location=0) out vec4 o; layout(location=1) out float away; layout(location=2) out vec2 past_;
 ${AIR}
 float heightAt(float t, float mu) { float A = 1.0 + uAlt, q = (2.0 * A * mu + t) * t; return uAlt + q / (A + sqrt(max(A * A + q, 0.0))); }
 // Where a ray leaves or enters the shell of a given height: x near, y far, both negative if it never does.
@@ -82,7 +82,9 @@ float body(vec3 db, float h, bool fine, float foot, out float hn, out float cov)
 }
 float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / (12.566 * pow(1.0 + g2 - 2.0 * g * c, 1.5)); }
 void main() {
-  vec2 v = gl_FragCoord.xy / uSize * 2.0 - 1.0; vec3 rd = normalize(uLook + uRight * v.x * uTan.x + uUp * v.y * uTan.y); float mu = dot(uN, rd), mu0 = dot(uN, uSun), thick = uDeck.y - uDeck.x;
+  vec2 v = gl_FragCoord.xy / uSize * 2.0 - 1.0; vec3 rd = normalize(uLook + uRight * v.x * uTan.x + uUp * v.y * uTan.y); float mu = dot(uN, rd), mu0 = dot(uN, uSun), thick = uDeck.y - uDeck.x; past_ = vec2(1.0);
+  // How far away along this ray each stroke of lightning stands.
+  vec2 bolt = vec2(1e9); for (int k = 0; k < 2; k++) if (uFlash[k].w > 0.0) { vec3 f = uFlash[k].xyz - uN * dot(uFlash[k].xyz, uN); float n = dot(rd, f); if (n > 0.0) bolt[k] = dot(f, f) / n; }
   float far = 1e3; vec2 g = shell(0.0, mu); if (uGas < 1.5) { if (mu < 0.0 && g.x > 0.0) far = g.x; }      // a gas giant has no ground: the look sinks on into the gloom
   if (uHasGround > 0.5 && uGas < 1.5) { float s = texelFetch(uGround, ivec2(gl_FragCoord.xy * uOut), 0).r; if (s > 0.0) far = s; }
   vec2 top = shell(uDeck.y, mu); float t0 = 0.0, t1 = min(far, top.y); if (uAlt > uDeck.y) { if (top.x <= 0.0) { o = vec4(0.0); away = 0.0; return; } t0 = top.x; } if (t1 <= t0) { o = vec4(0.0); away = 0.0; return; }
@@ -108,9 +110,9 @@ void main() {
     if (h < uDeck.x + thick * 0.12) { float sw, cv = cover(db, sw), rain = smoothstep(0.62, 0.95, cv) * (0.25 + 1.5 * smoothstep(0.35, 0.7, textureLod(uPuff, uB1 * 3.0 + db * uF0 * 9.0, 0.0).g)) * 1.5 * fade * smoothstep(uDeck.x + thick * 0.12, uDeck.x * 0.7, h), m = rain * (uGas > 0.5 ? 0.9 : 1.5) / thick;
       float a = 1.0 - exp(-m * step_); vec3 S = uTone * (sunL * 0.15 + sky * 0.75) + below * 0.5; for (int k = 0; k < 2; k++) if (uFlash[k].w > 0.0) { vec3 w = (p - uFlash[k].xyz) / thick; S += vec3(0.7, 0.8, 1.0) * uFlash[k].w * exp(-dot(w, w) * 5.0) * 0.16; } sum += T * S * a; far_ += t * T * a; seen_ += T * a; T *= 1.0 - a; }
     if (uGas > 0.5) { float m = (h < uDeck.x ? 0.75 + 2.5 * smoothstep(0.0, -uDeck.x, h) * step(1.5, uGas) : 0.75 * exp(-(h - uDeck.x) / (thick * 0.16))) / thick, a = 1.0 - exp(-m * step_), deep_ = clamp(h / uDeck.x, 0.0, 1.0); sum += T * a * (mix(uMurk * 0.5, uMurk * 0.6 + uTone * 0.4, deep_) * (sunL * mix(0.13, 0.36, deep_) + uNight) + below * 0.7); far_ += t * T * a; seen_ += T * a; T *= 1.0 - a; }
-    t += step_;
+    if (t < bolt.x) past_.x = T; if (t < bolt.y) past_.y = T; t += step_;
   }
-  away = seen_ > 0.004 ? far_ / seen_ : 0.0;
+  past_ = mix(vec2(1.0), past_, uShow); away = seen_ > 0.004 ? far_ / seen_ : 0.0;
   // The air between the eye and the first of it.
   float a = 1.0 - T; if (first > 0.0 && uAir.w > 0.0) { float m = (1.0 - exp(-first / uAir.w * 0.35)) * exp(-uAlt / uAir.w), k = clamp(m * 0.55, 0.0, 0.8); vec3 mist = own * (0.24 * smoothstep(-0.1, 0.35, mu0) + 0.1 * pow(max(c, 0.0), 6.0)) * mix(vec3(1.0), sunL, 0.6); sum = mix(sum, mist * a, k); }
   o = vec4(sum * uLit, a) * uShow;
@@ -163,13 +165,23 @@ void main() {
 }`, HIT_FS = `#version 300 es
 precision highp float; in vec2 q; in float age, much, id_; uniform float uShine, uNight; out vec4 o;
 void main() { float x = q.x, y = q.y, arc = 0.0; for (int i = 0; i < 5; i++) { float k = float(i) / 4.0 * 2.0 - 1.0 + (fract(id_ * float(7 + i * 5)) - 0.5) * 0.4, t = age * (0.8 + 0.5 * fract(id_ * float(13 + i * 3))), h = 4.0 * t * (1.0 - t) * (0.35 + 0.6 * fract(id_ * float(3 + i * 11))); vec2 d = (vec2(x, y) - vec2(k * (0.2 + 0.75 * t), h)) * vec2(1.0, 1.5); arc += smoothstep(0.17, 0.02, length(d)); } arc += 0.5 * smoothstep(0.12, 0.0, y) * smoothstep(1.0, 0.7, abs(x)); float a = min(arc, 1.0) * much * 0.55; o = vec4(vec3(0.72, 0.78, 0.84) * (uShine * 0.5 + uNight) * a, a * 0.7); }`;
+// A stroke seen through a nearer cloud: what comes straight through is dimmed, the rest is scattered into a soft glow round it.
 const BOLT_VS = `${COMMON}
-layout(location=0) in vec4 aPos; layout(location=1) in vec4 aEnd; uniform vec3 uRight, uUp, uLook, uFoot; uniform vec2 uTan, uSize; uniform float uDpr; out float side, away, strong;
-void main() { float sw; vec3 a = aPos.xyz - uFoot, b = aEnd.xyz - uFoot; float za = dot(a, uLook), zb = dot(b, uLook), k = float(gl_VertexID >> 1); if (za < 1e-7 || zb < 1e-7 || cover(uFrame * uFlash[int(aEnd.w)].xyz, sw) < 0.45) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
-  vec2 A = vec2(dot(a, uRight), dot(a, uUp)) / uTan / za, B = vec2(dot(b, uRight), dot(b, uUp)) / uTan / zb, d = normalize((B - A) * uSize + 1e-5), n = vec2(-d.y, d.x); side = float(gl_VertexID & 1) * 2.0 - 1.0; strong = aPos.w * uFlash[int(aEnd.w)].w; away = length(mix(a, b, k)); gl_Position = vec4(mix(A, B, k) + n * side * uDpr * 2.6 * (0.45 + 0.8 * aPos.w) / uSize * 2.0, 0.0, 1.0); }`;
+layout(location=0) in vec4 aPos; layout(location=1) in vec4 aEnd; uniform vec3 uRight, uUp, uLook, uFoot; uniform vec2 uTan, uSize; uniform float uDpr; uniform sampler2D uVeil; out vec2 at; out float away; flat out float strong, long_, thin, wide; flat out int one;
+void main() { float sw; one = int(aEnd.w); vec3 a = aPos.xyz - uFoot, b = aEnd.xyz - uFoot; float za = dot(a, uLook), zb = dot(b, uLook), k = float(gl_VertexID >> 1); strong = long_ = thin = wide = away = 0.0; at = vec2(0.0); if (za < 1e-7 || zb < 1e-7 || cover(uFrame * uFlash[one].xyz, sw) < 0.45) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
+  vec2 A = vec2(dot(a, uRight), dot(a, uUp)) / uTan / za, B = vec2(dot(b, uRight), dot(b, uUp)) / uTan / zb, w = (B - A) * uSize * 0.5, d = normalize(w + 1e-5), n = vec2(-d.y, d.x); long_ = length(w); float side = float(gl_VertexID & 1) * 2.0 - 1.0;
+  strong = aPos.w * uFlash[one].w; thin = uDpr * 1.3 * (0.45 + 0.8 * aPos.w); wide = uSize.y * 0.03; vec2 v0 = textureLod(uVeil, A * 0.5 + 0.5, 0.0).rg, v1 = textureLod(uVeil, B * 0.5 + 0.5, 0.0).rg; bool hazy = min(v0[one], v1[one]) < 0.97; float r = hazy ? wide * 2.2 : thin, more = hazy ? r : 0.0;
+  at = vec2(mix(-more, long_ + more, k), side * r); away = length(mix(a, b, k)); gl_Position = vec4(A + (d * at.x + n * at.y) / uSize * 2.0, 0.0, 1.0); }`;
 const BOLT_FS = `#version 300 es
-precision highp float; in float side, away, strong; uniform float uHasGround; uniform sampler2D uGround; out vec4 o;
-void main() { if (uHasGround > 0.5) { float s = texelFetch(uGround, ivec2(gl_FragCoord.xy), 0).r; if (s > 0.0 && away > s * 1.02) discard; } float g = exp(-side * side * 9.0) * 5.0 + exp(-side * side * 2.0) * 0.5; o = vec4(vec3(0.72, 0.8, 1.0) * g * strong, 0.0); }`;
+precision highp float; in vec2 at; in float away; flat in float strong, long_, thin, wide; flat in int one; uniform vec2 uSize; uniform float uHasGround; uniform sampler2D uGround, uVeil; out vec4 o;
+void main() {
+  if (uHasGround > 0.5) { float s = texelFetch(uGround, ivec2(gl_FragCoord.xy), 0).r; if (s > 0.0 && away > s * 1.02) discard; }
+  vec2 uv = gl_FragCoord.xy / uSize, px = 1.5 / vec2(textureSize(uVeil, 0)); vec2 v = texture(uVeil, uv).rg * 0.28; for (int i = 0; i < 4; i++) { vec2 q = vec2(i & 1, i >> 1) * 2.0 - 1.0; v += texture(uVeil, uv + q * px).rg * 0.18; } float through = clamp(v[one], 0.0, 1.0);
+  float x = at.y / thin, core = at.x >= 0.0 && at.x <= long_ && abs(x) < 1.0 ? exp(-x * x * 9.0) * 5.0 + exp(-x * x * 2.0) * 0.5 : 0.0;
+  // Each piece of the stroke spread out so that neighboring pieces add up to one unbroken glow.
+  float w = wide * (0.35 + 0.65 * (1.0 - through)), y = at.y / w, soft = exp(-y * y) * 0.5 * (tanh(1.2 * at.x / w) - tanh(1.2 * (at.x - long_) / w)) * smoothstep(2.2, 1.6, abs(at.y) / wide), glow = 1.7 * thin / w * (1.0 - through) * (0.25 + 0.75 * through);
+  o = vec4(vec3(0.72, 0.8, 1.0) * (core * pow(through, 1.5) + soft * glow) * strong, 0.0);
+}`;
 
 export class Storm {
   constructor(e, worlds) { Object.assign(this, { e, worlds, flash: [0, 1].map(() => ({ on: 0, at: [0, 0, 0], born: -9, life: 0 })), wait: 1, next: rng(41) }); }
@@ -185,8 +197,8 @@ export class Storm {
     const w = this.e.plain || b.lump || b.craft ? null : climate(b, T); if (!w || cam.alt > w.hi * 9) return 0; if (!this.ready) { this.load(); return 0; } if (!w.deep && !this.worlds.maps.get('clouds')?.tex) return 0; return 1 - ease(w.hi * 4, w.hi * 8, cam.alt);
   }
   room(w, h) {
-    const gl = this.e.gl, t = f => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, f, w, h); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); return t; }; if (this.now) { gl.deleteTexture(this.now); gl.deleteTexture(this.away); gl.deleteFramebuffer(this.nowFb); this.holds.forEach(x => x.free()); }
-    this.w = w; this.h = h; this.now = t(gl.RGBA16F); this.away = t(gl.R32F); this.nowFb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.nowFb); [this.now, this.away].forEach((x, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, x, 0)); gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]); this.holds = [target(gl, w, h), target(gl, w, h)]; this.past = null;
+    const gl = this.e.gl, t = f => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, f, w, h); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); return t; }; if (this.now) { gl.deleteTexture(this.now); gl.deleteTexture(this.away); gl.deleteTexture(this.veil); gl.deleteFramebuffer(this.nowFb); this.holds.forEach(x => x.free()); }
+    this.w = w; this.h = h; this.now = t(gl.RGBA16F); this.away = t(gl.R32F); this.veil = t(gl.RG8); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR); this.nowFb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.nowFb); [this.now, this.away, this.veil].forEach((x, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, x, 0)); gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]); this.holds = [target(gl, w, h), target(gl, w, h)]; this.past = null;
   }
   /** How the sky stands: the ground's own turning, and the wind's on top of it. */
   turned(b) { const turn = drift(b, this.e.time), C = Math.cos(turn), S = Math.sin(turn), f = b.frame; return [...[0, 1, 2].map(i => C * f[i] - S * f[i + 3]), ...[0, 1, 2].map(i => S * f[i] + C * f[i + 3]), ...f.slice(6, 9)]; }
@@ -224,7 +236,7 @@ export class Storm {
     e.toHdr(); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.useProgram(e.spread.p); bind(gl, e.spread, 'uSrc', 0, next.tex); gl.uniform2f(e.spread.u.uTexel, 1 / W_, 1 / H_); gl.uniform2f(e.spread.u.uOut, e.W, e.H); e.full();
     // Whatever grows close by stands before every cloud, and rain falls before it.
     if (near) { near(); gl.bindVertexArray(e.none); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
-    if (segs.length && cam.alt < w.hi * 3) { const u = this.where(this.bolt, b, w, cam, sun), n = Math.min(160, segs.length / 8); gl.uniform3fv(u.uFoot, cam.n.map(v => v * cam.alt)); gl.uniform1f(u.uHasGround, ground ? 1 : 0); bind(gl, this.bolt, 'uGround', 11, ground ? far : e.black); gl.bindVertexArray(this.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(segs.slice(0, n * 8))); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n); }
+    if (segs.length && cam.alt < w.hi * 3) { const u = this.where(this.bolt, b, w, cam, sun), n = Math.min(160, segs.length / 8); gl.uniform3fv(u.uFoot, cam.n.map(v => v * cam.alt)); gl.uniform1f(u.uHasGround, ground ? 1 : 0); bind(gl, this.bolt, 'uGround', 11, ground ? far : e.black); bind(gl, this.bolt, 'uVeil', 2, this.veil); gl.bindVertexArray(this.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(segs.slice(0, n * 8))); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n); }
     if (cam.alt < w.lo + (w.hi - w.lo) * 0.5) {
       const d = w.drop, u = this.where(this.drop, b, w, cam, sun), box = 7, up = [0, 3, 6].map(i => dot(b.frame.slice(i, i + 3), cam.n)), east = unit(cross([0, 0, 1], up).map((v, i) => v + (i === 0 ? 1e-6 : 0))), gust = 1 + 0.35 * Math.sin(e.time * 0.37) * Math.sin(e.time * 0.83 + 2), v = up.map((x, i) => -x * d.fall + east[i] * d.blow * gust), speed = Math.hypot(...v), gap = Math.min(0.1, e.time - (this.last ?? e.time)); this.last = e.time;
       // Things that blow past faster than the eye could follow are slowed until they can be seen as streaks.

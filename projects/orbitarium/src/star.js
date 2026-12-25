@@ -3,7 +3,7 @@
 import { tune } from './tune.js?v=c7bf265e6d';
 import { ACROSS } from './convection.js?v=0649119364';
 import { compileAll, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
-import { Worlds } from './worlds.js?v=7622233273';
+import { Worlds } from './worlds.js?v=2f141b14d7';
 import { rng, cross, unit, wrap } from './engine.js?v=8dbc65ad37';
 import { blackbody } from './physics.js?v=6eb61a9070';
 

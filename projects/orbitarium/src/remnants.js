@@ -5,7 +5,7 @@ import { rng } from './engine.js?v=8dbc65ad37';
 import { companion, prime } from './physics.js?v=6eb61a9070';
 import { word as spoken } from './names.js?v=d1a555749b';
 import { matesOf } from './mates.js?v=0f56e19774';
-import { otherSystem } from './system.js?v=db3936bdf3';
+import { otherSystem } from './system.js?v=1fc1ae47b4';
 
 export const REMNANTS = 2 ** 30, EVERY = 8;      // every eighth is a black hole, the others are neutron stars
 const J2000 = 2451545, SUN_KM = 695700, KINDS = [['dead', 0.3, 0.55], ['red', 0.56, 0.77], ['orange', 0.64, 0.82], ['sol', 0.76, 0.87], ['hot', 0.88, 0.9], ['big', 0.95, 0.93], ['neutron', 1, 1]];

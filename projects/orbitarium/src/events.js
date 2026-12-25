@@ -1,6 +1,6 @@
 // Sky events: a curated catalog with sources, plus events calculated with Astronomy Engine.
 // Local visibility is always calculated for the selected observing location.
-import { AE, observerOf, vecFromRaDec, fmtDate, fmtTime, zoneLabel } from './astro.js?v=8054998e71';
+import { AE, observerOf, vecFromRaDec, fmtDate, fmtTime, zoneLabel } from './astro.js?v=ca9a40051e';
 
 export const KINDS = {
   solar: { label: 'Solar eclipse', c: '#f1c58a' },

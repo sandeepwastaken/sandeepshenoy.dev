@@ -76,9 +76,9 @@ window.SITE = {
     },
     {
       title: "Orbitarium",
-      blurb: "One zoom, from the night sky to any star, planet or black hole",
+      blurb: "Explore the universe, from planet surfaces to the cosmic web",
       role: "WebGL2 · Simulation",
-      href: "/projects/orbitarium/?v=65e1e029db",
+      href: "/projects/orbitarium/?v=407e4cba24",
       thumb: "/images/thumbnails/orbitarium.webp?v=eb0ab79c15",
       accent: "#0b1424",
       date: "2026-11-04",

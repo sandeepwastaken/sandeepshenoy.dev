@@ -1,7 +1,7 @@
 // "What is that dot?" Asks the public star and galaxy catalogues, straight from the browser:
 // Gaia DR3 (1.8 billion stars), GLADE+ and HyperLEDA (galaxies), Milliquas (quasars).
 // Only a position on the sky is sent, or the name typed into the search box when nothing here has it.
-import { vecFromRaDec, RAD, DEG } from './astro.js?v=8054998e71';
+import { vecFromRaDec, RAD, DEG } from './astro.js?v=ca9a40051e';
 
 const URL_ = 'https://vizier.cfa.harvard.edu/viz-bin/asu-tsv';
 async function ask(source, ra, dec, radius, columns, sort, most = 30) {

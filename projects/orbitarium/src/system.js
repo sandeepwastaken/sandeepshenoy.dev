@@ -1,7 +1,7 @@
 // Families of worlds: ours, placed by Astronomy Engine for the moment on the clock, and those of
 // other stars, placed by their measured orbits. Everything is in kilometers from the star,
 // along the sky's own axes (J2000), so one camera can fly between any two of them.
-import { AE, RADIUS_KM } from './astro.js?v=8054998e71';
+import { AE, RADIUS_KM } from './astro.js?v=ca9a40051e';
 import { rng, cross, unit } from './engine.js?v=8dbc65ad37';
 import { realRings, maybeRings } from './rings.js?v=c41b25456b';
 import { moonsOf } from './moons.js?v=6f4b9467e7';
@@ -88,8 +88,15 @@ const WATER = [
   [1.4, 'purple seas, colored by microbes that catch light with retinal', '4a1f68', '9d55a4'], [1.4, 'rust-red seas, thick with iron oxide', '66200f', 'b0522c'], [1.4, 'black seas, dark with tar', '08090c', '2c2a28'], [1, 'olive seas, crowded with something like algae', '44591a', '8d9c3a']];
 // Bare ground: basalt, rust, ochre, pale salt and clay, ash, olivine, wine-dark oxide.
 const SOIL = ['3a3a3d', '9a5233', 'b98a4e', 'd6cdbb', '6b655f', '7b7f55', '6d3b3a', 'c79c86', '54606b'];
-// Whatever catches a star's light for a living, if anything does. Under a red dwarf it would have to be nearly black (Kiang et al. 2007).
-const LEAVES = { red: ['2b4a16', '1f4a26', '3f4d14', '1c4636', '33521c', '55202a'], sun: ['3d5e1a', '2a5e20', '4b6e1c', '35662a', '5c7422', '1f5c44', '8a7f1e', '8a3a18', '6b2550'] };
+// Whatever catches a star's light for a living, if anything does, takes its color from that light (Kiang et al. 2007). Dim red dwarfs leave
+// nothing to waste, so leaves are nearly black. Orange stars favor olive, amber and red, stars like the Sun green, and hot ones, with blue light to spare, teal to violet.
+const LEAVES = [
+  [4000, 'a dim red star', [['3a2046', 'purple-black'], ['1c1f16', 'nearly black'], ['56182a', 'dark wine-red'], ['1c3a20', 'black-green'], ['4a2c1a', 'dark brown'], ['183048', 'blue-black']]],
+  [5200, 'an orange star', [['4a5a18', 'olive'], ['7d5a1c', 'amber'], ['7e3414', 'rust-orange'], ['6a1f1c', 'deep red'], ['3c5220', 'dark green'], ['5e4a16', 'bronze']]],
+  [6200, 'a star like the Sun', [['3d5e1a', 'green'], ['2a5e20', 'green'], ['4b6e1c', 'green'], ['35662a', 'green'], ['5c7422', 'yellow-green'], ['8a7f1e', 'golden'], ['7a3a1a', 'russet']]],
+  [7500, 'a white star', [['1f5c44', 'blue-green'], ['1e6258', 'teal'], ['2a6470', 'blue-teal'], ['7f8a24', 'yellow-green'], ['a07a1e', 'golden'], ['34557a', 'slate blue']]],
+  [1e9, 'a hot blue-white star', [['27507e', 'blue'], ['3f3f86', 'indigo'], ['5a3f8a', 'violet'], ['2d6f86', 'cyan-blue'], ['96652a', 'orange']]]];
+const leafFor = (T, next) => { const [, light, list] = LEAVES.find(l => T < l[0]) ?? LEAVES[2], [hex, hue] = list[Math.floor(next() * list.length)]; return { leaf: color(hex), hue, light }; };
 /** A world is only said to have plants if they cover at least this much of all its surface, seas included. */
 const GREEN = 0.3;
 const SKIES = { clear: ['5f95ff', '78adff', '86c0f0'], thin: ['6ea0ff', 'a8c4ff'], wet: ['6b9dff', '8fc0ff', 'b7c9e6', '9fd6cf', 'c9b3e6'], haze: ['ffb765', 'e8a27a', 'd9c08a'] };
@@ -106,7 +113,7 @@ function rocky(R, T, next, star, wet) {
   // Heavy enough to hold air and neither too hot nor too cold: water may lie on it, in any amount and color.
   const [, words, deep, shelf] = pick(next, WATER), kind = next(), sea0 = kind < 0.25 ? 1 : kind < 0.45 ? 0.05 + 0.2 * next() : 0.35 + 0.5 * next(), alive = next() < 0.3 && sea0 <= 0.95, sea = alive ? sea0 * 0.59 : sea0, eye = star.locked && T < 290 && next() < 0.7 && !alive, lush = alive ? Math.max(GREEN, Math.min(0.32 + 0.42 * (land.grain - 0.45) / 1.1, (1 - sea) * 0.86)) : 0;
   return { ...base, sort: sea > 0.95 ? 'ocean' : 'earth', say: `drawn here with ${sea > 0.95 ? 'an ocean over everything: ' : ''}${sea > 0.95 ? words.replace('seas', 'water') : words}${alive ? ', and something like plants over much of the land' : ''}${eye ? '. One side always faces its star, so only a round eye has thawed' : ''}${wet && R >= 1.75 ? `. At this size it is ${R < 2.5 ? 'as likely' : 'far more likely'} to be wrapped in deep gas; solid ground is the hopeful guess` : ''}`, craters: sea > 0.95 ? 0 : 0.1,
-    crust: { ...land, grain: kind > 0.8 ? 0.35 : land.grain, sea, deep: color(deep), shelf: color(shelf), leaf: alive ? one(star.T < 4000 ? LEAVES.red : LEAVES.sun) : null, lush, rain: 0.6 + 0.4 * next(), eye: eye ? 0.02 + 0.4 * next() : 0, ice: Math.max(0, Math.min(alive ? 0.1 : 0.72, (292 - T) / 95 * (0.5 + 0.7 * next()))) },
+    crust: { ...land, grain: kind > 0.8 ? 0.35 : land.grain, sea, deep: color(deep), shelf: color(shelf), leaf: null, ...(alive ? leafFor(star.T, next) : null), lush, rain: 0.6 + 0.4 * next(), eye: eye ? 0.02 + 0.4 * next() : 0, ice: Math.max(0, Math.min(alive ? 0.1 : 0.72, (292 - T) / 95 * (0.5 + 0.7 * next()))) },
     sky: sky((next() < 0.2) && !alive ? SKIES.haze : alive ? SKIES.clear : SKIES.wet, (alive ? 0.0022 : 0.007) + (alive ? 0.0014 : 0.006) * next()), ...clouds((alive ? 0.3 : 0.4) + (alive ? 0.35 : 0.6) * next() ** 0.7, next() < 0.7 || alive ? [0.82, 0.82, 0.82] : one(['ecd9c2', 'e3c9d8', 'cfe0d6', 'e6d9a8'])) };
 }
 // Clouds a giant can wear, by how warm they are. First the pale zones, then the dark belts, then what shows in the storms and gaps.
@@ -130,14 +137,25 @@ function giant(R, T, next, star) {
 }
 /** The one in ten thousand: seas, open land, and something growing on it. */
 function gardenOf(seed) { for (let k = 0; ; k++) { const f = rocky(1, 288, rng(seed * 131 + k), { T: 5800, locked: false }, true); if (f.sort === 'earth' && f.crust.leaf && f.crust.sea > 0.3) return { ...f, garden: true, say: f.say.replace('drawn here', 'drawn here, against all odds,') }; } }
+/** A world that always shows its star the same face. Warm ones have melted right below it and are frozen on the far side, with a ring of endless sunset between where things
+ * could grow; it takes thin air, or winds would even that out. Cooler ones have thawed only beneath their star, and are green there. Angles are counted from under the star. */
+function duskOf(T, name, star, luck) {
+  const hot = T > 290, seed = Math.floor(luck() * 1e6); for (let k = 0; ; k++) {
+    const f = rocky(1, 283, rng(seed * 17 + k), { T: star.T, locked: false }, true); if (f.sort !== 'earth' || !f.crust.leaf) continue;
+    const c = f.crust, wide = luck() * 0.08; c.sea = hot ? 0.07 + 0.1 * luck() : 0.12 + 0.12 * luck(); c.lush = GREEN + 0.03 * luck(); c.dusk = hot ? { melt: 0.5 + 0.22 * luck(), from: 0.76 - wide, to: 1.68 + wide, ice: 1.86 + wide } : { melt: 0, from: 0, to: 1.3 + wide, ice: 1.42 + wide }; c.ice = hot ? 0.35 : 0.5; if (hot) { c.molten = 0.1; f.lava = 0.7; }
+    f.cloud[0] = Math.min(f.cloud[0], 0.36); if (hot) f.sky = [...f.sky.slice(0, 3), f.sky[3] * 0.4]; f.say = hot ? 'drawn here with one side always facing its star, and melted there. The far side is frozen in endless night, and something like plants fills the ring of sunset between' : 'drawn here as an eyeball: one side always faces its star, and only that side has thawed, with something like plants across it'; return f;
+  }
+}
 /** What a world of some size and warmth looks like. Some that hold water are still young enough inside for lava as well. */
 export function looks(R, T, next, name, star) {
   const luck = rng([...name].reduce((h, c) => (Math.imul(h, 37) + c.charCodeAt(0)) | 0, 9) >>> 1); luck();
+  if (star.locked && R > 0.5 && R < 1.8 && T > 232 && T < 440) { const own = rng([...name].reduce((h, c) => (Math.imul(h, 41) + c.charCodeAt(0)) | 0, 3) >>> 1); own(); if (own() < (T > 290 ? 0.09 : 0.14)) return duskOf(T, name, star, own); }
   // Under heavy air water stays liquid far above 100 °C.
   const steamy = R > 0.6 && R < 1.9 && T >= 345 && T < 640 && luck() < 0.2, face = steamy ? rocky(R, 330, next, star, true) : faceOf(R, T, next, name, star);
+  // Plants and lava can share a world: the lava wells up in its driest provinces, far from where things grow.
   // Nothing green lives in a pressure cooker, or on ground frozen all the way round.
   if (face.crust?.leaf && (steamy || T > 312 || T < 218)) { face.crust.leaf = null; face.crust.lush = 0; face.say = face.say.replace(', and something like plants over much of the land', ''); }
-  if (steamy ? !face.crust?.sea : face.sort !== 'earth' || luck() > 0.16 || face.crust.leaf) return face;
+  if (steamy ? !face.crust?.sea : face.sort !== 'earth' || luck() > 0.16) return face;
   if (face.sort === 'ocean') { face.sort = 'earth'; face.crust.sea = 0.6; }
   face.crust.molten = 0.05 + 0.12 * luck(); face.lava = 0.7; face.crust.ice = Math.min(face.crust.ice ?? 0, 0.2); face.say = `${face.say.replace('an ocean over everything: ', '').replace(/ water$/, ' seas')}, and lava running down to them${steamy ? '. Heavy air keeps the water from boiling' : ''}`;
   return face;
@@ -203,7 +221,7 @@ export function otherSystem(host, o, toward, methods, heart, mates, facts_) {
     // Round a black hole they keep to the plane its gas turns in, near enough.
     let z = unit(toward.map((v, j) => -v * Math.cos(i) + cross(across, toward)[j] * Math.sin(i))), x = across; if (heart) { const side = unit(cross(heart.axis, across)), front = cross(side, heart.axis), t = next() * 6.283; z = unit(heart.axis.map((v, j) => v + 0.05 * (side[j] * Math.cos(t) + front[j] * Math.sin(t)))); x = unit(cross(side, z)); }
     const y = cross(z, x), turn = next() * 6.283, start = next();
-    name = name.replace(`${host.n} `, '').replace(/^.+ (?=[b-p]$)/, ''); const own = Math.abs(seed) % 9973 + k * 17, face = garden ? gardenOf(own) : looks(R, T, next, `${host.short ?? host.n} ${name}`, { T: facts.T, locked: P < 40 }), hoop = maybeRings(`${host.n} ${name}`, R, T, heart ? 99 : P, own, face.sort === 'earth'), side = hoop && x.map((v, j) => v * Math.cos(hoop.leanTo) + y[j] * Math.sin(hoop.leanTo)); return { name: `${host.n} ${name}`, short: name, km: R * EARTH_KM, R, mass, P, a, e, T, year, how: methods?.[how], guess, est: !teq, x, y, z, turn, start, seed: Math.abs(seed) % 9973 + k * 17, ...face, p: [0, 0, 0], frame: ID9, ...hoop, pole: hoop ? unit(z.map((v, j) => v * Math.cos(hoop.lean) + side[j] * Math.sin(hoop.lean))) : z };       // rings lie over its equator, which leans
+    name = name.replace(`${host.n} `, '').replace(/^.+ (?=[b-p]$)/, ''); const own = Math.abs(seed) % 9973 + k * 17, face = garden ? gardenOf(own) : looks(R, T, next, `${host.short ?? host.n} ${name}`, { T: facts.T, locked: P < 40 }), hoop = maybeRings(`${host.n} ${name}`, R, T, heart ? 99 : P, own, face.sort === 'earth'), side = hoop && x.map((v, j) => v * Math.cos(hoop.leanTo) + y[j] * Math.sin(hoop.leanTo)); return { name: `${host.n} ${name}`, short: name, km: R * EARTH_KM, R, mass, P, a, e, T, year, how: methods?.[how], guess, est: !teq, locked: P < 40, x, y, z, turn, start, seed: Math.abs(seed) % 9973 + k * 17, ...face, p: [0, 0, 0], frame: ID9, ...hoop, pole: hoop ? unit(z.map((v, j) => v * Math.cos(hoop.lean) + side[j] * Math.sin(hoop.lean))) : z };       // rings lie over its equator, which leans
   });
   for (const b of bodies.slice()) bodies.push(...moonsOf(b, M, { T: facts.T, locked: false }, looks));
   const at = (b, m) => { let E = m; for (let i = 0; i < 9; i++) E -= (E - b.e * Math.sin(E) - m) / (1 - b.e * Math.cos(E)); const u = b.a * AU * (Math.cos(E) - b.e), v = b.a * AU * Math.sqrt(1 - b.e * b.e) * Math.sin(E), c = Math.cos(b.turn), s = Math.sin(b.turn); return [0, 1, 2].map(i => b.x[i] * (u * c - v * s) + b.y[i] * (u * s + v * c)); };

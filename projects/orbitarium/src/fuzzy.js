@@ -9,63 +9,77 @@ const ones = b => { let n = 0; while (b) { b &= b - 1; n++; } return n; };
 const split = k => k.replace(/([a-z])(?=\d)|(\d)(?=[a-z])/g, '$1$2 ').split(/[ -]+/).filter(Boolean);
 const slips = n => n < 4 ? 0 : n < 6 ? 1 : n < 9 ? 2 : 3;
 
-/** Fewest slips that turn a into b, or into the beginning of b. A slip is a wrong, missing, extra or swapped letter. */
-function distance(a, b, most, whole) {
-  const m = Math.min(b.length, a.length + most); let p2 = null, p = Array.from({ length: m + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const row = [i]; let low = i;
-    for (let j = 1; j <= m; j++) {
-      let v = Math.min(p[j] + 1, row[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      if (p2 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, p2[j - 2] + 1);
+// Rows of the comparison, kept from one word to the next.
+let R0 = new Uint8Array(96), R1 = new Uint8Array(96), R2 = new Uint8Array(96); const full = { d: 99, part: 99 };
+/** Fewest slips that turn a into b (d), or into the beginning of b (part). A slip is a wrong, missing, extra or swapped letter. Only what can still come to `most` or fewer is worked out. */
+function distance(a, b, most) {
+  const n = a.length, m = Math.min(b.length, n + most); full.d = full.part = 99; if (m > 90 || n > 90) return full; let p2 = R0, p = R1, row = R2; for (let j = 0; j <= m; j++) p[j] = j; p[m + 1] = 99;
+  for (let i = 1; i <= n; i++) {
+    const from = Math.max(1, i - most), to = Math.min(m, i + most), c = a.charCodeAt(i - 1), c1 = i > 1 ? a.charCodeAt(i - 2) : -1; let low = row[from - 1] = from === 1 ? i : 99; if (from > to) return full;
+    for (let j = from; j <= to; j++) {
+      const e = b.charCodeAt(j - 1); let v = p[j - 1] + (c === e ? 0 : 1); if (p[j] + 1 < v) v = p[j] + 1; if (row[j - 1] + 1 < v) v = row[j - 1] + 1;
+      if (j > 1 && i > 1 && c1 === e && c === b.charCodeAt(j - 2) && p2[j - 2] + 1 < v) v = p2[j - 2] + 1;
       row[j] = v; if (v < low) low = v;
     }
-    if (low > most) return 99; p2 = p; p = row;
+    if (to < m + 1) row[to + 1] = 99; if (low > most) return full; const t = p2; p2 = p; p = row; row = t;
   }
-  return whole ? m === b.length ? p[m] : 99 : Math.min(...p);
+  if (m === b.length && m >= n - most) full.d = p[m]; for (let j = Math.max(0, n - most); j <= m; j++) if (p[j] < full.part) full.part = p[j]; return full;
+}
+
+/** The different words of the catalogue, each with the names it is found in. */
+class Words {
+  at = new Map(); list = []; ids = []; bits = new Int32Array(1024);
+  put(w, id) { const i = this.at.get(w); if (i !== undefined) { this.ids[i].push(id); return; } const n = this.list.length; if (n === this.bits.length) { const b = new Int32Array(n * 2); b.set(this.bits); this.bits = b; } this.bits[n] = bits(w); this.at.set(w, n); this.list.push(w); this.ids.push([id]); }
 }
 
 export class Fuzzy {
-  constructor(index, norm) {
-    this.norm = norm; this.size = index.length; this.entries = []; this.words = new Map(); this.joined = new Map();
-    for (const e of index) {
-      if (e.w < -5.5 || /^hip \d/.test(e.k)) continue;              // bare catalogue numbers are not things one misspells
-      const id = this.entries.push(e) - 1, words = split(e.k);
-      for (const w of new Set(words)) this.put(this.words, w, id);
-      if (words.length > 1) this.put(this.joined, words.join(''), id);
+  size = 0; entries = []; words = new Words(); joined = new Words(); kept = new Map();
+  constructor(norm) { this.norm = norm; }
+  /** Take in what was added to the list, for as long as there is time. True once all of it is in. */
+  grow(index, until = Infinity) {
+    if (this.index !== index || this.size > index.length) { this.index = index; this.size = 0; this.entries = []; this.words = new Words(); this.joined = new Words(); this.kept.clear(); }
+    if (this.size === index.length) return true; this.kept.clear();
+    while (this.size < index.length) {
+      if ((this.size & 255) === 0 && this.size && performance.now() > until) { if (this.pause !== this.size) { this.pause = this.size; return false; } }
+      const e = index[this.size++]; if (e.w < -5.5 || e.k.startsWith('hip ') && /^hip \d/.test(e.k)) continue;              // bare catalogue numbers are not things one misspells
+      const id = this.entries.push(e) - 1, words = split(e.k); for (let i = 0; i < words.length; i++) if (words.indexOf(words[i]) === i) this.words.put(words[i], id);
+      if (words.length > 1) this.joined.put(words.join(''), id);
     }
+    this.sum = new Float64Array(this.entries.length); this.word = new Float64Array(this.entries.length); return true;
   }
-  put(map, w, id) { const x = map.get(w); if (x) x.ids.push(id); else map.set(w, { bits: bits(w), ids: [id] }); }
-  /** How well a typed word fits each word of the catalogue, 0 to 1. */
-  fits(q, map, whole) {
-    const out = new Map(), number = /\d/.test(q), most = number ? 0 : slips(q.length), b = bits(q);
-    for (const [w, x] of map) {
-      let s = 0;
-      if (w === q) s = 1;
-      else if (w.startsWith(q)) s = number ? 0.45 : 0.94 - 0.012 * Math.min(12, w.length - q.length);
-      else if (most && w.length >= q.length - most && !(whole && w.length > q.length + most) && ones(b & ~x.bits) <= most) {
-        const full = distance(q, w, most, true), part = whole ? 99 : distance(q, w, Math.min(most, q.length > 5 ? 2 : 1), false), d = Math.min(full, part + 0.6);
-        if (d <= most + 0.6) s = 0.92 - d / q.length * 1.25 - (w[0] === q[0] ? 0 : 0.1);
+  /** How well a typed word fits each word of the catalogue, 0 to 1: [which, how well, which, how well, ...]. */
+  fits(q, from, whole) {
+    const key = (whole ? from === this.joined ? '+' : '=' : '-') + q, was = this.kept.get(key); if (was) return was;
+    const out = [], number = /\d/.test(q), most = number ? 0 : slips(q.length), b = bits(q), n = q.length, B = from.bits, L = from.list, near = Math.min(most, n > 5 ? 2 : 1);
+    for (let i = 0, end = L.length; i < end; i++) {
+      const miss = b & ~B[i]; if (miss !== 0 && (most === 0 || ones(miss) > most)) continue; const w = L[i]; let s = 0;
+      if (miss === 0 && w.startsWith(q)) s = w.length === n ? 1 : number ? 0.45 : 0.94 - 0.012 * Math.min(12, w.length - n);
+      else if (most && w.length >= n - most && !(whole && w.length > n + most)) {
+        const x = distance(q, w, most), part = whole || x.part > near ? 99 : x.part, d = Math.min(x.d, part + 0.6);
+        if (d <= most + 0.6) s = 0.92 - d / n * 1.25 - (w[0] === q[0] ? 0 : 0.1);
       }
-      if (s > 0.3) out.set(x, s);
+      if (s > 0.3) out.push(i, s);
     }
-    return out;
+    if (this.kept.size > 60) this.kept.delete(this.kept.keys().next().value); this.kept.set(key, out); return out;
   }
   /** Best first: { obj, label, quality (0 to 1) }. */
   search(text, limit = 8) {
     let q = this.norm(text); q = NICKNAMES[q] ?? q; if (q.length < 3) return [];
-    const words = split(q).slice(0, 5), total = words.reduce((a, w) => a + w.length, 0), sum = new Map();
-    words.forEach((w, i) => { const best = new Map(); for (const [x, s] of this.fits(w, this.words)) for (const id of x.ids) if (!(best.get(id) >= s)) best.set(id, s); for (const [id, s] of best) sum.set(id, (sum.get(id) ?? 0) + s * w.length * (i ? 1 : 1.15)); });
-    const span = total + words[0].length * 0.15; for (const [id, v] of sum) sum.set(id, v / span);
-    const whole = words.join(''); if (whole.length > 4 && !/\d/.test(whole)) for (const map of words.length > 1 ? [this.joined, this.words] : [this.joined]) for (const [x, s] of this.fits(whole, map, true)) for (const id of x.ids) if (!(sum.get(id) >= s)) sum.set(id, s);
-    const seen = new Map();
-    for (const [id, quality] of sum) {
-      const e = this.entries[id]; if (quality < 0.5) continue;
+    const words = split(q).slice(0, 5), total = words.reduce((a, w) => a + w.length, 0), sum = this.sum, best = this.word, met = [];
+    words.forEach((w, i) => {
+      const fit = this.fits(w, this.words), had = []; for (let j = 0; j < fit.length; j += 2) { const s = fit[j + 1]; for (const id of this.words.ids[fit[j]]) { if (best[id] === 0) had.push(id); if (s > best[id]) best[id] = s; } }
+      for (const id of had) { if (sum[id] === 0) met.push(id); sum[id] += best[id] * w.length * (i ? 1 : 1.15); best[id] = 0; }
+    });
+    const span = total + words[0].length * 0.15; for (const id of met) sum[id] /= span;
+    const whole = words.join(''); if (whole.length > 4 && !/\d/.test(whole)) for (const from of words.length > 1 ? [this.joined, this.words] : [this.joined]) { const fit = this.fits(whole, from, true); for (let j = 0; j < fit.length; j += 2) for (const id of from.ids[fit[j]]) { if (sum[id] === 0) met.push(id); if (fit[j + 1] > sum[id]) sum[id] = fit[j + 1]; } }
+    const seen = new Map(); let top = -Infinity;
+    for (const id of met) {
+      const quality = sum[id]; sum[id] = 0; if (quality < 0.5) continue; const e = this.entries[id];
       // Of names that fit equally well, the shorter and the more famous comes first.
-      const score = quality * 100 + e.w * 0.55 - Math.max(0, e.k.length - q.length) * 0.35, was = seen.get(e.obj);
-      if (!was || was.score < score) seen.set(e.obj, { obj: e.obj, label: e.label, quality, score });
+      const score = quality * 100 + e.w * 0.55 - Math.max(0, e.k.length - q.length) * 0.35, was = seen.get(e.obj); if (score > top) top = score;
+      if (!was) seen.set(e.obj, { obj: e.obj, label: e.label, quality, score }); else if (was.score < score) { was.label = e.label; was.quality = quality; was.score = score; }
     }
-    const out = [...seen.values()].sort((a, b) => b.score - a.score), top = out[0]?.score ?? 0;
-    return out.filter(x => x.score > top - 38).slice(0, limit);
+    const out = []; for (const x of seen.values()) if (x.score > top - 38) out.push(x); return out.sort((a, b) => b.score - a.score).slice(0, limit);
   }
 }
 

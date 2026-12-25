@@ -2,15 +2,15 @@
 // travels along with. It can circle a thing from its ground out to the edge of everything, fly where it is steered, or stand.
 import { cross, unit, TAN } from './engine.js?v=8dbc65ad37';
 import { PC_KM } from './physics.js?v=6eb61a9070';
-import { visitOf, worldOf } from './visit.js?v=2542e24912';
-import { MILKY } from './cosmos.js?v=05f9d1543f';
+import { visitOf, worldOf } from './visit.js?v=36fd150040';
+import { MILKY } from './cosmos.js?v=9ea163d2ff';
 import { here, enter, beside } from './universe.js?v=0aa567a5f6';
 import { R as SHELL } from './many.js?v=035b858598';
 import { Rubble } from './rubble.js?v=53f5847dbd';
-import { homeOf } from './hearts.js?v=60aca8c0bb';
-import { AXES, LAYERS, local, nebulae } from './endless.js?v=8ec3379857';
+import { homeOf } from './hearts.js?v=e163fc4988';
+import { AXES, LAYERS, local, nebulae } from './endless.js?v=083d686620';
 
-export const FAR = 7e11, RIM = SHELL * 1e6;      // parsecs: far enough to hold a crowd of universes in view; and the edge of one
+export const FAR = 7e11, RIM = SHELL * 1e6, OUTSIDE = 6e10;      // parsecs: far enough to hold a crowd of universes in view; and the edge of one
 /** Where among another galaxy's stars a thing belongs. */
 export const farOf = o => o?.far ?? o?.star?.far ?? o?.owner?.far ?? o?.system?.owner?.far;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), len = v => Math.hypot(v[0], v[1], v[2]);
@@ -23,6 +23,10 @@ function blend(a, b, t) { const w = Math.acos(clamp(dot(a, b), -1, 1)); if (w < 
 
 /** The way between two places far apart: out until both are in view, across, and in again (van Wijk & Nuij, 2003), with a slower
  *  look around at the size of a galaxy, of a cluster, and at the top. All in parsecs. Gives, for 0 to 1, how wide the view is and how far each end lies. */
+/** A place, brought no farther than r from another. */
+const rein = (p, from, r) => { const d = add(p, from, -1), l = len(d); return l > r ? add(from, d, r / l) : p; };
+/** From one place to another, in kilometers. */
+const gulf = (a, b) => a.S.map((v, i) => (b.S[i] - v) * PC_KM + b.k[i] - a.k[i]);
 function voyage(w0, w1, D) {
   const r2 = Math.min(1.7, 1.7e10 / D), r = Math.sqrt(r2), b = (a, z, sign) => (z * z - a * a + sign * r2 * r2 * D * D) / (2 * a * r2 * D), g0 = -Math.asinh(b(w0, w1, 1)), g1 = Math.asinh(b(w1, w0, 1)), S = (g1 - g0) / r;
   const wide = s => w0 * Math.cosh(g0) / Math.cosh(r * s + g0), gone = (w, g, s) => w / r2 * Math.sinh(r * s) / Math.cosh(r * s + g), top = Math.log(wide(clamp(-g0 / r, 0, S)));
@@ -100,11 +104,11 @@ export class Roam {
     const p = this.place(o), v = visitOf(o, this.ctx()); this.S = [...p.S]; this.body = o.body ?? o.mate ?? (o.kind === 'planet' || o.kind === 'moon' ? v.open.body : null); this.size = u ?? v.unit; this.e = n.map(x => x * (alt + 1) * this.size); this.under = null;
     Object.assign(this, { mark: null, grip: null, pivot: o, n: [...n], L: Math.log((alt + 1) * this.size), goal: Math.log((alt + 1) * this.size), shift: [0, 0, 0], flight: null, stand: null, lens: 1, v: [0, 0, 0], flat: 0, focus: null, thing: v });
   }
-  close() { this.on = false; this.focus = null; this.stand = this.flight = this.pivot = null; this.keys.clear(); this.push = [0, 0, 0]; const e = this.dive.engine; if (e?.cssW) { e.lens = 1; e.build(); e.wait = 1; } }
+  close() { this.on = false; this.exit = null; this.focus = null; this.stand = this.flight = this.pivot = null; this.keys.clear(); this.push = [0, 0, 0]; const e = this.dive.engine; if (e?.cssW) { e.lens = 1; e.build(); e.wait = 1; } }
 
   /* ---------- hands ---------- */
   drag(dx, dy) {
-    this.dipping = null; this.flightHand = true; const k = TAN / this.lens * 2 / Math.min(innerWidth, innerHeight);
+    if (this.exit) return; this.dipping = null; this.flightHand = true; const k = TAN / this.lens * 2 / Math.min(innerWidth, innerHeight);
     if (this.stand) { const s = this.stand; s.az -= dx * k / Math.max(0.25, Math.cos(s.up)); s.up = clamp(s.up + dy * k, -0.6, 1.5); return; }
     // Down in the weather the hand turns the head instead of the world.
     if (this.pivot && !this.flight && this.lowness() > 0.5) { const e = this.edge(), least = -e * 0.98, most = 2.75 - e; this.path = false; this.nod = clamp((this.nod ?? 0) + dy * k, least, most); this.spinning = [0, 0]; const a = dx * k / Math.max(0.3, Math.sin(clamp(e + this.nod, 0.3, 2.84))); this.look = unit(spin(this.look, this.n, a)); this.up = square(spin(this.up, this.n, a), this.look); return; }
@@ -128,7 +132,7 @@ export class Roam {
     this.glide = null;
     if (this.stand) { if (f < 0 && this.lens <= 0.541) { this.rise(); return; } this.lensGoal = clamp((this.lensGoal ?? this.lens) * Math.exp(f * 1.3), 0.54, 30); return; }
     // Quick turns of the wheel run together, so that the emptiness between things is not an eternity.
-    const now = performance.now(); this.haste = f * (this.lastFold ?? 0) > 0 && now - (this.zoomAt ?? 0) < 260 ? Math.min(2.6, (this.haste ?? 1) + Math.abs(f) * 0.45) : 1; this.zoomAt = now; this.lastFold = f; if (this.flight) { if (this.flight.tour) this.flight.rush = 5; return; }
+    const now = performance.now(); this.haste = f * (this.lastFold ?? 0) > 0 && now - (this.zoomAt ?? 0) < 260 ? Math.min(2.6, (this.haste ?? 1) + Math.abs(f) * 0.45) : 1; this.zoomAt = now; this.lastFold = f; if (this.exit) { this.exit.rush = 4; return; } if (this.flight) { if (this.flight.tour) this.flight.rush = 5; return; }
     // A galaxy is not the end of the road: past its face, one goes on to a place in its disc, and to a star there.
     if (f > 0 && this.pivot && this.thing.scene === 'galaxy' && Math.exp(this.goal) < this.size * 2) { this.settleHost(this.pivot); this.grip = [x, y]; const p = this.plane(x, y) ?? this.host.G; this.free(); this.grip = [x, y]; this.v = [0, 0, 0]; this.aimPoint(p); }
     // The way in leads to whatever is under the cursor, and stays on it until the cursor moves elsewhere.
@@ -143,7 +147,7 @@ export class Roam {
   }
   /** Draw back, or close in, until the view is this many parsecs wide. False where there is nothing to do it from. */
   level(pc) {
-    const km = pc * PC_KM; if (this.flight) return false; if (this.stand) this.rise(); if (!this.pivot && pc < 1e3 || this.pivot && km < this.size * 1.3) return false; if (!this.pivot && !this.mark) this.back();
+    const km = pc * PC_KM; if (this.flight || this.exit) return false; if (this.stand) this.rise(); if (!this.pivot && pc < 1e3 || this.pivot && km < this.size * 1.3) return false; if (!this.pivot && !this.mark) this.back();
     const now = this.pivot ? this.L : this.mark.L, to = Math.log(km); this.path = !!this.pivot && here.ours && len(this.P) < 1 && pc > 0.01; this.glide = { from: now, to, tilt: pc < 0.01 ? unit(add(unit(add(this.n, ECLIPTIC, -dot(this.n, ECLIPTIC))), ECLIPTIC, 0.62)) : null, t: 0, s: clamp(1.4 + Math.abs(to - now) * 0.15, 1.6, 6) }; this.grip = null; return true;
   }
   slide(dt) { const g = this.glide; if (!g) return; if (this.flight || this.stand || this.keys.size || !this.pivot && !this.mark) { this.glide = null; return; } g.t += dt / g.s; const k = clamp(g.t), q = g.from + (g.to - g.from) * k * k * k * (k * (6 * k - 15) + 10); if (this.pivot) { this.goal = this.L = q; if (g.tilt) this.swing(blend(this.n, g.tilt, 1 - Math.exp(-dt * 2.6 * ease(0.1, 0.6, k)))); } else this.mark.goal = this.mark.L = q; if (k >= 1) this.glide = null; }
@@ -186,18 +190,25 @@ export class Roam {
   }
   aimPoint(S) { this.mark = { S, k: [0, 0, 0], near: 120 * PC_KM }; const m = this.mark; m.goal = m.L = Math.log(len(this.from(m))); if (this.host && len(add(S, this.host.G, -1)) < this.host.r * 1.2) this.anchor(S); }
   /** Where the line of sight through a spot on the screen meets the disc of the galaxy at hand. */
-  plane(x, y) { const H = this.host, P = this.P, k = this.cam.focal, ray = unit(add(add(this.look, this.right, (x - innerWidth / 2) / k), this.up, (innerHeight / 2 - y) / k)), t = dot(add(H.G, P, -1), H.n) / dot(ray, H.n), hit = t > 0 && add(P, ray, t); return hit && len(add(hit, H.G, -1)) < H.r * 0.92 ? hit : null; }
+  plane(x, y, loose) { const H = this.host, P = this.P, k = this.cam.focal, ray = unit(add(add(this.look, this.right, (x - innerWidth / 2) / k), this.up, (innerHeight / 2 - y) / k)), t = dot(add(H.G, P, -1), H.n) / dot(ray, H.n), hit = t > 0 && add(P, ray, t); if (hit && len(add(hit, H.G, -1)) < H.r * 0.92) return hit; if (!loose) return null;
+    // Beside the disc: the part of its edge nearest to that line of sight.
+    const d = add(H.G, P, -1), q = add(P, ray, Math.max(0, dot(d, ray))), e = add(q, H.G, -1), flat = add(e, H.n, -dot(e, H.n)); return rein(add(H.G, flat), H.G, H.r * 0.85); }
+  /** Right at the border of the screen. */
+  fringe(x, y) { return Math.min(x, y, innerWidth - x, innerHeight - y) < Math.min(innerWidth, innerHeight) * 0.06; }
+  /** How far from its middle, in pixels, a thing this large still counts as pointed at. */
+  hug(px) { return Math.max(26, px + clamp(px * 1.3, 0, 160)); }
   /** Nothing chosen: draw back from the point ahead. */
   back() { const f = this.focus, l = Math.max(1, this.reach); this.mark = f && f.show > 0.3 && !f.flat && len(this.from(this.place(f.o))) < l * 3 ? { o: f.o, v: f.visit, near: f.visit.unit * 1.5, back: true } : { S: this.P.map((v, i) => v + this.look[i] * l / PC_KM), k: [0, 0, 0], near: 1, back: true }; const m = this.mark; m.goal = m.L = Math.log(Math.max(1, len(this.from(m.o ? this.place(m.o) : m)))); }
   /** The thing under the cursor, or failing that the nearest to it: there is always something to go to. */
   under_(x, y) {
     const P = this.cam.P, f = this.focus, C = this.cosmos, far = this.cam.focal, seat = o => { const p = this.place(o), s = this.spotOf(p), l = len(this.from(p)), u = visitOf(o, this.ctx()).unit; return { gap: s ? Math.hypot(s[0] - x, s[1] - y) : 1e9, px: u / l * far }; };
-    const told = this.named?.(x, y), deep = this.within(P), over = this.host && deep < 0.6 && len(add(P, this.host.G, -1)) < this.host.r * 2.2; if (over) { const p = this.plane(x, y); if (p) return { point: p }; }
-    for (const o of [this.pivot, f && f.show > 0.3 ? f.o : null]) if (o && !(this.host?.o === o && (over || deep > 0))) { const q = seat(o); if (q.gap < Math.max(26, q.px * (f?.flat ? 1 : 1.15))) { const r = told && told !== o && seat(told); return r && r.gap < Math.max(14, r.px) && r.gap < q.gap - 8 ? told : o; } if (o === this.pivot && q.px > 60 && !told) return 'stay'; }
+    const told = this.named?.(x, y), deep = this.within(P), over = this.host && deep < 0.6 && len(add(P, this.host.G, -1)) < this.host.r * 2.2; if (over) { const p = this.plane(x, y) ?? (this.fringe(x, y) ? null : this.plane(x, y, true)); if (p) return { point: p }; }
+    // What one is looking at keeps the zoom a good way past its edge. Only at the very border of the screen does the way lead elsewhere.
+    const border = this.fringe(x, y), held = this.pivot ?? this.mark?.o; for (const o of new Set([held, f && f.show > 0.3 ? f.o : null])) if (o && !(this.host?.o === o && (over || deep > 0))) { const q = seat(o), near = Math.max(26, q.px * (f?.flat ? 1 : 1.15)), loose = q.gap >= near; if (q.gap < (o === held && !border ? this.hug(q.px) : near)) { if (loose && told && told !== o) { const r = seat(told); if (r.gap < Math.max(9, r.px)) return told; } if (loose) return o; const r = told && told !== o && seat(told); return r && r.gap < Math.max(14, r.px) && r.gap < q.gap - 8 ? told : o; } if (o === this.pivot && q.px > 60 && !told && !border) return 'stay'; }
     if (told) return told;
     // The Milky Way from outside: the very spot on its disc.
     const mid = add(P, MILKY.at, -1), away = len(mid), high = dot(mid, AXES.UP), ray = unit(add(add(this.look, this.right, (x - innerWidth / 2) / far), this.up, (innerHeight / 2 - y) / far));
-    if (here.ours && (away > MILKY.r * 1.2 || Math.abs(high) > 1200)) { const s = this.spot([...MILKY.at]), t = -high / dot(ray, AXES.UP), hit = t > 0 && add(P, ray, t), on = hit && len(add(hit, MILKY.at, -1)) < MILKY.r * 0.95; if (on && MILKY.r / away * far > 14) return { point: hit }; if (s && Math.hypot(s[0] - x, s[1] - y) < Math.max(22, MILKY.r / away * far * 0.7)) return { point: [...MILKY.at] }; }
+    if (here.ours && (away > MILKY.r * 1.2 || Math.abs(high) > 1200)) { const s = this.spot([...MILKY.at]), t = -high / dot(ray, AXES.UP), hit = t > 0 && add(P, ray, t), on = hit && len(add(hit, MILKY.at, -1)) < MILKY.r * 0.95; if (on && MILKY.r / away * far > 14) return { point: hit }; if (s && Math.hypot(s[0] - x, s[1] - y) < (border ? Math.max(22, MILKY.r / away * far * 0.7) : this.hug(MILKY.r / away * far))) return { point: hit && !on ? rein(hit, MILKY.at, MILKY.r * 0.85) : [...MILKY.at] }; }
     for (const r of [18, 60, 200]) { const o = this.pick(x, y, r); if (o) return o; }
     if (len(P) > 1.1 * RIM) {      // from outside: the universe under the cursor, or the one nearest to it
       const M = C.many; let best = null, least = 1e9; for (const o of M.list ?? []) { const c = M.place(o), d = add(c, P, -1), l = len(d), z = dot(d, ray); if (z <= 0) continue; const off = Math.max(0, Math.acos(clamp(z / l, -1, 1)) - Math.asin(Math.min(1, M.size(o) / l))), w = off * 20 + Math.log(l / RIM) * 0.05; if (w < least) { least = w; best = c; } } if (best) return { point: best, world: true };
@@ -233,15 +244,31 @@ export class Roam {
     else if (v.open.axis && flat) { const s = Math.sign(dot(n, v.open.axis)) || 1, c = dot(n, v.open.axis) * s; if (c < 0.5) to = blend(n, v.open.axis.map(x => x * s), 0.45); }
     const far = Math.max(1, this.pivot ? Math.exp(this.L) : this.reach), was = this.pivot || this.stand ? (() => { const q = this.place(this.pivot ?? this.stand.o), d = this.from(q), w = len(d); return { S: [...q.S], k: [...q.k], w: w / PC_KM, n: d.map(x => x / w) }; })() : { S: this.P.map((x, i) => x + this.look[i] * far / PC_KM), k: [0, 0, 0], w: far / PC_KM, n: this.look.map(x => -x) }; this.left = this.pivot ?? this.stand?.o;
     this.mark = null; this.grip = null; this.stand = null; this.pivot = null; this.path = false; this.first = null; this.nod = 0; this.flight = { o, v, t: 0, s: ms / 1000, l: Math.log(l), to: Math.log(arrive), n, n1: to, look: [...this.look], up: [...this.up] }; this.v = [0, 0, 0];
-    // Out of one galaxy and into another: every level on the way is shown, going out and coming in.
-    if (ms > 1500 && was) { const D = len(add(was.S, p.S, -1)); if (D > 1.5e5 && was.w < D * 0.2) this.flight.tour = { ...was, D, from: farOf(this.left), host: this.host }; } return true;
+    // Out, across and in again, whether to the next planet or the next galaxy: every level on the way is shown. Only what one already looks down on, or looks out from, is gone to straight.
+    if (ms > 1500 && was) { const D = len(gulf(was, p)) / PC_KM; if (was.w < D * 1.4 && arrive / PC_KM < D * 1.4) this.flight.tour = { ...was, D, from: farOf(this.left), host: this.host }; } return true;
+  }
+  /** Straight out of this universe, through every level, until it hangs among the others. Resolves out there; whoever asked then says what comes next. */
+  leave() {
+    const far = Math.max(1, this.pivot ? Math.exp(this.L) : this.reach), o = this.pivot ?? this.stand?.o; if (this.stand) this.lensGoal = 1; let from;
+    if (o) { const q = this.place(o), d = this.from(q), w = len(d); from = { S: [...q.S], k: [...q.k], w: w / PC_KM, n: d.map(x => x / w) }; } else from = { S: this.P.map((x, i) => x + this.look[i] * far / PC_KM), k: [0, 0, 0], w: far / PC_KM, n: this.look.map(x => -x) };
+    const tip = this.host ? this.host.n : AXES.UP, out = unit(add(tip.map(x => x * (Math.sign(dot(tip, from.n)) || 1)), from.n, 0.7)), long = Math.max(0, Math.log(OUTSIDE / from.w));
+    Object.assign(this, { mark: null, grip: null, stand: null, pivot: null, flight: null, dipping: null, glide: null, path: false, first: null, nod: 0, v: [0, 0, 0] });
+    return new Promise(done => { this.exit = { ...from, o, out, look: [...this.look], t: 0, s: clamp(1.4 + long * 0.095, 1.6, 5.6), long, done }; });
+  }
+  depart(X, dt) {
+    X.t = Math.min(X.s, X.t + dt * (X.rush ?? 1)); const t = X.t / X.s, k = t * t * (3 - 2 * t), w = X.w * Math.exp(X.long * k), n = blend(X.n, X.out, ease(Math.log(30), Math.log(3e4), Math.log(w))), mid = 1 - ease(0.4 * RIM, 3 * RIM, w);
+    // While still close, the thing left behind may be moving.
+    if (X.o && w < 0.01) X.k = [...this.place(X.o).k]; this.put({ S: X.S.map(v => v * mid), k: X.k }, n.map(x => x * w * PC_KM)); this.reach = w * PC_KM; this.w = w;
+    this.look = blend(X.look, n.map(x => -x), ease(0, 0.16, t)); this.up = square(this.up, this.look); this.findNear(dt); if (t >= 1 && X.done) { X.done(); X.done = null; }
   }
   tour(F, dt) {
-    const T = F.tour, p = this.place(F.o); if (!T.way) { T.way = voyage(T.w, Math.exp(F.to) / PC_KM, T.D); F.s = clamp(3.5 + T.way.long * 0.075, 6, 11.5); T.line = unit(add(p.S, T.S, -1)); const flank = o => unit(square(o, T.line)); T.out = flank(unit(add(add(AXES.UP.map(x => x * 0.8), AXES.MID, -0.5), AXES.TURN, 0.25))); const ax = this.host && farOf(F.o) ? this.host.n : F.v.scene === 'galaxy' ? F.v.open.axis : null; T.face = ax ? unit(add(ax.map(x => x * (Math.sign(dot(ax, T.out)) || 1) * 0.8), T.out, 0.6)) : T.out; T.L = Math.log(T.w); }
+    const T = F.tour, p = this.place(F.o); if (!T.way) { T.way = voyage(T.w, Math.exp(F.to) / PC_KM, T.D); T.near = T.D <= 1.5e5; F.s = T.near ? clamp(2.6 + T.way.long * 0.085, 4.6, 8.5) : clamp(3.5 + T.way.long * 0.075, 6, 11.5); T.line = unit(gulf(T, p)); const flank = o => unit(square(o, T.line)); T.out = flank(unit(add(add(AXES.UP.map(x => x * 0.8), AXES.MID, -0.5), AXES.TURN, 0.25))); const ax = this.host && farOf(F.o) ? this.host.n : F.v.scene === 'galaxy' ? F.v.open.axis : null; T.face = ax ? unit(add(ax.map(x => x * (Math.sign(dot(ax, T.out)) || 1) * 0.8), T.out, 0.6)) : T.out; T.L = Math.log(T.w); if (T.near) { const side = square(T.n, T.line), l = len(side); const seen = l > 0.25 ? unit(side) : flank(ECLIPTIC); T.out = T.face = flank(add(seen, ECLIPTIC, 0.8 * (Math.sign(dot(seen, ECLIPTIC)) || 1))); T.top = Math.log(Math.max(T.w, T.D * 0.6)); } }
     F.t += dt * (F.rush ?? 1); const t = clamp(F.t / F.s), e = 0.09, k = t < e ? t * t / (2 * e * (1 - e)) : t > 1 - e ? 1 - (1 - t) ** 2 / (2 * e * (1 - e)) : (t - e / 2) / (1 - e), q = T.way.at(k), l = Math.log(q.w), lo = Math.log(T.w), hi = Math.log(Math.exp(F.to) / PC_KM);
     // Never edge on, never flat: over the galaxy one leaves, beside the line between the two, then over the one arrived in.
-    const n = q.up ? blend(T.n, T.out, ease(Math.max(lo, Math.log(30)), Math.max(lo + 1, Math.log(3e4)), l)) : l > Math.log(1.5e5) ? blend(T.out, T.face, 1 - ease(Math.log(1.5e5), Math.log(3e6), l)) : blend(F.n1, T.face, ease(Math.max(hi, Math.log(3)), Math.max(hi + 1, Math.log(1.2e4)), l)); this.w = q.w;
-    if (q.a < q.b) this.put({ S: T.S.map((v, i) => v + T.line[i] * q.a), k: T.k }, n.map(x => x * q.w * PC_KM)); else this.put({ S: p.S.map((v, i) => v - T.line[i] * q.b), k: p.k }, n.map(x => x * q.w * PC_KM)); if (q.b < 1e-3) this.clear(F.o);
+    const n = T.near ? q.up ? blend(T.n, T.out, ease(lo + (T.top - lo) * 0.3, T.top, l)) : blend(F.n1, T.face, ease(hi + (T.top - hi) * 0.3, T.top, l)) : q.up ? blend(T.n, T.out, ease(Math.max(lo, Math.log(30)), Math.max(lo + 1, Math.log(3e4)), l)) : l > Math.log(1.5e5) ? blend(T.out, T.face, 1 - ease(Math.log(1.5e5), Math.log(3e6), l)) : blend(F.n1, T.face, ease(Math.max(hi, Math.log(3)), Math.max(hi + 1, Math.log(1.2e4)), l)); this.w = q.w;
+    // Both ends may be moving, so the way between them is measured afresh. Short distances are kept in kilometers, or they would be too coarse.
+    if (this.left && T.near && len(add(T.S, p.S, -1)) < 1) T.k = [...this.place(this.left).k]; const way = gulf(T, p), first = q.a < q.b, km = way.map(v => first ? v * q.a / T.D : -v * q.b / T.D), base = first ? T : p, d_ = n.map(x => x * q.w * PC_KM);
+    this.put(q.w * PC_KM > 3e15 ? { S: base.S.map((v, i) => v + km[i] / PC_KM), k: base.k } : { S: base.S, k: add(base.k, km) }, d_); if (q.b < 1e-3) this.clear(F.o);
     this.look = blend(F.look, n.map(x => -x), ease(0, 0.1, t)); this.up = square(this.up, this.look);
     if (t >= 1) { this.hold(p.S, F.o.body ?? F.o.mate ?? F.v.open.body ?? null); this.flight = null; Object.assign(this, { pivot: F.o, thing: F.v, size: F.v.unit, n, L: F.to, goal: F.to, shift: [0, 0, 0], flat: 0 }); this.onArrive?.(F.o); }
   }
@@ -261,6 +288,7 @@ export class Roam {
   step(dt, held) {
     this.slide(dt); this.focus?.visit.system?.update(this.time()); this.thing?.system?.update?.(this.time()); this.ride();
     this.lens += ((this.lensGoal ?? 1) - this.lens) * (1 - Math.exp(-dt * 8)); const F = this.flight;
+    if (this.exit) { this.depart(this.exit, dt); return; }
     if (F?.tour) this.tour(F, dt);
     else if (F) {
       F.t += dt; const t = clamp(F.t / F.s), k = t * t * t * (t * (6 * t - 15) + 10), p = this.place(F.o), n = blend(F.n, F.n1, ease(0.45, 1, k)), l = Math.exp(F.l + (F.to - F.l) * k); this.put(p, n.map(x => x * l)); this.clear(F.o);
@@ -345,7 +373,7 @@ export class Roam {
     }
     // How much room there is, for the speed.
     let room = this.gapPc * PC_KM; if (f && !f.flat) { const s = f.visit.system, S = f.S, d = len(this.from({ S, k: [0, 0, 0] })), R = f.visit.scene === 'world' ? s.star.km : f.visit.unit; room = Math.min(room, Math.max(d - R, R * 0.01)); for (const b of s?.bodies ?? []) { const l = len(this.from({ S, k: b.p })) - b.km; if (b.rings && l < b.km * 30) room = Math.min(room, Math.max(0.018, Rubble.over(b, this.from({ S, k: b.p })).gap)); if (l < room) room = Math.max(l, b.lump || b.kind === 'air' && b.map !== 'earth' ? b.km * 0.0006 : 0.002); } } this.room = Math.max(0.018, room);
-    if (f && !this.pivot && !this.flight && !this.stand && !this.mark) { const b = f.visit.open.body ?? null, d = b && len(this.from({ S: f.S, k: b.p })); const B = b && d < b.km * 60 ? b : null; if ((this.body !== B) && len(this.from({ S: f.S, k: [0, 0, 0] })) < 3e15) this.hold(f.S, B); }
+    if (f && !this.pivot && !this.flight && !this.stand && !this.mark && !this.exit) { const b = f.visit.open.body ?? null, d = b && len(this.from({ S: f.S, k: b.p })); const B = b && d < b.km * 60 ? b : null; if ((this.body !== B) && len(this.from({ S: f.S, k: [0, 0, 0] })) < 3e15) this.hold(f.S, B); }
   }
   async settle() { this.wait = 0; this.wanted = null; this.findNear(0); await this.loading; }
   /** Open the scene for whatever is near. */

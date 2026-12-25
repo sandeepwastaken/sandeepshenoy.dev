@@ -1,15 +1,16 @@
 // What a thing is, in plain words and numbers, and how to get to it.
+import { auroraOf, auroraSay } from './lights.js?v=3367d80ee9';
 import { lively, passOf } from './small.js?v=cc60246053';
 import { leanOf, poleOfAll, ownFrame } from './wonders.js?v=b7e18dd681';
 import { describe, blackbody, colorWord, PC_KM, PC_LY } from './physics.js?v=6eb61a9070';
 import { poleOf } from './galaxy.js?v=20a4162c5f';
-import { solarSystem, otherSystem, drawFamily } from './system.js?v=db3936bdf3';
-import { remnantFamily } from './remnants.js?v=49a600061a';
+import { solarSystem, otherSystem, drawFamily } from './system.js?v=1fc1ae47b4';
+import { remnantFamily } from './remnants.js?v=8fdc3e1c7d';
 import { matesOf, drawMates } from './mates.js?v=0f56e19774';
 import { blanetsOf, slowed } from './blanets.js?v=2c7582d04c';
-import { forecast, warmth } from './storm.js?v=9cab67f6b1';
-import { seedOf, comoving } from './identify.js?v=1088a0ca9c';
-import { mealOf, MEALS } from './hearts.js?v=60aca8c0bb';
+import { forecast, warmth } from './storm.js?v=5ea90b7747';
+import { seedOf, comoving } from './identify.js?v=c97d9b8c9a';
+import { mealOf, MEALS } from './hearts.js?v=e163fc4988';
 
 const AU = 1.495979e8, LY = 9.4607e12;
 const big = (v, d = 3) => v >= 1e15 ? `${+(v / 1e15).toPrecision(d)} quadrillion` : v >= 1e12 ? `${+(v / 1e12).toPrecision(d)} trillion` : v >= 1e9 ? `${+(v / 1e9).toPrecision(d)} billion` : v >= 1e6 ? `${+(v / 1e6).toPrecision(d)} million` : (+v.toPrecision(d)).toLocaleString('en-US', { maximumFractionDigits: v < 10 ? 2 : v < 100 ? 1 : 0 });
@@ -166,7 +167,7 @@ function plainGround(b, system, ctx) {
   }
   const crowded = system.young && [['These orbits', 'will not last', 'too close together: let time run and see']];
   return { ...base, kind: `${{ earth: 'Earth-like world', ocean: 'Water world' }[b.sort] ?? (system.drawn ? 'Imagined planet' : 'Planet of another star')}${b.sort && system.drawn ? ', imagined' : ''}`, lead: system.owner?.endless ? 'A world of an unlisted star. It is imagined, but everything about it is possible.' : system.drawn ? 'Nobody has searched this star well enough to know. This is one family the statistics allow.' : `Found in ${b.year}${b.how ? ` by ${{ Transit: 'watching its star dim as it passed', 'Radial Velocity': 'the way it tugs its star', Imaging: 'photographing it beside its star', Microlensing: 'the way its gravity bent a farther star’s light', Astrometry: 'the way its star sways' }[b.how] ?? b.how.toLowerCase()}` : ''}.`,
-    stats: [...(crowded || []), ['Size', `${b.guess ? '≈ ' : ''}${big(b.R, 2)} × Earth`, b.guess && !system.drawn ? 'estimated from its mass' : ''], ...(b.mass ? [['Weighs', `${system.drawn ? '≈ ' : ''}${big(b.mass, 2)} ${b.mass > 0.99 && b.mass < 1.01 ? 'Earth' : 'Earths'}`]] : []), ['Year', span(b.P)], ['Orbit', distance(b.a * AU), b.a < 0.38 ? 'inside where Mercury would be' : ''], ['Warmth', `≈ ${big(b.T - 273, 2).replace('-', '−')} °C`, b.T > 1300 ? 'hot enough to melt rock' : b.T > 240 && b.T < 320 ? 'water could be liquid, given the right air' : 'if it had no air'], ...moonStat(system, b), ...(b.crust?.lush ? [['Plants', `cover ${Math.round(b.crust.lush * 100)}% of it`, 'seas and all, imagined']] : []), ...(b.ringed ? [['Rings', { broad: 'broad and bright', hoops: 'a few narrow hoops', dusty: 'faint dust' }[b.ringed], b.suspected ? 'astronomers suspect it has some' : 'imagined']] : [])],
+    stats: [...(crowded || []), ['Size', `${b.guess ? '≈ ' : ''}${big(b.R, 2)} × Earth`, b.guess && !system.drawn ? 'estimated from its mass' : ''], ...(b.mass ? [['Weighs', `${system.drawn ? '≈ ' : ''}${big(b.mass, 2)} ${b.mass > 0.99 && b.mass < 1.01 ? 'Earth' : 'Earths'}`]] : []), ['Year', span(b.P)], ['Orbit', distance(b.a * AU), b.a < 0.38 ? 'inside where Mercury would be' : ''], ['Warmth', `≈ ${big(b.T - 273, 2).replace('-', '−')} °C`, b.T > 1300 ? 'hot enough to melt rock' : b.T > 240 && b.T < 320 ? 'water could be liquid, given the right air' : 'if it had no air'], ...moonStat(system, b), ...(auroraOf(b, system) ? [['Auroras', auroraSay(b), 'imagined, round its magnetic poles']] : []), ...(b.crust?.lush ? [['Plants', `cover ${Math.round(b.crust.lush * 100)}% of it`, `${b.crust.hue ? `${b.crust.hue}, to suit ${b.crust.light}; ` : 'seas and all, '}imagined`]] : []), ...(b.ringed ? [['Rings', { broad: 'broad and bright', hoops: 'a few narrow hoops', dusty: 'faint dust' }[b.ringed], b.suspected ? 'astronomers suspect it has some' : 'imagined']] : [])],
     made: `${system.drawn ? 'Drawn from how often surveys find planets of each size, spacing and order around stars like this one' : 'Its orbit is measured, though not how it is turned on the sky'}. It is ${b.say}; its face is simulated.` };
 }
 

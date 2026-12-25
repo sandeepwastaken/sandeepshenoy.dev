@@ -5,12 +5,13 @@ import { strip } from './rings.js?v=c41b25456b';
 import { compileAll, bind } from './gpu.js?v=4347bdabb9';
 import { cross, unit, wrap } from './engine.js?v=8dbc65ad37';
 import { blackbody } from './physics.js?v=6eb61a9070';
-import { Glow } from './glow.js?v=172687e044';
+import { Aurora } from './aurora.js?v=131d66dafc';
+import { Glow } from './glow.js?v=5a17db89cd';
 import { Crafts } from './craft.js?v=3cdaffa34f';
 import { Tails, lively } from './small.js?v=cc60246053';
 import { Rubble } from './rubble.js?v=53f5847dbd';
 import { Relief } from './relief.js?v=239797cd0a';
-import { Storm, warmth, drift } from './storm.js?v=9cab67f6b1';
+import { Storm, warmth, drift } from './storm.js?v=5ea90b7747';
 import { make } from './cloud.js?v=7f94d7301a';
 import { LAND, AIR, TILES } from './land.js?v=da226080be';
 
@@ -375,7 +376,7 @@ function airOf(b) {
 export class Worlds {
   static create(e) { return e.worlds ??= compileAll(e.gl, { pass: [VS, FS], path: [PATH_VS, PATH_FS] }).then(p => new Worlds(e, p)); }
   constructor(e, p) {
-    Object.assign(this, { e, make }, p); this.maps = new Map(); this.marks = []; this.tails = new Tails(e); this.crafts = new Crafts(e); this.glow = new Glow(e); this.relief = new Relief(e, this); this.rubble = new Rubble(e, this.relief); this.storm = new Storm(e, this);
+    Object.assign(this, { e, make }, p); this.maps = new Map(); this.marks = []; this.tails = new Tails(e); this.crafts = new Crafts(e); this.glow = new Glow(e); this.lights = new Aurora(e); this.relief = new Relief(e, this); this.rubble = new Rubble(e, this.relief); this.storm = new Storm(e, this);
     const gl = e.gl; this.white = e.picture(1, 1, new Uint8Array([255, 255, 255, 255])); this.level = e.picture(1, 1, new Uint8Array([128, 128, 128, 255]));
     this.line = gl.createBuffer(); this.lineVao = gl.createVertexArray();
     gl.bindVertexArray(this.lineVao); gl.bindBuffer(gl.ARRAY_BUFFER, this.line); gl.bufferData(gl.ARRAY_BUFFER, 161 * 12, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); this.dots = gl.createBuffer(); this.dotVao = gl.createVertexArray(); gl.bindVertexArray(this.dotVao); gl.bindBuffer(gl.ARRAY_BUFFER, this.dots); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null);
@@ -523,8 +524,10 @@ export class Worlds {
       { const c = b.crust; gl.uniform3fv(u.uDeep, c?.deep ?? [0.006, 0.018, 0.046]); gl.uniform3fv(u.uShelf, c?.shelf ?? [0.045, 0.24, 0.25]); gl.uniform3fv(u.uSand, sandOf(b)); }
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       const near = low ? () => { this.relief.grow(b, cam, sys, { sun, seen: show }); gl.bindVertexArray(e.none); } : null;
+      // Far above the weather, so that clouds pass before it when seen from below.
+      if (!point && px > 12 * e.dpr && !e.plain) { this.lights.draw(b, sys, d.map(v => v / b.km), sun, cam, show, low ? this.relief.far.tex : null); gl.bindVertexArray(e.none); }
       if (!(rises > 0)) near?.(); else this.storm.draw(b, cam, sys, { near, sun, seen: show, much: rises, T, ground: low > 0, lit: b.map === 'earth' ? 1.3 : b.crust ? 1.2 : 1.08 });
-      if (b.stats && px > 12 * e.dpr && !e.plain && (b.map === 'earth' || b.name === 'Io' || b.name === 'Enceladus')) { const f = d.map(v => v / b.km); if (b.map === 'earth') this.glow.aurora(b, f, sun, cam, show * Math.min(1, alt / 0.03)); else if (alt > 0.02) this.glow.erupt(b, f, sun, cam, show); gl.bindVertexArray(e.none); }
+      if (b.stats && px > 12 * e.dpr && !e.plain && (b.name === 'Io' || b.name === 'Enceladus')) { const f = d.map(v => v / b.km); if (alt > 0.02) this.glow.erupt(b, f, sun, cam, show); gl.bindVertexArray(e.none); }
       if (b.name === 'Earth' && b.map === 'earth' && cam.sats && !e.plain) { this.crafts.swarm(d, sun, cam, sys.now ?? sys.ms, show * Math.min(1, Math.max(0, (90 - alt) / 60)) * Math.min(1, alt / 0.03)); gl.bindVertexArray(e.none); }
     }
     for (const { b, d } of list) if (b?.rings && b.ringSlot?.bytes && !b.hidden) { const home = Math.hypot(...b.p); this.rubble.draw(b, d.map(v => -v), cam, b.p.map(v => -v / home), b === target ? 1 : show); gl.bindVertexArray(e.none); }
