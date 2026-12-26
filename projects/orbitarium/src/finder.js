@@ -2,13 +2,13 @@
 // after that the unlisted stars and galaxies are grown and looked over, thousands a second, until enough of them fit.
 import { describe, colorWord } from './physics.js?v=6eb61a9070';
 import { comoving } from './identify.js?v=c97d9b8c9a';
-import { familyOf, blanetFamily, isDyed, seedFor, isQuasar, eaten, feeding } from './visit.js?v=7b617afb7d';
-import { drawFamily } from './system.js?v=52013b6204';
+import { familyOf, blanetFamily, isDyed, seedFor, isQuasar, eaten, feeding } from './visit.js?v=18bd219558';
+import { drawFamily } from './system.js?v=e6a75e93cb';
 import { drawMates } from './mates.js?v=0472c34139';
-import { hasKnown, outline, REMNANTS, EVERY } from './remnants.js?v=d0347a35e4';
-import { star, hole, dark, nebulae, oddity, AXES, STARS, HOLES, ODDITIES } from './endless.js?v=08c195afa0';
+import { hasKnown, outline, REMNANTS, EVERY } from './remnants.js?v=4d8b0b58fe';
+import { star, hole, dark, nebulae, oddity, AXES, STARS, HOLES, ODDITIES } from './endless.js?v=130c3c3abf';
 
-import { chemTags } from './chem.js?v=ed27d29489';
+import { chemTags } from './chem.js?v=5c4b3de096';
 import { here } from './universe.js?v=0aa567a5f6';
 
 const LY = 3.26156, EARTHS = v => `${+v.toPrecision(2)} × Earth`, big = v => v >= 1e9 ? `${+(v / 1e9).toPrecision(2)} billion` : v >= 1e6 ? `${+(v / 1e6).toPrecision(2)} million` : (+v.toPrecision(2)).toLocaleString('en-US');

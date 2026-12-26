@@ -1,7 +1,7 @@
 // Moons of other stars' planets. None is surely known yet, so they are drawn from what our own giants keep, from how
 // moons form (Canup & Ward 2006), and from how far out a planet can hold on to one (Domingos+ 2006). Also the
 // lumpy shapes of the small ones: below a few hundred kilometers rock is stronger than its own weight, and stays as it broke.
-import { rockyChem } from './chem.js?v=ed27d29489';
+import { rockyChem } from './chem.js?v=5c4b3de096';
 import { rng, cross, unit } from './engine.js?v=86b263817c';
 
 const AU = 149597870.7, EARTH_KM = 6371;

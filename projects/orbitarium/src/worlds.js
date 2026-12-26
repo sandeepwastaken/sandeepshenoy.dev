@@ -1,6 +1,6 @@
 // Planets, moons and the star they share, at their true places and sizes, lit from where the star
 // really is. Used on its own when a world is the destination, and by star.js for what circles it.
-import { lumpShape } from './moons.js?v=8f382c5a22';
+import { lumpShape } from './moons.js?v=58e4c67e69';
 import { strip } from './rings.js?v=504649a3fc';
 import { compileAll, bind } from './gpu.js?v=4347bdabb9';
 import { cross, unit, wrap } from './engine.js?v=86b263817c';
@@ -9,9 +9,10 @@ import { Aurora } from './aurora.js?v=185597d465';
 import { Glow } from './glow.js?v=43dc470fb7';
 import { Crafts } from './craft.js?v=a9b633e64e';
 import { Tails, lively } from './small.js?v=d264472de8';
-import { Rubble } from './rubble.js?v=ae568794e9';
+import { Rubble } from './rubble.js?v=6e1d0ffa8b';
+import { Boil, SPAN } from './boil.js?v=cdedff40bf';
 import { Relief } from './relief.js?v=2adc07f420';
-import { Storm, warmth, drift } from './storm.js?v=f33724f7c7';
+import { Storm, warmth, drift } from './storm.js?v=b9d2c9ab5a';
 import { make } from './cloud.js?v=7f94d7301a';
 import { LAND, AIR, TILES } from './land.js?v=9943d122e7';
 
@@ -44,7 +45,18 @@ uniform sampler2DArray uPhotoC, uPhotoN; uniform vec4 uPhoto, uCastX, uCastY, uC
 uniform vec3 uSun2, uLight2;      // a second sun, where there is one
 vec2 polar(vec3 q) { return vec2(atan(q.y, q.x) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(q.z, -1.0, 1.0)) / PI); }
 float hash1(float n) { n = fract(n * 0.1031); n *= n + 33.33; return fract(n * (n + n)); }
+float inland = 0.0;      // how much of what is seen here is dry land
 float ripple(float x) { float i = floor(x), t = x - i; return mix(hash1(i), hash1(i + 1.0), t * t * (3.0 - 2.0 * t)); }
+// A boiling sea, close by, stands up in domes, rings and spurts (boil.js), and what is in front hides what is behind. at: where the view meets flat water;
+// run: how far along the ground it moves for each meter it sinks. Back: slope, froth, how pale; far off all of it settles to its own average.
+const vec3 SETTLED = vec3(0.0, 0.29, 0.46);
+vec4 boiling(vec2 at, vec2 run, float pix, float tile, float seen, out float high) {
+  float l = max(0.0, log2(pix * 1024.0 / ${SPAN}.0)); vec2 q = at / ${SPAN}.0, go = run / ${SPAN}.0; high = 0.0;
+  if (seen > 0.0) { float top = 2.6, was = top, gap = top; vec2 a = q - go * top, b = a; for (int i = 1; i <= 32; i++) { float z = top - (top + 0.45) * float(i) / 32.0; vec2 c = q - go * z; float h = textureLod(uSkin, c, l).r * seen, g = z - h; if (g < 0.0) { float za = was, zb = z; for (int j = 0; j < 4; j++) { float zm = 0.5 * (za + zb); if (zm - textureLod(uSkin, q - go * zm, l).r * seen < 0.0) zb = zm; else za = zm; } b = q - go * 0.5 * (za + zb); high = 0.5 * (za + zb); break; } a = c; b = c; gap = g; was = z; } q = b; }
+  float st = exp2(l) / 1024.0; vec4 m = textureLod(uSkin, q, l); vec2 g = vec2(textureLod(uSkin, q + vec2(st, 0.0), l).r - textureLod(uSkin, q - vec2(st, 0.0), l).r, textureLod(uSkin, q + vec2(0.0, st), l).r - textureLod(uSkin, q - vec2(0.0, st), l).r) / (2.0 * st * ${SPAN}.0 * tile);
+  // A second, finer boil riding on the first.
+  float l2 = l + 2.6; vec2 q2 = mat2(0.8, 0.6, -0.6, 0.8) * q * 5.0 + 0.37; q2 = vec2(4.0 * q.x - 3.0 * q.y, 3.0 * q.x + 4.0 * q.y) + 0.37; vec4 m2 = textureLod(uSkin, q2, l2); float s2 = exp2(min(l2, 9.0)) / 1024.0; vec2 g2 = vec2(textureLod(uSkin, q2 + vec2(s2, 0.0), l2).r - textureLod(uSkin, q2 - vec2(s2, 0.0), l2).r, textureLod(uSkin, q2 + vec2(0.0, s2), l2).r - textureLod(uSkin, q2 - vec2(0.0, s2), l2).r) / (2.0 * s2 * ${SPAN}.0 * tile) ; g += vec2(4.0 * g2.x + 3.0 * g2.y, 4.0 * g2.y - 3.0 * g2.x) / 5.0 * 0.55;
+  return vec4(g, m.g + (m2.g - SETTLED.y) * (0.4 + 0.75 * m.g), m.b); }
 // Rings are countless separate ringlets. The strip holds the broad ones; between its points ever finer ones are grown,
 // each size only once it is wide enough to be seen.
 vec4 ringAt(float r, float wide) {
@@ -204,10 +216,9 @@ void main() {
         if (px < 0.0022) { float De = max(-E0 - fine_ * 0.0, 0.0), torn = textureLod(uWaves, place(pb, nb, db, share.x > 0.5 ? 0 : share.y > 0.5 ? 1 : 2, 3) * 3.0 + uTime * vec2(0.004, 0.006), max(0.0, log2(spread * TILE[3] * 1536.0))).b, reach = 0.0045 + 0.008 * rough_, ph = D / 0.0021 + t_ * 0.8 + 1.7 * ripple(De * 60.0 + rough_ * 9.0) + 2.2 * low, f = fract(ph), n_ = floor(ph), line = smoothstep(0.55, 0.96, f) * smoothstep(1.0, 0.97, f) * smoothstep(0.2, 0.75, hash1(n_ + 5.0) + 0.6 * torn + 0.4 * (low - 0.4));
           surf = smoothstep(reach, reach * 0.25, D) * line * (0.55 + 0.9 * torn) + smoothstep(0.0011, 0.0, D) * (0.55 + 0.6 * torn); surf *= smoothstep(0.0022, 0.0008, px); }
         else surf = smoothstep(0.004, 0.0, D) * 0.25 * smoothstep(0.02, 0.003, px);
-        // Boiling: bursts of bubbles come up everywhere, spread into froth and are torn apart by the next ones.
-        if (uBoil > 0.0) { int F = share.x > 0.5 ? 0 : share.y > 0.5 ? 1 : 2; float froth = 0.0, sum_ = 0.0; for (int i = 0; i < 3; i++) { int k = 3 + i; float l_ = log2(max(1.0, spread * TILE[k] * 1536.0)), on_ = smoothstep(8.0, 4.0, l_); if (on_ <= 0.0) continue; vec2 q = place(pb, nb, db, F, k); float a1 = textureLod(uScars, q * 3.0 + uTime * vec2(0.011, -0.007), max(0.0, l_)).a, a2 = textureLod(uScars, q * 5.0 - uTime * vec2(0.013, 0.009) + 0.37, max(0.0, l_)).a, beat = ripple(uTime * 0.9 + a1 * 17.0); froth += on_ * smoothstep(0.5, 0.72, 0.55 * a1 + 0.5 * a2 + 0.12 * beat); sum_ += on_; } surf = max(surf, sum_ > 0.0 ? 0.75 * froth / sum_ : 0.0); }
       }
     }
+    inland = 1.0 - wet;
     // Lava lies in the hollows, with a shore as crisp as water's.
     float melt = 0.0, rim = 0.0, pool = 0.0, shore_ = 0.0; if (uLava > 0.0) {
       pool = 0.5 * (textureLod(uSlopes, uv, max(lod, 1.0)).b + textureLod(uSlopes, uv, max(lod, 1.8)).b); float near_ = smoothstep(0.7, 0.2, spread * W / 6.2832), shore = pool - high * 2.6 * pool * (1.0 - pool), e = clamp(spread * W * 0.16, 0.02, 0.5);
@@ -266,6 +277,9 @@ void main() {
           sum += g * hold; if (k == 1 || k == 2) white += m.b * smoothstep(0.35, 0.7, wind + (k == 1 ? 0.1 : 0.0));
         }
         sum *= mix(1.0, smoothstep(0.0, 0.03, D), 0.75); tip += part * back(vec3(sum * sign(turn(pb, F).z), 0.0), F); a2 += part * left; foam += part * white; }
+      float froth = 0.0, crown = 0.0; if (uBoil > 0.0) seaC = mix(seaC, uDeep * 0.75, 0.85); vec3 welled = seaC; if (uBoil > 0.0) { int F = share.x > 0.5 ? 0 : share.y > 0.5 ? 1 : 2; vec4 B = vec4(0.0, 0.0, SETTLED.yz);
+        if (uBoil > 1.5) { float rise = dot(rd, uN), R_ = max(uPhoto.z, 1.0), tile = R_ / TILE[5]; vec2 q = place(pb, nb, db, F, 5), run = (place(normalize(pb + uFrame * (rd - uN * rise) / R_), nb, db + uFrame * (rd - uN * rise) / R_, F, 5) - q) / max(-rise, 0.11); float off = t * R_, near_ = smoothstep(900.0, 160.0, off); B = mix(B, boiling(q, run, spread * TILE[5], tile, uPhoto.z > 1.0 ? smoothstep(260.0, 90.0, off) : 0.0, crown), near_); }
+        froth = clamp(B.z * (1.0 + 1.5 * (textureLod(uHeat, place(pb, nb, db, F, 3) * 0.75, max(0.0, log2(spread * TILE[3] * 400.0))).r - 0.46)), 0.0, 1.0) * smoothstep(0.0, 0.0016, D); tip = tip * 0.6 + back(vec3(B.xy * sign(turn(pb, F).z), 0.0), F) * smoothstep(0.0, 0.0016, D); a2 += 0.012; welled = mix(seaC, seaC * 1.8 + 0.018, clamp(B.w, 0.0, 1.0)); }      // water full of small bubbles is paler
       vec3 wn = normalize(p - (tip * uFrame) * blow * 1.1), V = -rd, Hh = normalize(uSun + V); a2 = max(a2 * blow * blow * 0.5, 0.0016);
       float NoV = max(dot(wn, V), 0.03), NoL = max(dot(wn, uSun), 0.0) * smoothstep(-0.02, 0.03, up), NoH = max(dot(wn, Hh), 0.0), dd = NoH * NoH * (a2 - 1.0) + 1.0;
       float D = a2 / (PI * dd * dd), Vis = 0.5 / (NoL * sqrt(NoV * NoV * (1.0 - a2) + a2) + NoV * sqrt(NoL * NoL * (1.0 - a2) + a2) + 1e-5), F = 0.02 + 0.98 * pow(1.0 - max(dot(V, Hh), 0.0), 5.0), Fv = 0.02 + 0.98 * pow(1.0 - NoV, 5.0) / (1.0 + 18.0 * a2);
@@ -273,8 +287,8 @@ void main() {
       float crest = clamp(dot(tip * uFrame, uSun) * 1.6 + 1.0, 0.45, 2.2);
       vec3 mirror_ = skyLight * 1.5 + 0.12 * Tsun * day; float in_sea = sunk(uAlt); if (in_sea > 0.0 && Fv > 0.03) { vec3 T1, up_way = reflect(rd, normalize(mix(p, wn, 0.55))); mirror_ = mix(mirror_, airWithin(uAlt, max(dot(uN, up_way), 0.02), dot(uN, uSun), dot(up_way, uSun), -1.0, 6, T1), in_sea); }
       mirror_ = mix(mirror_, skyLight * (0.95 + 0.25 * (wind - 0.45)), gloom);
-      vec3 sea = seaC * 0.78 * crest * (day * sun * Tsun + skyLight) * (1.0 - Fv) + Fv * mirror_ + Tsun * sun * min(PI * D * Vis * F * NoL, 6.0) * 0.8;
-      sea = mix(sea, vec3(0.72) * (day * sun * Tsun + skyLight), clamp(foam * 0.8 + surf, 0.0, 0.92));
+      vec3 sea = welled * 0.78 * crest * (day * sun * Tsun + skyLight) * (1.0 - Fv) + Fv * mirror_ + Tsun * sun * min(PI * D * Vis * F * NoL, 6.0) * 0.8;
+      sea = mix(sea, vec3(0.72) * (day * sun * Tsun + skyLight), clamp(max(foam * 0.8 + surf, 0.0), 0.0, 0.92)); if (froth > 0.0) sea = mix(sea, vec3(0.94) * ((0.35 * day + 0.85 * max(dot(wn, uSun), 0.0)) * sun * Tsun + skyLight * (0.62 + 0.5 * clamp(crown, -0.4, 1.0))), froth * 0.95);
       sea += uNightly * (seaC * 3.0 + Fv * vec3(0.5, 0.6, 0.8)); lit = mix(lit, sea, wet);
     }
     if (uWater < 0.0) { float town = textureLod(uNight, uv, lod).r; lit += mix(vec3(1.0, 0.42, 0.1), vec3(1.0, 0.74, 0.42), smoothstep(0.5, 1.0, town)) * pow(town, 1.9) * smoothstep(0.02, -0.12, up) * mix(1.1, 2.6, smoothstep(0.5, 0.05, uAlt)) * smoothstep(0.0004, 0.006, uAlt); }
@@ -349,6 +363,21 @@ void main() {
       float off_ = length(rd - uSun), wide_ = max(uStarR, 0.0046); L1 += T1 * (3.2 * smoothstep(wide_ * 1.08 + uPixel, wide_ * 0.94, off_) + 0.55 * exp(-max(off_ - wide_, 0.0) / 0.012) + 0.12 * exp(-off_ / 0.06)) * smoothstep(-0.03, 0.0, dot(uN, uSun) + uStarR); left_ = mix(vec3(1.0), T1, in_air); g = mix(g, L1, in_air); veil_ = mix(veil_, 1.0 - dot(T1, vec3(0.333)), in_air); }
     col += (1.0 - cover) * g * uLit; a += (1.0 - cover) * veil_ * smoothstep(-0.3, 0.1, mu0);
   }
+  // Steam: it leaves the water where the boil is fiercest, climbs in wisps that lean with the wind, and thins out. Drawn as veils one behind another,
+  // standing up for whoever looks across the water, lying flat for whoever looks down on it.
+  if (uBoil > 1.5 && uPhoto.z > 1.0 && uRelief > 0.0) { float high = uAlt * uPhoto.z, near_ = smoothstep(1400.0, 250.0, high), rise = dot(rd, uN), flat_ = smoothstep(-0.1, -0.3, rise);
+    if (near_ > 0.0) {
+      vec3 nb = uFrame * uN, across = uFrame * (rd - uN * rise), A_ = abs(nb); int F = A_.x > A_.y && A_.x > A_.z ? 0 : A_.y > A_.z ? 1 : 2; vec2 way = normalize(turn(across, F).xy + 1e-5), aside = vec2(-way.y, way.x); float wall = texelFetch(uGround, ivec2(gl_FragCoord.xy), 0).r * uPhoto.z; if (wall <= 0.0) wall = 1e9; float T_ = 1.0, glow_ = 0.0, blaze = pow(max(dot(rd, uSun), 0.0), 6.0), sunlit = max(dot(uN, uSun), 0.0);
+      for (int i = 0; i < 12; i++) {
+        bool lying = i > 7; float w = lying ? flat_ : 1.0 - flat_; if (w <= 0.0) continue; float h, s_; if (lying) { h = 3.0 + 9.0 * float(i - 8); if (h > high) continue; s_ = (high - h) / max(-rise, 0.05); } else { s_ = 9.0 * exp2(float(i) * 1.12); h = high + rise * s_; } if (h < 0.0) continue; if (h > 110.0) continue;
+        vec3 db = across * (s_ / uPhoto.z); vec3 at_ = normalize(nb + db); vec2 q = place(at_, nb, db, F, 5); if (textureLod(uSlopes, polar(at_), 0.0).a > 0.5) continue;
+        float size_ = lying ? 0.13 : 0.3 / (1.0 + s_ * 0.0035), per = TILE[5] / uPhoto.z * size_, l_ = max(0.0, log2(max(s_, high * 0.7) * uPixel * per * 1024.0)), climb = h * per * 0.62 - uTime * 0.021, n_ = 0.0, n2 = 0.0;
+        for (int e = 0; e < 2; e++) { float much = lying ? 1.0 - float(e) : smoothstep(0.1, 0.9, e == 0 ? aside.x * aside.x : aside.y * aside.y); if (much <= 0.0) continue; vec2 c_ = lying ? q * size_ + uTime * vec2(0.012, 0.004) : e == 0 ? vec2(q.x * size_ + 0.3 * climb + float(i) * 0.37, climb + q.y * size_ * 0.21) : vec2(q.y * size_ + 0.3 * climb + float(i) * 0.37, climb + q.x * size_ * 0.21);
+          c_.x += 0.05 * (textureLod(uSkin, c_ * 0.4 + 0.3, l_).a - 0.5) * (1.0 + h * 0.05); n_ += much * (textureLod(uSkin, c_, l_).a * 0.55 + textureLod(uSkin, c_ * 0.31 + 0.17, l_).a * 0.45); n2 += much * (textureLod(uSkin, c_ + vec2(0.0, 0.035), l_ + 2.0).a * 0.55 + textureLod(uSkin, c_ * 0.31 + vec2(0.17, 0.181), l_ + 2.0).a * 0.45); }
+        n_ += 0.55 * (textureLod(uHeat, q * 0.0078 + 0.1, 5.0).r - 0.46) + 0.3 * (textureLod(uHeat, q.yx * 0.0234 + 0.4, 5.0).r - 0.46);      // it leaves some places thickly and others hardly at all
+        float d_ = smoothstep(0.6 + h * 0.004, 0.86 + h * 0.004, n_) * exp(-h / 26.0) * smoothstep(0.0, 4.0 + 0.014 * s_, h) * (lying ? 0.4 : 0.75) * w * smoothstep(5.0, 40.0, s_) * smoothstep(0.0, 12.0, wall - s_); glow_ += T_ * d_ * (0.6 + 2.4 * clamp(n_ - n2 + 0.12, 0.0, 0.3)); T_ *= 1.0 - d_; }
+      vec3 beam_ = uAir.w > 0.0 ? sunlight(dot(uN, uSun), 1.0) : vec3(1.0); vec3 light_ = mix(beam_, vec3(dot(beam_, vec3(0.333))), 0.55) * smoothstep(-0.06, 0.2, dot(uN, uSun)) * (0.3 + 0.45 * sunlit + 0.6 * blaze) + clamp(uAir.rgb, 0.0, 0.3) * sunlit * 0.8 + 0.003; float veil_ = (1.0 - T_) * near_ * (1.0 - 0.8 * inland); col = mix(col, light_ * uLit * 1.15 * glow_ / max(1.0 - T_, 1e-3), veil_); a = max(a, veil_);
+    } }
   if (uRings.y > 0.0) {
     vec3 O = (1.0 + uAlt) * uN; float den = dot(rd, uPole), tr = -uClose.x / (abs(den) < 1e-6 ? 1e-6 : den), apart = uClose.y > 0.0 ? smoothstep(-4.0, 5.2, log(max(tr * uClose.y, 1e-3))) : 1.0; vec3 k = O + rd * tr;
     // Seen from almost within its own sheet a ring is thinner than a point of the picture: it dims, where it would break into a flickering line.
@@ -538,16 +567,16 @@ export class Worlds {
       gl.uniform3fv(u.uSun2, two ?? [0, 0, 1]); gl.uniform3fv(u.uLight2, two ? [1, 1, 1].map(v => v * Math.min(1.4, bright)) : [0, 0, 0]);
       gl.uniform1f(u.uDetail, b.deep ? Math.min(1, Math.max(0, 1.6 - alt)) : 0);
       const scars = this.maps.get('scars')?.tex, slopes = b.slopeSlot?.tex;
-      const hilly = this.maps.get('hills')?.tex, sea = this.maps.get('waves')?.tex; gl.uniform1f(u.uWorn, hilly && scars && alt < 60 ? this.worn(b) : 0); bind(gl, this.pass, 'uHills', 8, hilly ?? this.level); bind(gl, this.pass, 'uWaves', 9, sea ?? this.level); bind(gl, this.pass, 'uSkin', 10, b.lava && this.maps.get('skin')?.tex || this.level);
+      const hilly = this.maps.get('hills')?.tex, sea = this.maps.get('waves')?.tex, boil_ = b.chem?.boil && hilly && alt * b.km < 12 ? (this.boil ??= new Boil(e)).now(hilly) : null; gl.useProgram(this.pass.p); gl.uniform1f(u.uWorn, hilly && scars && alt < 60 ? this.worn(b) : 0); bind(gl, this.pass, 'uHills', 8, hilly ?? this.level); bind(gl, this.pass, 'uWaves', 9, sea ?? this.level); bind(gl, this.pass, 'uSkin', 10, boil_ ?? (b.lava && this.maps.get('skin')?.tex || this.level));
       gl.uniform1f(u.uCraters, scars && alt < 60 ? b.craters ?? 0 : 0); gl.uniform2f(u.uSloped, ...(!slopes ? [0, 0] : b.map === 'earth' ? [-4, 4] : b.smog ? [0.12, 0.12] : [1.25, 1.25]));
       bind(gl, this.pass, 'uMap', 0, b.mapSlot?.tex ?? this.white); bind(gl, this.pass, 'uSlopes', 1, slopes ?? this.level); bind(gl, this.pass, 'uScars', 2, b.deep ? e.rand : scars ?? this.level); bind(gl, this.pass, 'uRing', 4, b.ringSlot?.tex ?? e.black);
       // Whatever stands between this world and its star throws a shadow on it.
       const shade = []; for (const m of sys.bodies) if (m !== b && !m.craft && !m.mini && shade.length < 16) { const k = m.p.map((v, i) => (v - b.p[i]) / b.km), al = dot(k, sun); if (al > 0 && al * b.km < home && Math.hypot(...k.map((v, i) => v - sun[i] * al)) < 1.2 + m.km / b.km + al * (sys.star.glow ?? sys.star.km) / home) shade.push(...k, m.km / b.km); }
       while (shade.length < 16) shade.push(0); gl.uniform4fv(u.uShade, shade);
       const T = sys.hole || sys.remnant ? b.T : warmth(sys, home), rises = own ? this.storm.rises(b, cam, T) : 0; gl.useProgram(this.pass.p); gl.uniform1f(u.uRises, rises); gl.uniform1f(u.uRains, rises > 0 && b.climate?.drop?.look === 0 ? 1 : 0);
-      if (low) { this.relief.sow_(b, cam, { sun, cloud, rises }); this.relief.paint(b, cam, sys, { sun, seen: show }); e.toHdr(); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindVertexArray(e.none); gl.useProgram(this.pass.p); bind(gl, this.pass, 'uHeat', 3, e.gas.temperature); bind(gl, this.pass, 'uGround', 11, this.relief.far.tex); bind(gl, this.pass, 'uWaves', 9, sea ?? this.level); bind(gl, this.pass, 'uSkin', 10, b.lava && this.maps.get('skin')?.tex || this.level); }      // sowing used these places for its own
+      if (low) { this.relief.sow_(b, cam, { sun, cloud, rises }); this.relief.paint(b, cam, sys, { sun, seen: show }); e.toHdr(); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindVertexArray(e.none); gl.useProgram(this.pass.p); bind(gl, this.pass, 'uHeat', 3, e.gas.temperature); bind(gl, this.pass, 'uGround', 11, this.relief.far.tex); bind(gl, this.pass, 'uWaves', 9, sea ?? this.level); bind(gl, this.pass, 'uSkin', 10, boil_ ?? (b.lava && this.maps.get('skin')?.tex || this.level)); }      // sowing used these places for its own
       this.relief.lend(this.pass, b, low > 0); this.lay(this.pass, b, n, alt);
-      { const c = b.crust; gl.uniform3fv(u.uDeep, c?.deep ?? [0.006, 0.018, 0.046]); gl.uniform3fv(u.uShelf, c?.shelf ?? [0.045, 0.24, 0.25]); gl.uniform3fv(u.uSand, sandOf(b)); gl.uniform1f(u.uBoil, b.chem?.boil ? 1 : 0); }
+      { const c = b.crust; gl.uniform3fv(u.uDeep, c?.deep ?? [0.006, 0.018, 0.046]); gl.uniform3fv(u.uShelf, c?.shelf ?? [0.045, 0.24, 0.25]); gl.uniform3fv(u.uSand, sandOf(b)); gl.uniform1f(u.uBoil, b.chem?.boil ? boil_ ? 2 : 1 : 0); }
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       const near = low ? () => { this.relief.grow(); gl.bindVertexArray(e.none); } : null;
       // Far above the weather, so that clouds pass before it when seen from below.

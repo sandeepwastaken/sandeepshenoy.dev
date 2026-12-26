@@ -3,7 +3,7 @@
 // doubled stars and the color shifts all come from the same physics, and from that hole's own
 // spin and tilt. Outside the shader, lengths are in Schwarzschild radii (twice the mass).
 import { cross, unit } from './engine.js?v=86b263817c';
-import { Worlds } from './worlds.js?v=55c623a7b0';
+import { Worlds } from './worlds.js?v=c145ed75c9';
 import { Donor } from './donor.js?v=40b4501764';
 import { compileAll, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
 

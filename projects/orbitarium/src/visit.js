@@ -1,15 +1,15 @@
 // What a thing is, in plain words and numbers, and how to get to it.
-import { chemOf, chemStats, layersOf } from './chem.js?v=ed27d29489';
+import { chemOf, chemStats, layersOf } from './chem.js?v=5c4b3de096';
 import { auroraOf, auroraSay } from './lights.js?v=830a2399f1';
 import { lively, passOf } from './small.js?v=d264472de8';
 import { leanOf, poleOfAll, ownFrame } from './wonders.js?v=fd495f698b';
 import { describe, blackbody, colorWord, PC_KM, PC_LY } from './physics.js?v=6eb61a9070';
 import { poleOf } from './galaxy.js?v=20a4162c5f';
-import { solarSystem, otherSystem, drawFamily } from './system.js?v=52013b6204';
-import { remnantFamily } from './remnants.js?v=d0347a35e4';
+import { solarSystem, otherSystem, drawFamily } from './system.js?v=e6a75e93cb';
+import { remnantFamily } from './remnants.js?v=4d8b0b58fe';
 import { matesOf, drawMates } from './mates.js?v=0472c34139';
 import { blanetsOf, slowed } from './blanets.js?v=b2f45dd17e';
-import { forecast, warmth, floorOf } from './storm.js?v=f33724f7c7';
+import { forecast, warmth, floorOf } from './storm.js?v=b9d2c9ab5a';
 import { seedOf, comoving } from './identify.js?v=c97d9b8c9a';
 import { mealOf, MEALS } from './hearts.js?v=27776b08d2';
 

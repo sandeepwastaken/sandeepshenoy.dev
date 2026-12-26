@@ -6,7 +6,7 @@ import { rng } from './engine.js?v=86b263817c';
 import { here as realm, own } from './universe.js?v=0aa567a5f6';
 import { word as spoken, unword, pair, unpair, weave, unweave } from './names.js?v=d1a555749b';
 import { KINDS, WORDS, extras } from './kinds.js?v=a97022b44f';
-import { remnant, REMNANTS } from './remnants.js?v=d0347a35e4';
+import { remnant, REMNANTS } from './remnants.js?v=4d8b0b58fe';
 import { prime, bright } from './physics.js?v=6eb61a9070';
 
 export const STARS = 2 ** 37, HOLES = 2 ** 35;      // 137 billion stars, 34 billion galaxies with a giant in the middle

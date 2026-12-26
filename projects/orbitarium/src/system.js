@@ -4,10 +4,10 @@
 import { AE, RADIUS_KM } from './astro.js?v=ca9a40051e';
 import { rng, cross, unit } from './engine.js?v=86b263817c';
 import { realRings, maybeRings } from './rings.js?v=504649a3fc';
-import { moonsOf } from './moons.js?v=8f382c5a22';
+import { moonsOf } from './moons.js?v=58e4c67e69';
 import { CRAFT, steer, wake } from './craft.js?v=a9b633e64e';
 import { SMALL, along, orbitOf, wayOf, julian } from './small.js?v=d264472de8';
-import { rockyChem, giantChem, LIQUIDS } from './chem.js?v=ed27d29489';
+import { rockyChem, giantChem, LIQUIDS } from './chem.js?v=5c4b3de096';
 import { describe, blackbody } from './physics.js?v=6eb61a9070';
 
 export const AU = 149597870.7, EARTH_KM = 6371;
@@ -142,7 +142,7 @@ export function looks(R, T, next, name, star) {
   if (star.locked && R > 0.5 && R < 1.8 && T > 232 && T < 440) { const own = rng([...name].reduce((h, c) => (Math.imul(h, 41) + c.charCodeAt(0)) | 0, 3) >>> 1); own(); if (own() < (T > 290 ? 0.09 : 0.14)) return duskOf(T, name, star, own); }
   const face = faceOf(R, T, next, name, star), young = luck() < 0.16;
   // Plants and lava can share a world: the lava wells up in its driest provinces, far from where things grow.
-  if (!face.sort || !young || star.bare) return face;
+  if (!face.sort || !young || star.bare || face.chem?.boil) return face;
   if (face.sort === 'ocean') { face.sort = 'earth'; face.crust.sea = face.chem.sea = 0.6; }
   face.crust.molten = 0.05 + 0.12 * luck(); face.lava = 0.7; face.crust.ice = Math.min(face.crust.ice ?? 0, 0.2); face.say = `${face.say.replace(/an ocean over everything: (.*?)(water)/, '$1seas of $2')}, and lava running down to them`;
   return face;

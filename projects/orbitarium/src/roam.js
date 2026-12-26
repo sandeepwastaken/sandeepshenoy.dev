@@ -2,13 +2,13 @@
 // travels along with. It can circle a thing from its ground out to the edge of everything, fly where it is steered, or stand.
 import { cross, unit, TAN } from './engine.js?v=86b263817c';
 import { PC_KM } from './physics.js?v=6eb61a9070';
-import { visitOf, worldOf } from './visit.js?v=7b617afb7d';
-import { MILKY } from './cosmos.js?v=5adcb059cf';
+import { visitOf, worldOf } from './visit.js?v=18bd219558';
+import { MILKY } from './cosmos.js?v=4f08a2b05b';
 import { here, enter, beside } from './universe.js?v=0aa567a5f6';
 import { R as SHELL } from './many.js?v=d71fcd83b9';
-import { Rubble } from './rubble.js?v=ae568794e9';
+import { Rubble } from './rubble.js?v=6e1d0ffa8b';
 import { homeOf } from './hearts.js?v=27776b08d2';
-import { AXES, LAYERS, local, nebulae } from './endless.js?v=08c195afa0';
+import { AXES, LAYERS, local, nebulae } from './endless.js?v=130c3c3abf';
 
 export const FAR = 7e11, RIM = SHELL * 1e6, OUTSIDE = 6e10;      // parsecs: far enough to hold a crowd of universes in view; and the edge of one
 /** Where among another galaxy's stars a thing belongs. */

@@ -5,7 +5,7 @@
 // rows overtake the outer ones, as Kepler's law has it.
 import { cross } from './engine.js?v=86b263817c';
 import { bind, compileAll } from './gpu.js?v=4347bdabb9';
-import { lumpShape } from './moons.js?v=8f382c5a22';
+import { lumpShape } from './moons.js?v=58e4c67e69';
 
 const KINDS = 6, W = 512, H = 256, LEAST = 0.5, SIZES = 21, KNEE = 64, FLOATS = 16, MOST = 20000, DEEP = 24;
 /** From far off the largest pieces are drawn bigger than they are, never wider than this on the sky (radians), and shrink to

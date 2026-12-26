@@ -98,7 +98,9 @@ void main() {
   // How far away along this ray each stroke of lightning stands.
   vec2 bolt = vec2(1e9); for (int k = 0; k < 2; k++) if (uFlash[k].w > 0.0) { vec3 f = uFlash[k].xyz - uN * dot(uFlash[k].xyz, uN); float n = dot(rd, f); if (n > 0.0) bolt[k] = dot(f, f) / n; }
   float far = 1e3; vec2 g = shell(0.0, mu); if (uGas < 1.5) { if (mu < 0.0 && g.x > 0.0) far = g.x; }      // a gas giant has no ground: the look sinks on into the gloom
-  if (uHasGround > 0.5 && uGas < 1.5) { float s = texelFetch(uGround, ivec2(gl_FragCoord.xy * uOut), 0).r; if (s > 0.0) far = s; }
+  if (uHasGround > 0.5 && uGas < 1.5) { ivec2 at = ivec2(gl_FragCoord.xy * uOut), end = textureSize(uGround, 0) - 1; float s = texelFetch(uGround, at, 0).r;
+    // The very edge of a hill is half sky, and that half has these clouds before it like the rest of the sky.
+    if (s > 0.0) { far = s; for (int i = 0; i < 9; i++) { ivec2 q = at + (ivec2(i % 3, i / 3) - 1) * int(ceil(uOut)); if (all(greaterThanEqual(q, ivec2(0))) && all(lessThanEqual(q, end)) && texelFetch(uGround, q, 0).r <= 0.0) far = 1e3; } } }
   vec2 top = shell(uDeck.y, mu); float t0 = 0.0, t1 = min(far, top.y); if (uAlt > uDeck.y) { if (top.x <= 0.0) { o = vec4(0.0); away = 0.0; return; } t0 = top.x; } if (t1 <= t0) { o = vec4(0.0); away = 0.0; return; }
   float reach = thick * (uGas > 0.5 ? 34.0 : 60.0); t1 = min(t1, t0 + reach + (uAlt > uDeck.y ? thick * 14.0 : 0.0));
   float sig = uGas > 0.5 ? 34.0 / thick : 105.0 / thick, dim_ = uGas > 0.5 ? sig : 44.0 / thick, T = 1.0, first = -1.0, seen_ = 0.0, far_ = 0.0, jump = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + uFrameNo * 0.61803399);

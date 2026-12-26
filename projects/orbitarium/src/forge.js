@@ -6,7 +6,7 @@ import { build } from './wonders.js?v=fd495f698b';
 import { forgeGalaxy } from './galaxy.js?v=20a4162c5f';
 
 import { scars, crust, hills, waves, skin } from './ground.js?v=f2f5a75298';
-import { puffs } from './storm.js?v=f33724f7c7';
+import { puffs } from './storm.js?v=b9d2c9ab5a';
 import { weather } from './jets.js?v=afcb3dc425';
 
 onmessage = ({ data: { id, kind, object, seed, light } }) => {
