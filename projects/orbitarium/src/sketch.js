@@ -1,7 +1,7 @@
 // Galaxies, clusters and nebulae in the sky are the same 3D models you can fly into, photographed
 // once each from Earth's side and hung at their real place, size and tilt.
-import { unit, cross, TAN } from './engine.js?v=86b263817c';
-import { visitOf } from './visit.js?v=18bd219558';
+import { unit, cross, TAN } from './engine.js?v=c5f6e576e7';
+import { visitOf } from './visit.js?v=4752f0cb6a';
 
 const FAR = 14, MARGIN = 1.45, KEEP = 26;
 

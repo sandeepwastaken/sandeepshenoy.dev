@@ -1,5 +1,5 @@
 // A world cut open: what lies under what, how thick, and whether it is solid or melted. Drawn small, for the panel.
-import { rng } from './engine.js?v=86b263817c';
+import { rng } from './engine.js?v=c5f6e576e7';
 
 const rgb = h => [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
 /** Smooth lumps that join up all the way round. */

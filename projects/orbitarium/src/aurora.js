@@ -1,8 +1,8 @@
 // Auroras: thin curtains of light along the ovals round a world's magnetic poles. One and the same curtain is seen from space and from the ground,
 // where its folds, its rays and the air in front of it all show. Which gases glow, and how high up, depends on the world.
-import { rng, cross, unit } from './engine.js?v=86b263817c';
-import { bind, compileAll } from './gpu.js?v=4347bdabb9';
-import { auroraOf, GLOWS } from './lights.js?v=830a2399f1';
+import { rng, cross, unit } from './engine.js?v=c5f6e576e7';
+import { bind, compileAll } from './gpu.js?v=8be80949d0';
+import { auroraOf, GLOWS } from './lights.js?v=585c97ae6c';
 import { tune } from './tune.js?v=8fc950e9bc';
 
 const D = Math.PI / 180, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], fract = x => x - Math.floor(x), WIDE = 8192, ROWS = 8;

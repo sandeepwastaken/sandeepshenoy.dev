@@ -2,8 +2,8 @@
 // (Beloborodov's formula, 2002), and the sky behind it swings aside. Its magnetic field leans away from the
 // axis it spins on, so the two beams leaving its magnetic poles sweep round like a lighthouse.
 // Lengths are in the star's own radius.
-import { cross, unit } from './engine.js?v=86b263817c';
-import { compileAll, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
+import { cross, unit } from './engine.js?v=c5f6e576e7';
+import { compileAll, bind, FULL_VS, ROUND } from './gpu.js?v=8be80949d0';
 
 // Two passes of one program: the star and the bent sky at full size, and the glow round it, which is soft and costly, smaller.
 const FS = glow => `#version 300 es
@@ -12,7 +12,7 @@ precision highp float;
 uniform vec3 uRight, uUp, uLook, uN, uPole, uMag, uSide, uFront, uZero, uEast;
 uniform vec2 uTan, uSize;
 uniform float uAlt, uPixel, uTime, uRs, uCap, uFast, uFierce, uBeam, uField, uWhirl, uLean; uniform vec3 uTone;
-uniform sampler2D uHeat, uMap, uBack, uFar; uniform float uFars;
+uniform sampler2D uHeat, uMap, uBack, uFar; uniform float uFars; ${ROUND}
 out vec4 o;
 const float PI = 3.14159265, REACH = 46.0;
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -188,7 +188,7 @@ void main() {
   vec3 k = vec3(dot(d, uRight), dot(d, uUp), dot(d, uLook)); float side = length(k.xy), th = atan(side, k.z);
   vec2 at = k.xy / max(side, 1e-9) * (th < 1.0 ? tan(th) : 1.5574 + (th - 1.0) * 3.42) / uTan;
   float bent = smoothstep(0.15, 1.2, length((at - v) * uSize * 0.5));
-  vec3 back = pow(texture(uBack, at * 0.5 + 0.5).rgb, vec3(2.2)); back = -log(1.0 - min(back, 0.985)) / 1.35;
+  vec3 back = pow(skyFrom(d, at, texture(uBack, at * 0.5 + 0.5).rgb), vec3(2.2)); back = -log(1.0 - min(back, 0.985)) / 1.35;
   vec2 there = at * 0.5 + 0.5; vec4 lone = uFars > 0.0 && th < 1.5 ? textureLod(uFar, there, 0.0) * step(0.0, min(min(there.x, there.y), min(1.0 - there.x, 1.0 - there.y))) : vec4(0.0); col += (1.0 - cover) * lone.rgb; cover = 1.0 - (1.0 - cover) * (1.0 - clamp(lone.a, 0.0, 1.0));
   o = vec4(col + (1.0 - cover) * bent * back, 1.0 - (1.0 - cover) * (1.0 - bent));
 #endif
@@ -198,7 +198,7 @@ export class Neutron {
   static async create(e) { return Object.assign(new Neutron(), { e, budget: 1.7 }, await compileAll(e.gl, { pass: [FULL_VS, FS(0)], glow: [FULL_VS, FS(1)] })); }
   /** axis: what it spins on. lean: how far its magnetic field tips from that, degrees. turn: seconds for one turn, never slowed. fast: its real surface speed as a share of light's. */
   async open({ axis, lean, turn, fast, squeeze, cap, fierce = 0, beam = 1, system }) {
-    this.system = system; if (system) { const [{ Worlds }, { Star, squint }] = await Promise.all([import('./worlds.js?v=c145ed75c9'), import('./star.js?v=933d9cb5b9')]), w = this.worlds ??= await Worlds.create(this.e), s = this.sun ??= await Star.create(this.e), m = system.lamp; if (m) s.open({ facts: m.facts, seed: m.seed, facing: [1, 0, 0], system }); Object.assign(w, { star: s, squint }); }
+    this.system = system; if (system) { const [{ Worlds }, { Star, squint }] = await Promise.all([import('./worlds.js?v=525ea32a65'), import('./star.js?v=933d9cb5b9')]), w = this.worlds ??= await Worlds.create(this.e), s = this.sun ??= await Star.create(this.e), m = system.lamp; if (m) s.open({ facts: m.facts, seed: m.seed, facing: [1, 0, 0], system }); Object.assign(w, { star: s, squint }); }
     Object.assign(this, { axis, lean: lean * Math.PI / 180, turn, fast, squeeze, cap, fierce, beam, phase: 0 });
     // Past a few turns a second the eye keeps seeing where the beams have been. By ten it sees only the shape they sweep out,
     // and that is drawn whole: flashing it instead would strobe against the screen, and could harm someone.
@@ -214,7 +214,7 @@ export class Neutron {
       const u = e.use(P, cam);
       gl.uniform3fv(u.uPole, z); gl.uniform3fv(u.uZero, zero); gl.uniform3fv(u.uEast, east); gl.uniform3fv(u.uMag, mag); gl.uniform3fv(u.uSide, side); gl.uniform3fv(u.uFront, front);
       gl.uniform1f(u.uPixel, 1 / e.focal); gl.uniform1f(u.uRs, this.squeeze); gl.uniform1f(u.uCap, this.cap); gl.uniform1f(u.uFast, this.fast); gl.uniform1f(u.uFierce, this.fierce); gl.uniform1f(u.uBeam, this.beam); gl.uniform1f(u.uWhirl, this.whirl); gl.uniform1f(u.uLean, Math.min(this.lean, Math.PI - this.lean));
-      bind(gl, P, 'uHeat', 0, e.gas.temperature); bind(gl, P, 'uMap', 1, e.gas.map.tex); bind(gl, P, 'uBack', 2, e.behind ?? e.black); bind(gl, P, 'uFar', 3, far ?? e.black); gl.uniform1f(u.uFars, far ? 1 : 0);
+      bind(gl, P, 'uHeat', 0, e.gas.temperature); bind(gl, P, 'uMap', 1, e.gas.map.tex); e.lookRound(P); bind(gl, P, 'uBack', 2, e.behind ?? e.black); bind(gl, P, 'uFar', 3, far ?? e.black); gl.uniform1f(u.uFars, far ? 1 : 0);
       gl.uniform1f(u.uField, Math.max(0, Math.min(1, (disc - 4) / 30)) * (this.fierce ? 1 : 0.42)); gl.uniform3fv(u.uTone, this.fierce ? [0.56, 0.36, 1] : [0.2, 0.46, 1]);
       e.full();
     };

@@ -2,12 +2,12 @@
 // other stars, placed by their measured orbits. Everything is in kilometers from the star,
 // along the sky's own axes (J2000), so one camera can fly between any two of them.
 import { AE, RADIUS_KM } from './astro.js?v=ca9a40051e';
-import { rng, cross, unit } from './engine.js?v=86b263817c';
-import { realRings, maybeRings } from './rings.js?v=504649a3fc';
-import { moonsOf } from './moons.js?v=58e4c67e69';
-import { CRAFT, steer, wake } from './craft.js?v=a9b633e64e';
-import { SMALL, along, orbitOf, wayOf, julian } from './small.js?v=d264472de8';
-import { rockyChem, giantChem, LIQUIDS } from './chem.js?v=5c4b3de096';
+import { rng, cross, unit } from './engine.js?v=c5f6e576e7';
+import { realRings, maybeRings } from './rings.js?v=0e747a4602';
+import { moonsOf } from './moons.js?v=96245585d5';
+import { CRAFT, steer, wake } from './craft.js?v=378a5aa1b7';
+import { SMALL, along, orbitOf, wayOf, julian } from './small.js?v=25485faec1';
+import { rockyChem, giantChem, LIQUIDS } from './chem.js?v=e96bc2df01';
 import { describe, blackbody } from './physics.js?v=6eb61a9070';
 
 export const AU = 149597870.7, EARTH_KM = 6371;
@@ -91,7 +91,14 @@ const LEAVES = [
   [6200, 'a star like the Sun', [['3d5e1a', 'green'], ['2a5e20', 'green'], ['4b6e1c', 'green'], ['35662a', 'green'], ['5c7422', 'yellow-green'], ['8a7f1e', 'golden'], ['7a3a1a', 'russet']]],
   [7500, 'a white star', [['1f5c44', 'blue-green'], ['1e6258', 'teal'], ['2a6470', 'blue-teal'], ['7f8a24', 'yellow-green'], ['a07a1e', 'golden'], ['34557a', 'slate blue']]],
   [1e9, 'a hot blue-white star', [['27507e', 'blue'], ['3f3f86', 'indigo'], ['5a3f8a', 'violet'], ['2d6f86', 'cyan-blue'], ['96652a', 'orange']]]];
+/** Plants of other colors beside the first. Light can be caught in many ways, and where one has taken the best of it another lives on what is left: on Earth green plants, red weeds and purple microbes. */
+function kinFor(T, hue, name) {
+  const luck = rng([...name].reduce((h, c) => (Math.imul(h, 43) + c.charCodeAt(0)) | 0, 17) >>> 1); luck(); const roll = luck(), n = roll < 0.42 ? 0 : roll < 0.78 ? 1 : 2, home = LEAVES.findIndex(l => T < l[0]), out = [], sort = h => /green|olive/.test(h) ? 'green' : /yellow|gold|amber|bronze/.test(h) ? 'gold' : /red|rust|russet|brown|orange/.test(h) ? 'rust' : /purple|violet|indigo/.test(h) ? 'violet' : /blue|teal/.test(h) ? 'blue' : 'black', had = new Set([sort(hue)]);
+  for (let i = 0; out.length < n && i < 24; i++) { const at = luck() < 0.6 ? home : Math.max(0, Math.min(LEAVES.length - 1, home + (luck() < 0.5 ? -1 : 1) * (1 + Math.floor(2 * luck())))), list = LEAVES[at][2], [hex, h] = list[Math.floor(luck() * list.length)]; if (had.has(sort(h))) continue; had.add(sort(h)); out.push({ leaf: color(hex), hue: h }); }
+  return out;
+}
 const leafFor = (T, next) => { const [, light, list] = LEAVES.find(l => T < l[0]) ?? LEAVES[2], [hex, hue] = list[Math.floor(next() * list.length)]; return { leaf: color(hex), hue, light }; };
+const withKin = (l, T, name) => { const kin = kinFor(T, l.hue, name); return kin.length ? { ...l, kin } : l; };
 /** A world is only said to have plants if they cover at least this much of all its surface, seas included. */
 const GREEN = 0.3;
 const heft = R => R < 1.6 ? R ** 3.6 : R < 9 ? 2.7 * R ** 1.3 : 318;
@@ -99,10 +106,10 @@ const heft = R => R < 1.6 ? R ** 3.6 : R < 9 ? 2.7 * R ** 1.3 : 318;
 function rocky(R, T, next, star, name, how) {
   const c = rockyChem(R, star.M ?? heft(R), T, star, name, how), one = () => next() < 0.5 ? -1 : 1, hot = T > 1000, alive = c.life, wet = c.liquid === 'water', sea = alive ? Math.min(c.sea, 0.2 + c.sea * 0.4) : c.sea; c.sea = sea;
   const tone = c.soil.map((v, i) => v * 0.75 + c.other[i] * 0.25), other = c.other.map((v, i) => v * 0.7 + c.soil[i] * 0.3), grain = 0.45 + 1.1 * next(), eye = star.locked && wet && !alive && !c.boil && !c.frozen && c.Ts < 290 && next() < 0.7, name_ = c.liquid && (LIQUIDS[c.liquid].name ?? c.liquid), all = sea > 0.95, lush = alive ? Math.max(GREEN, Math.min(0.32 + 0.42 * (grain - 0.45) / 1.1, (1 - sea) * 0.86)) : 0, cold = T < 190;
-  const seas = !c.liquid ? '' : `${all ? 'an ocean over everything: ' : ''}${c.boil ? 'boiling ' : ''}${c.word && c.word !== 'clear' && c.word !== 'frozen over' ? `${c.word} ` : ''}${all ? '' : 'seas of '}${name_}${c.frozen ? ', frozen over' : ''}`;
+  const seas = !c.liquid ? '' : `${all ? 'an ocean over everything: ' : ''}${c.boil ? 'boiling ' : ''}${c.word && c.word !== 'clear' && c.word !== 'frozen over' ? `${c.word} ` : ''}${all ? '' : 'seas of '}${name_}${c.frozen ? ', frozen over' : ''}${c.mate ? ` and ${c.mate.word !== 'clear' ? `${c.mate.word} ` : ''}seas of ${LIQUIDS[c.mate.liquid].name ?? c.mate.liquid}` : ''}`;
   const say = hot ? 'rock, hot enough to melt in places' : c.liquid ? `drawn here with ${seas}${alive ? ', and something like plants over much of the land' : ''}${eye ? '. One side always faces its star, so only a round eye has thawed' : ''}` : c.stew ? 'drawn here like Venus: its seas boiled away long ago, and the air is thick enough to crush' : c.P > 0.003 ? `drawn here dry, under ${c.P < 0.1 ? 'thin ' : c.P > 8 ? 'heavy ' : ''}air` : cold ? 'probably rock under ice' : 'probably bare rock';
   return { kind: cold && !(c.liquid && c.Ts > 250) ? 'ice' : 'rock', tint: [1, 1, 1], chem: c, say: say + (how === 'wet' && R >= 1.75 ? `. At this size it is ${R < 2.5 ? 'as likely' : 'far more likely'} to be wrapped in deep gas; solid ground is the hopeful guess` : ''), craters: hot ? 0.5 : all ? 0 : c.liquid ? 0.12 : c.P > 0.1 ? 0.3 : cold ? 0.55 : 0.75, sort: wet && !c.frozen ? all ? 'ocean' : 'earth' : undefined,
-    crust: { tone, other, grain: all ? 0.35 : grain, ...(hot ? { molten: 0.04 + 0.5 * Math.min(1, (T - 1000) / 1300) * (0.5 + next()) } : {}), ...(sea ? { sea, deep: c.deep, shelf: c.shelf } : {}), leaf: null, ...(alive ? leafFor(star.T, next) : null), lush, rain: hot || c.P < 0.003 ? 0 : c.liquid ? 0.6 + 0.4 * next() : 0.35, eye: eye ? 0.02 + 0.4 * next() : 0, ice: c.ice, frost: c.frost },
+    crust: { tone, other, grain: all ? 0.35 : grain, ...(hot ? { molten: 0.04 + 0.5 * Math.min(1, (T - 1000) / 1300) * (0.5 + next()) } : {}), ...(sea ? { sea, deep: c.deep, shelf: c.shelf } : {}), leaf: null, ...(alive ? withKin(leafFor(star.T, next), star.T, name) : null), ...(c.mate ? { mate: c.mate } : {}), lush, rain: hot || c.P < 0.003 ? 0 : c.liquid ? 0.6 + 0.4 * next() : 0.35, eye: eye ? 0.02 + 0.4 * next() : 0, ice: c.mate?.by === 'cold' ? Math.min(c.ice, 0.06) : c.ice, frost: c.frost },
     ...(hot ? { lava: Math.min(1, (T - 900) / 900) } : {}), sky: c.sky ?? null, ...(c.haze_ ? { haze: c.haze_ } : {}), ...(c.cloud ? { cloud: [Math.min(c.stew ? 1.7 : 0.95, c.cloud.much), next(), one(), one()], mist: c.cloud.tone } : {}) };
 }
 // Clouds a giant can wear, by how warm they are. First the pale zones, then the dark belts, then what shows in the storms and gaps.

@@ -1,8 +1,8 @@
 // Things made of many lights: star clusters, nebulae, and the resolved stars of galaxies.
 // Lengths are in the object's own radius.
-import { compileAll, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
-import { rng, cross, unit } from './engine.js?v=86b263817c';
-import { FS as SMOKE, load, paint } from './smoke.js?v=913c30258a';
+import { compileAll, bind, FULL_VS } from './gpu.js?v=8be80949d0';
+import { rng, cross, unit } from './engine.js?v=c5f6e576e7';
+import { FS as SMOKE, load, paint } from './smoke.js?v=172a741a84';
 import { blackbody } from './physics.js?v=6eb61a9070';
 
 const VS = `#version 300 es

@@ -1,7 +1,7 @@
 // Clouds of gas and dust, solid enough to throw shadows. Nobody drew their shapes: a cold, clumpy cloud is set beside hot
 // stars, and their light eats its way in. Dense knots stand in that light and shelter what lies behind them, and so the
 // pillars, trunks and lone dark drops of real nebulae are left standing, all of them pointing at the stars that carved them.
-import { bind } from './gpu.js?v=4347bdabb9';
+import { bind } from './gpu.js?v=8be80949d0';
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
 /** Lumps within lumps, each size pushed about by the next larger one, as turbulence leaves a cloud. */

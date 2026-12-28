@@ -1,18 +1,18 @@
 // Planets, moons and the star they share, at their true places and sizes, lit from where the star
 // really is. Used on its own when a world is the destination, and by star.js for what circles it.
-import { lumpShape } from './moons.js?v=58e4c67e69';
-import { strip } from './rings.js?v=504649a3fc';
-import { compileAll, bind } from './gpu.js?v=4347bdabb9';
-import { cross, unit, wrap } from './engine.js?v=86b263817c';
+import { lumpShape } from './moons.js?v=96245585d5';
+import { strip } from './rings.js?v=0e747a4602';
+import { compileAll, bind } from './gpu.js?v=8be80949d0';
+import { cross, unit, wrap } from './engine.js?v=c5f6e576e7';
 import { blackbody } from './physics.js?v=6eb61a9070';
-import { Aurora } from './aurora.js?v=185597d465';
-import { Glow } from './glow.js?v=43dc470fb7';
-import { Crafts } from './craft.js?v=a9b633e64e';
-import { Tails, lively } from './small.js?v=d264472de8';
-import { Rubble } from './rubble.js?v=6e1d0ffa8b';
-import { Boil, SPAN } from './boil.js?v=cdedff40bf';
-import { Relief } from './relief.js?v=2adc07f420';
-import { Storm, warmth, drift } from './storm.js?v=b9d2c9ab5a';
+import { Aurora } from './aurora.js?v=3110fecea3';
+import { Glow } from './glow.js?v=c71c57e8e7';
+import { Crafts } from './craft.js?v=378a5aa1b7';
+import { Tails, lively } from './small.js?v=25485faec1';
+import { Rubble } from './rubble.js?v=9bb57f3e70';
+import { Boil, SPAN } from './boil.js?v=760a0f0768';
+import { Relief } from './relief.js?v=5f7051cd1d';
+import { Storm, warmth, drift } from './storm.js?v=c179d2cf33';
 import { make } from './cloud.js?v=7f94d7301a';
 import { LAND, AIR, TILES } from './land.js?v=9943d122e7';
 
@@ -26,6 +26,7 @@ precision highp int;
 uniform vec3 uRight, uUp, uLook, uN, uSun, uTint, uPole, uMist; uniform vec4 uWash;
 uniform vec2 uTan, uSize, uRings, uCenter, uClose, uGrit[16]; uniform vec3 uOutward, uAlong;      // uClose: how high over the ring's sheet, and this world's size in km where the sheet comes apart into pieces
 uniform float uAlt, uPixel, uStarR, uLava, uGlow, uTime, uDpr, uShow, uDisc, uDetail, uLit, uNightly;
+uniform float uMany; uniform vec4 uMate; uniform vec3 uDeepB, uShelfB, uUnder;      // uMate: a second sea. x: 0 none, 1 where the two will not mix, 2 in the cold; y: how much; z: a number of its own
 uniform float uBoil; uniform vec3 uDeep, uShelf, uSand;      // open water, shallow water, and what the shores are made of
 uniform vec2 uSloped; uniform sampler2D uGround, uOver; uniform float uHides;
 uniform vec4 uShade[4], uCloud;      // clouds: how thick, where, and which way round
@@ -45,6 +46,14 @@ uniform sampler2DArray uPhotoC, uPhotoN; uniform vec4 uPhoto, uCastX, uCastY, uC
 uniform vec3 uSun2, uLight2;      // a second sun, where there is one
 vec2 polar(vec3 q) { return vec2(atan(q.y, q.x) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(q.z, -1.0, 1.0)) / PI); }
 float hash1(float n) { n = fract(n * 0.1031); n *= n + 33.33; return fract(n * (n + n)); }
+// Which of two seas lies here, 0 or 1. Ragged at every scale down to what one can see: foot, in radii.
+float lattice(vec3 p) { vec3 i = floor(p), f = p - i; f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0); ivec3 I = ivec3(i); float v[2]; for (int k = 0; k < 2; k++) { vec4 h = vec4(lucks(I.xy + ivec2(0, 0), I.z + k).x, lucks(I.xy + ivec2(1, 0), I.z + k).x, lucks(I.xy + ivec2(0, 1), I.z + k).x, lucks(I.xy + ivec2(1, 1), I.z + k).x); v[k] = mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); } return mix(v[0], v[1], f.z); }
+float mated(vec3 p, float foot) {
+  if (uMate.x < 0.5) return 0.0; vec3 q = p * 2.6 + 40.0 + uMate.z * 20.0; q += 0.6 * (vec3(lattice(q * 1.3 + 5.0), lattice(q * 1.3 + 17.0), lattice(q * 1.3 + 31.0)) - 0.5); float v = 0.0, a = 0.5, s = 1.0;
+  float bias = uMate.x < 1.5 ? (uMate.y - 0.5) * 0.386 : 0.0;
+  for (int i = 0; i < 18; i++) { if (foot * s * 2.6 > 0.7 || uMate.x < 1.5 && abs(v + bias) > a * 1.5) break; v += a * (lattice(q * s + float(i) * 9.0) - 0.5); a *= 0.6; s *= 2.03; q = q.yzx * vec3(1.0, -1.0, 1.0); }      // where nothing finer could change the answer, it stops
+  if (uMate.x > 1.5) { float lean_ = uUnder.x == 0.0 && uUnder.y == 0.0 && uUnder.z == 0.0 ? abs(p.z) : 0.5 - 0.5 * dot(p, uUnder); return smoothstep(-0.07, 0.07, lean_ - (1.0 - uMate.y) + v * 0.35); }
+  return smoothstep(-1.0, 1.0, (v + bias) / max(2e-6, foot * 2.5)); }
 float inland = 0.0;      // how much of what is seen here is dry land
 float ripple(float x) { float i = floor(x), t = x - i; return mix(hash1(i), hash1(i + 1.0), t * t * (3.0 - 2.0 * t)); }
 // A boiling sea, close by, stands up in domes, rings and spurts (boil.js), and what is in front hides what is behind. at: where the view meets flat water;
@@ -189,8 +198,8 @@ void main() {
     // it is counted in points of the map, so that one stands for some twenty kilometers of gently rising ground.
     float wet = 0.0, beach = 0.0, damp_ = 0.0, D = 0.0, surf = 0.0; vec3 seaC = vec3(0.0);
     if (uWater != 0.0) {
-      float px = spread * points, icy = 0.0, E; vec3 sand = uSand;
-      if (uWater > 0.0) { float a_ = textureLod(uSlopes, uv, lod).a; if (tight > 0.0) a_ = mix(a_, spline(uSlopes, in_).a, tight); E = (a_ * 255.0 - 128.0) / 15.875; seaC = mix(uDeep, uShelf, 0.75 * exp(min(E, 0.0) * 0.85)); }
+      float px = spread * points, icy = 0.0, E, other_ = 0.0; vec3 sand = uSand, deepC = uDeep, shelfC = uShelf;
+      if (uWater > 0.0) { float a_ = textureLod(uSlopes, uv, lod).a; if (tight > 0.0) a_ = mix(a_, spline(uSlopes, in_).a, tight); E = (a_ * 255.0 - 128.0) / 15.875; other_ = E < 0.4 ? mated(pb, spread) : 0.0; deepC = mix(uDeep, uDeepB, other_); shelfC = mix(uShelf, uShelfB, other_); seaC = mix(deepC, shelfC, 0.75 * exp(min(E, 0.0) * 0.85)); }
       else {
         float k = map.a, k3 = textureLod(uMap, uv, lod + 3.0).a, off_ = 1.5 / W; vec2 g = vec2(textureLod(uMap, uv + vec2(off_, 0.0), max(lod, 1.0)).a - textureLod(uMap, uv - vec2(off_, 0.0), max(lod, 1.0)).a, textureLod(uMap, uv + vec2(0.0, off_ * 2.0), max(lod, 1.0)).a - textureLod(uMap, uv - vec2(0.0, off_ * 2.0), max(lod, 1.0)).a);
         E = 1.6 * (0.5 - k) - 9.0 * max(k - 0.5, 0.0) * k3; vec2 way = g / max(length(g), 0.25) * vec2(1.0, 2.0) * 1.8 / W;
@@ -198,7 +207,7 @@ void main() {
         float mixed = smoothstep(0.0, 0.06, k) * smoothstep(1.0, 0.94, k) * (1.0 - smoothstep(0.6, 1.5, px)); seaC = pow(textureLod(uMap, uv + way * mixed, lod).rgb, vec3(2.2)); if (k > 0.004 && px < 1.5) { vec4 dry = vec4(0.0); for (int i = 0; i < 10; i++) { float a_ = float(i) * 2.4, far_ = 1.6 + 0.55 * float(i); vec4 m_ = textureLod(uMap, uv + vec2(cos(a_), 2.0 * sin(a_)) * far_ / W, max(lod, 0.5)); float w_ = pow(1.0 - m_.a, 5.0) / far_ + 1e-6; dry += vec4(m_.rgb * w_, w_); } alb = mix(alb, pow(dry.rgb / dry.a, vec3(2.2)) * uTint, smoothstep(0.004, 0.08, k) * smoothstep(1.5, 0.7, px)); }
         icy = smoothstep(0.15, 0.45, min(seaC.r, min(seaC.g, seaC.b))); vec3 wide = pow(textureLod(uMap, uv + way * mixed, lod + 3.0).rgb, vec3(2.2)); seaC = mix(seaC, min(wide, vec3(0.05, 0.1, 0.12)), 0.6 * smoothstep(1.5, 0.0, lod));
         seaC *= mix(vec3(1.0), vec3(2.4, 2.9, 2.7), 1.0 - smoothstep(0.012, 0.05, max(seaC.g, seaC.b)));      // the photographs show open sea darker than it is
-        seaC = mix(seaC, uShelf, 0.3 * exp(min(E, 0.0) * 2.6) * smoothstep(1.2, 0.2, px));
+        seaC = mix(seaC, shelfC, 0.3 * exp(min(E, 0.0) * 2.6) * smoothstep(1.2, 0.2, px));
       }
       float near_ = smoothstep(1.6, 0.4, px), size_ = W / 2048.0, E0 = E + broad_ * size_ * near_; E += fine_ * size_ * near_;
       // Every wave runs up the sand and slides back again.
@@ -211,7 +220,7 @@ void main() {
       alb = mix(alb, bank, strip * (1.0 - icy)); alb *= 1.0 - 0.55 * damp_; lean *= 1.0 - 0.8 * strip * (1.0 - rocky); steep *= 1.0 - strip;
       if (wet > 0.0) {
         // Clear shallows: the ground shows through, less and less of it, and red goes first.
-        vec3 thirst = 1.35 - uShelf / max(uShelf.r, max(uShelf.g, uShelf.b)); float see = near_ * exp(-D * 7.0); seaC = mix(seaC, uShelf * 1.15, 0.55 * see); seaC += bank * 0.5 * exp(-D * thirst * 85.0) * near_ * (1.0 - smoothstep(0.02, 0.2, px));
+        vec3 thirst = 1.35 - shelfC / max(shelfC.r, max(shelfC.g, shelfC.b)); float see = near_ * exp(-D * 7.0); seaC = mix(seaC, shelfC * 1.15, 0.55 * see); seaC += bank * 0.5 * exp(-D * thirst * 85.0) * near_ * (1.0 - smoothstep(0.02, 0.2, px));
         // Swell feels the ground, slows, stands up and breaks in long torn lines.
         if (px < 0.0022) { float De = max(-E0 - fine_ * 0.0, 0.0), torn = textureLod(uWaves, place(pb, nb, db, share.x > 0.5 ? 0 : share.y > 0.5 ? 1 : 2, 3) * 3.0 + uTime * vec2(0.004, 0.006), max(0.0, log2(spread * TILE[3] * 1536.0))).b, reach = 0.0045 + 0.008 * rough_, ph = D / 0.0021 + t_ * 0.8 + 1.7 * ripple(De * 60.0 + rough_ * 9.0) + 2.2 * low, f = fract(ph), n_ = floor(ph), line = smoothstep(0.55, 0.96, f) * smoothstep(1.0, 0.97, f) * smoothstep(0.2, 0.75, hash1(n_ + 5.0) + 0.6 * torn + 0.4 * (low - 0.4));
           surf = smoothstep(reach, reach * 0.25, D) * line * (0.55 + 0.9 * torn) + smoothstep(0.0011, 0.0, D) * (0.55 + 0.6 * torn); surf *= smoothstep(0.0022, 0.0008, px); }
@@ -246,7 +255,8 @@ void main() {
       float l4 = log2(max(1.0, spread * TILE[4] * 1024.0)); vec4 s4 = scarred(uHills, q4 * 2.0 + 0.13, 4, l4 + 0.8), s5 = textureLod(uScars, q4 * 5.0 + 0.4, l4 + 2.3); s5.rg = s5.rg * 255.0 - 128.0; float wide_ = textureLod(uScars, q3 * 3.0 + 0.71, max(0.0, log2(spread * TILE[3] * 3072.0))).a - 0.4;
       lean += back(vec3((s4.rg / 110.0 + s5.rg / 130.0) * sign(turn(pb, F).z), 0.0), F) * canopy * 0.8; float grit = 0.0, l5 = log2(max(1.0, spread * TILE[5] * 2048.0)); if (l5 < 9.0) grit = 1.5 * (scarred(uHills, place(pb, nb, db, F, 5) * 2.0 + 0.3, 5, max(0.0, l5 - 1.2)).a - 0.4) * (1.0 - smoothstep(7.0, 9.0, l5));
       own = mix(vec3(1.0), own, fine) * (1.0 + clamp(grit * 1.7, -0.6, 0.9)) * clamp(1.0 + vec3(0.95, 0.75, 0.45) * (s4.a - 0.4) + vec3(0.8, 0.65, 0.5) * (s5.a - 0.4) + vec3(0.8, 0.5, 0.3) * wide_, 0.4, 1.8);
-      alb = mix(alb, uCrown * own * mix(0.44, 0.1 + 0.74 * smoothstep(0.0, 0.75, top), fine), canopy * 0.9); } }
+      vec3 crown_ = uCrown; if (uMany > 0.5) { vec3 g_ = pow(max(textureLod(uMap, uv, max(lod, 1.0)).rgb, 0.0), vec3(2.2)); crown_ = g_ * dot(uCrown, vec3(0.333)) / max(dot(g_, vec3(0.333)), 1e-3); crown_ = max(mix(vec3(dot(crown_, vec3(0.333))), crown_, 1.25), 0.0); }      // where several sorts grow, the map knows which
+      alb = mix(alb, crown_ * own * mix(0.44, 0.1 + 0.74 * smoothstep(0.0, 0.75, top), fine), canopy * 0.9); } }
     n -= (lean * uFrame) * (1.0 - max(wet, melt * smoothstep(0.0015, 0.0005, spread)));
     n = normalize(n);
     float up = dot(out0, uSun), lam = max(dot(n, uSun), 0.0) * smoothstep(-uStarR - 0.004, uStarR + 0.02, up), sun = open_, m = max(dot(n, -rd), 0.03);
@@ -576,7 +586,7 @@ export class Worlds {
       const T = sys.hole || sys.remnant ? b.T : warmth(sys, home), rises = own ? this.storm.rises(b, cam, T) : 0; gl.useProgram(this.pass.p); gl.uniform1f(u.uRises, rises); gl.uniform1f(u.uRains, rises > 0 && b.climate?.drop?.look === 0 ? 1 : 0);
       if (low) { this.relief.sow_(b, cam, { sun, cloud, rises }); this.relief.paint(b, cam, sys, { sun, seen: show }); e.toHdr(); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindVertexArray(e.none); gl.useProgram(this.pass.p); bind(gl, this.pass, 'uHeat', 3, e.gas.temperature); bind(gl, this.pass, 'uGround', 11, this.relief.far.tex); bind(gl, this.pass, 'uWaves', 9, sea ?? this.level); bind(gl, this.pass, 'uSkin', 10, boil_ ?? (b.lava && this.maps.get('skin')?.tex || this.level)); }      // sowing used these places for its own
       this.relief.lend(this.pass, b, low > 0); this.lay(this.pass, b, n, alt);
-      { const c = b.crust; gl.uniform3fv(u.uDeep, c?.deep ?? [0.006, 0.018, 0.046]); gl.uniform3fv(u.uShelf, c?.shelf ?? [0.045, 0.24, 0.25]); gl.uniform3fv(u.uSand, sandOf(b)); gl.uniform1f(u.uBoil, b.chem?.boil ? boil_ ? 2 : 1 : 0); }
+      { const c = b.crust; gl.uniform3fv(u.uDeep, c?.deep ?? [0.006, 0.018, 0.046]); gl.uniform3fv(u.uShelf, c?.shelf ?? [0.045, 0.24, 0.25]); gl.uniform3fv(u.uSand, sandOf(b)); gl.uniform1f(u.uBoil, b.chem?.boil ? boil_ ? 2 : 1 : 0); const m = c?.mate; gl.uniform4f(u.uMate, !m ? 0 : m.by === 'cold' ? 2 : 1, m?.share ?? 0, (b.seed ?? 7) % 97 / 97, 0); gl.uniform3fv(u.uDeepB, m?.deep ?? [0, 0, 0]); gl.uniform3fv(u.uShelfB, m?.shelf ?? [0, 0, 0]); gl.uniform3fv(u.uUnder, b.locked ? [1, 0, 0] : [0, 0, 0]); gl.uniform1f(u.uMany, c?.kin ? 1 : 0); }
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       const near = low ? () => { this.relief.grow(); gl.bindVertexArray(e.none); } : null;
       // Far above the weather, so that clouds pass before it when seen from below.
@@ -610,7 +620,7 @@ export class World {
   static async create(e) { const all = await Worlds.create(e), { Star, squint } = await import('./star.js?v=933d9cb5b9'); return Object.assign(new World(), { e, all, star: await Star.create(e), squint }); }
   async open({ system, body, star, at, facing, hole }) {
     const turn = this.turn = (this.turn ?? 0) + 1;      // maps can take a while: a slow one must not take the scene back from whatever was opened after it
-    if (hole && !this.hole) { const { Hole } = await import('./hole.js?v=da47b38052'); this.hole = await Hole.create(this.e); }
+    if (hole && !this.hole) { const { Hole } = await import('./hole.js?v=efada7f071'); this.hole = await Hole.create(this.e); }
     await this.all.dress(body); body.dressed = true; if (turn !== this.turn) return;
     if (hole) this.hole.open(hole); this.dark = !!hole; this.budget = hole ? 1.5 : undefined; this.system = system; this.body = body;
     if (star) { this.star.open({ ...star, at, facing, system }); Object.assign(this.all, { star: this.star, squint: this.squint }); }

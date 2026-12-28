@@ -1,8 +1,8 @@
 // A star too close to a black hole. Its near side is pulled into a point, and from that point its gas falls away in a stream
 // that swings round and strikes the disc. The star's outline is where all pulls balance (Roche, 1849); the stream is the
 // path that gas let go there must take, with the turning of the pair counted in.
-import { compileAll, bind } from './gpu.js?v=4347bdabb9';
-import { cross, unit, rng } from './engine.js?v=86b263817c';
+import { compileAll, bind } from './gpu.js?v=8be80949d0';
+import { cross, unit, rng } from './engine.js?v=c5f6e576e7';
 import { blackbody } from './physics.js?v=6eb61a9070';
 
 const clamp = v => Math.max(0, Math.min(1, v));

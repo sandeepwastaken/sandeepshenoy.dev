@@ -3,7 +3,7 @@
 // into two or is squeezed out. The GPU turns the crowd into a map (distance to the cooling lane,
 // heat, outflow) and then carries a second map of temperature along that outflow, which draws
 // out the fine streaks. Both wrap round, so they can tile a sphere.
-import { compileAll, target, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
+import { compileAll, target, bind, FULL_VS } from './gpu.js?v=8be80949d0';
 
 export const ACROSS = 12;             // cells across one tile
 const GRID = 14, SLOTS = 3, WANT = ACROSS * ACROSS;

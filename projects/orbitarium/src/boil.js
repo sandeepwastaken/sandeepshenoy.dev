@@ -1,7 +1,7 @@
 // Water at a rolling boil, as a moving map of heights. Steam comes up in gulps: each heaves the surface into a dome, breaks through, throws a
 // ring outward and a spurt upward. Between the large ones smaller bubbles swell, thin and burst. The froth they leave is pushed into the seams between.
 // Kept as a picture that joins up at its edges; smaller copies of it are its true averages, so from afar the sea has the color it has close by.
-import { compileAll, FULL_VS, target } from './gpu.js?v=4347bdabb9';
+import { compileAll, FULL_VS, target } from './gpu.js?v=8be80949d0';
 
 /** How many ground tiles (each some 8 m on Earth) one picture covers. */
 export const SPAN = 8;

@@ -1,10 +1,10 @@
 // Two black holes on their last few turns. Light is followed step by step past both of them at once, each bending it as a lone
 // hole would; they close in as fast as the waves they give off carry their energy away (Peters, 1964).
-import { bind, compileAll, FULL_VS } from './gpu.js?v=4347bdabb9';
-import { cross, unit } from './engine.js?v=86b263817c';
+import { bind, compileAll, FULL_VS, ROUND } from './gpu.js?v=8be80949d0';
+import { cross, unit } from './engine.js?v=c5f6e576e7';
 
 const FS = `#version 300 es
-precision highp float; uniform vec3 uRight, uUp, uLook, uCam; uniform mat3 uFrame; uniform vec2 uTan, uSize; uniform vec4 uA, uB, uWave; uniform float uGas, uApart, uTime, uTurn, uHot, uFade, uOmega; uniform sampler2D uBack, uHeat; out vec4 o;
+precision highp float; uniform vec3 uRight, uUp, uLook, uCam; uniform mat3 uFrame; uniform vec2 uTan, uSize; uniform vec4 uA, uB, uWave; uniform float uGas, uApart, uTime, uTurn, uHot, uFade, uOmega; uniform sampler2D uBack, uHeat; out vec4 o; ${ROUND}
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec3 blackbody(float T) { vec3 x = 14388.0 / (vec3(0.61, 0.54, 0.455) * T); return vec3(1.18, 2.17, 5.13) / (exp(min(x, 60.0)) - 1.0); }
 float flow(float r, float a, float w) { float l = log(r), s = 0.0, p = 0.0; for (int i = 0; i < 2; i++) { float c = uTime / 7.0 + float(i) * 0.5, t = (fract(c) - 0.5) * 7.0, k = 1.0 - abs(fract(c) * 2.0 - 1.0), x = (a - w * t + l * 1.4) / 6.2831853 + floor(c) * 0.37 + float(i) * 0.21; float b = texture(uHeat, vec2(x, l * 0.5)).r - 0.46, m = texture(uHeat, vec2(x * 3.0 + b * 0.3, l * 1.6 + b * 0.4)).r - 0.46; s += k * (b * 0.9 + m * 0.7 + (texture(uHeat, vec2(x * 9.0 + m * 0.3, l * 5.0)).r - 0.46) * 0.4 * smoothstep(26.0, 9.0, r)); p += k * k; } return 0.46 + s / sqrt(p); }
@@ -35,7 +35,7 @@ void main() {
   if (gone) { o = vec4(min(col, vec3(30.0)), 1.0) * uFade; return; }
   // Waves in space itself, running outward two crests to a turn. Far too faint to see in truth, so they are drawn thousands of times stronger.
   if (uWave.x > 0.0) { float t = -start.z / (abs(d.z) < 0.02 ? 0.02 * sign(d.z + 1e-6) : d.z); vec3 q = start + d * max(t, 0.0); if (t <= 0.0) q = start + d * 60.0; float r = max(length(q), 6.0), ago = r * 0.55; float s = sin(2.0 * atan(q.y, q.x) - uWave.y + uWave.z * ago), on = smoothstep(uWave.w, uWave.w + 14.0, ago) * smoothstep(8.0, 26.0, r) / (1.0 + r * 0.014); vec3 e = normalize(q); out_ = normalize(out_ + e * s * on * uWave.x); near = min(near, 20.0); }
-  d = uFrame * out_; vec3 e = vec3(dot(d, uRight), dot(d, uUp), dot(d, uLook)); float side = length(e.xy), th = atan(side, e.z); vec2 at = e.xy / max(side, 1e-9) * (th < 1.0 ? tan(th) : 1.5574 + (th - 1.0) * 3.42) / uTan, moved = (at - v) * uSize * 0.5; float bent = smoothstep(0.15, 1.2, length(moved)); vec3 back = pow(texture(uBack, at * 0.5 + 0.5).rgb, vec3(2.2)); back = -log(1.0 - min(back, 0.985)) / 1.35;
+  d = uFrame * out_; vec3 e = vec3(dot(d, uRight), dot(d, uUp), dot(d, uLook)); float side = length(e.xy), th = atan(side, e.z); vec2 at = e.xy / max(side, 1e-9) * (th < 1.0 ? tan(th) : 1.5574 + (th - 1.0) * 3.42) / uTan, moved = (at - v) * uSize * 0.5; float bent = smoothstep(0.15, 1.2, length(moved)); vec3 back = pow(skyFrom(d, at, texture(uBack, at * 0.5 + 0.5).rgb), vec3(2.2)); back = -log(1.0 - min(back, 0.985)) / 1.35;
   o = vec4(min(col, vec3(30.0)) + left * bent * back, 1.0 - left * (1.0 - bent)) * uFade;
 }`;
 
@@ -60,7 +60,7 @@ export class Merge {
     const e = this.e, gl = e.gl, since = this.met >= 0 ? this.t - this.met : 0, one = this.met >= 0 && this.a < 0.25, c = Math.cos(this.turn), s = Math.sin(this.turn), m = this.m, M = this.met >= 0 ? 1 - 0.05 * Math.min(1, since / 8) * 4 * m * (1 - m) : 1, w = Math.sqrt(1 / this.a ** 3); if (this.gas) e.boil(3); gl.disable(gl.BLEND); const u = e.use(this.pass_, cam);
     gl.uniform3fv(u.uCam, cam.n.map(v => v * (cam.alt + 1))); gl.uniformMatrix3fv(u.uFrame, false, this.frame); gl.uniform4f(u.uA, -c * this.a * m, -s * this.a * m, 0, one ? M : (1 - m) * M); gl.uniform4f(u.uB, c * this.a * (1 - m), s * this.a * (1 - m), 0, one ? 0 : m * M); gl.uniform1f(u.uApart, Math.max(this.a, 0.05)); gl.uniform1f(u.uGas, this.gas); gl.uniform1f(u.uTurn, this.turn); gl.uniform1f(u.uHot, this.hot); gl.uniform1f(u.uFade, 1);
     const amp = 0.05 * 4 * m * (1 - m) * (this.met >= 0 ? 1 : Math.min(1, 4 / this.a)); if (this.met < 0) { this.lastW = w; } gl.uniform4f(u.uWave, amp * (since > 900 ? 0 : 1), 2 * (this.met >= 0 ? this.lastW * this.t : this.turn), 2 * (this.lastW ?? w), this.met >= 0 ? since * 0.55 : -20);
-    bind(gl, this.pass_, 'uBack', 2, e.behind ?? e.black); bind(gl, this.pass_, 'uHeat', 3, e.gas.temperature); e.full(); return { bloom: 0.7, dim: 0 };
+    e.lookRound(this.pass_); bind(gl, this.pass_, 'uBack', 2, e.behind ?? e.black); bind(gl, this.pass_, 'uHeat', 3, e.gas.temperature); e.full(); return { bloom: 0.7, dim: 0 };
   }
 }
 Object.defineProperty(Merge.prototype, 'pass_', { get() { return this.program; } });

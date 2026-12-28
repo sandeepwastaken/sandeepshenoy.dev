@@ -1,17 +1,17 @@
 // What a thing is, in plain words and numbers, and how to get to it.
-import { chemOf, chemStats, layersOf } from './chem.js?v=5c4b3de096';
-import { auroraOf, auroraSay } from './lights.js?v=830a2399f1';
-import { lively, passOf } from './small.js?v=d264472de8';
-import { leanOf, poleOfAll, ownFrame } from './wonders.js?v=fd495f698b';
+import { chemOf, chemStats, layersOf } from './chem.js?v=e96bc2df01';
+import { auroraOf, auroraSay } from './lights.js?v=585c97ae6c';
+import { lively, passOf } from './small.js?v=25485faec1';
+import { leanOf, poleOfAll, ownFrame } from './wonders.js?v=07d14df7ca';
 import { describe, blackbody, colorWord, PC_KM, PC_LY } from './physics.js?v=6eb61a9070';
 import { poleOf } from './galaxy.js?v=20a4162c5f';
-import { solarSystem, otherSystem, drawFamily } from './system.js?v=e6a75e93cb';
-import { remnantFamily } from './remnants.js?v=4d8b0b58fe';
-import { matesOf, drawMates } from './mates.js?v=0472c34139';
-import { blanetsOf, slowed } from './blanets.js?v=b2f45dd17e';
-import { forecast, warmth, floorOf } from './storm.js?v=b9d2c9ab5a';
+import { solarSystem, otherSystem, drawFamily } from './system.js?v=e80d14f046';
+import { remnantFamily } from './remnants.js?v=c34493b109';
+import { matesOf, drawMates } from './mates.js?v=e44bb106ae';
+import { blanetsOf, slowed } from './blanets.js?v=a3d5fc33bf';
+import { forecast, warmth, floorOf } from './storm.js?v=c179d2cf33';
 import { seedOf, comoving } from './identify.js?v=c97d9b8c9a';
-import { mealOf, MEALS } from './hearts.js?v=27776b08d2';
+import { mealOf, MEALS } from './hearts.js?v=1a76ae5ec7';
 
 const AU = 1.495979e8, LY = 9.4607e12;
 const big = (v, d = 3) => v >= 1e15 ? `${+(v / 1e15).toPrecision(d)} quadrillion` : v >= 1e12 ? `${+(v / 1e12).toPrecision(d)} trillion` : v >= 1e9 ? `${+(v / 1e9).toPrecision(d)} billion` : v >= 1e6 ? `${+(v / 1e6).toPrecision(d)} million` : (+v.toPrecision(d)).toLocaleString('en-US', { maximumFractionDigits: v < 10 ? 2 : v < 100 ? 1 : 0 });

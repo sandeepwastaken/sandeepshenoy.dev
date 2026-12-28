@@ -1,10 +1,10 @@
 // Catalog: bundled stars / constellations / deep-sky objects plus the Solar System bodies,
 // with a small search index over common names and catalog identifiers.
 import { bangs } from './bangs.js?v=a8962b391b';
-import { wonders } from './wonders.js?v=fd495f698b';
+import { wonders } from './wonders.js?v=07d14df7ca';
 import { vecFromRaDec, BODIES } from './astro.js?v=ca9a40051e';
 import { linear } from './physics.js?v=6eb61a9070';
-import { named, called } from './endless.js?v=130c3c3abf';
+import { named, called } from './endless.js?v=17eab2ddc2';
 import { Keys } from './keys.js?v=b829e6121c';
 import { Fuzzy } from './fuzzy.js?v=c078ebd11b';
 

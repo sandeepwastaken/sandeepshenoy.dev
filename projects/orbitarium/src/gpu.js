@@ -25,6 +25,12 @@ export async function compileAll(gl, sources) {
   }
   return out;
 }
+/** The sky as light finds it that has been bent: what is on the screen where it is, and for all the rest a picture taken in every direction round the camera. */
+export const ROUND = `uniform mediump samplerCube uRound; uniform float uWhole, uDusk;
+vec3 skyFrom(vec3 d, vec2 at, vec3 seen) {      // d: where the light comes from. at: where that is on the screen, whose edges are at 1
+  vec2 in_ = smoothstep(vec2(1.0), vec2(0.86), abs(at)); float here_ = in_.x * in_.y * step(0.0, dot(d, uLook)), w = uWhole * (1.0 - here_);
+  return w > 0.0 ? mix(seen, texture(uRound, d).rgb * uDusk, w) : seen; }
+`;
 export function target(gl, w, h, { mips = false, repeat = false, nearest = false } = {}) {
   const tex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, tex);

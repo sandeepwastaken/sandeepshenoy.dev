@@ -1,5 +1,5 @@
 // Which worlds have auroras, of what color, and where.
-import { rng } from './engine.js?v=86b263817c';
+import { rng } from './engine.js?v=c5f6e576e7';
 
 // Oxygen: green, red far above, a violet hem of nitrogen. Hydrogen on giants: pink, violet above. Nitrogen alone: blue and violet.
 export const GLOWS = {

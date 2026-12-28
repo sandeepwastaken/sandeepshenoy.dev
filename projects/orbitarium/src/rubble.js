@@ -3,9 +3,9 @@
 // signals found (Zebker+ 1985, Cuzzi+ 2009): every size up to about ten meters covers as much of the ring as the next, and
 // larger ones quickly grow rare. The camera drifts along with the ring, so only the difference in speed shows: the inner
 // rows overtake the outer ones, as Kepler's law has it.
-import { cross } from './engine.js?v=86b263817c';
-import { bind, compileAll } from './gpu.js?v=4347bdabb9';
-import { lumpShape } from './moons.js?v=58e4c67e69';
+import { cross } from './engine.js?v=c5f6e576e7';
+import { bind, compileAll } from './gpu.js?v=8be80949d0';
+import { lumpShape } from './moons.js?v=96245585d5';
 
 const KINDS = 6, W = 512, H = 256, LEAST = 0.5, SIZES = 21, KNEE = 64, FLOATS = 16, MOST = 20000, DEEP = 24;
 /** From far off the largest pieces are drawn bigger than they are, never wider than this on the sky (radians), and shrink to

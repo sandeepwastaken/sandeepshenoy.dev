@@ -2,7 +2,7 @@
 // out it formed. Its pull and its star's glare decide which gases it can keep. Those decide how warm its ground is and
 // how hard the air presses on it, and that decides what lies there as ice, as sea, or boils away. Every color is worked
 // out from what the stuff really does to light: what it swallows, what it scatters.
-import { rng } from './engine.js?v=86b263817c';
+import { rng } from './engine.js?v=c5f6e576e7';
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), hex = h => [0, 2, 4].map(i => Math.pow(parseInt(h.slice(i, i + 2), 16) / 255, 2.2));
 const mark = (s, k) => [...s].reduce((h, c) => (Math.imul(h, k) + c.charCodeAt(0)) | 0, 9) >>> 1;
@@ -35,6 +35,13 @@ export function seaColor(l, solutes, T = 288) {
   const p = PURE[l] ?? PURE.water, a = [...p[0]], b = [...p[1]]; for (const s of solutes) for (let i = 0; i < 3; i++) { a[i] += SOLUTES[s].a[i]; b[i] += SOLUTES[s].b[i]; } if (l === 'sulfur') { const k = clamp((T - 400) / 90); a[1] += 5 * k; a[0] += 0.35 * k; }      // sulfur melts yellow and turns dark red as it warms
   const deep = a.map((v, i) => 0.36 * b[i] / (v + b[i]) + [0.0035, 0.005, 0.0055][i]), shelf = a.map((v, i) => { const t = Math.exp(-7 * (v + b[i] * 0.5)); return clamp(deep[i] * (1 - t) + [0.36, 0.34, 0.28][i] * t * 0.95, 0.003, 0.8); }); return { deep, shelf };
 }
+
+/* Two seas on one world. Most liquids cannot share one: where methane is liquid, water is frozen as hard as rock. These can.
+   by: 'float' where they will not mix, like oil and water, and each fills basins of its own; 'cold' where one keeps to the warm parts and the other to the cold. */
+export const PAIRS = [['water', 'dioxide', 'float', 'Under this much air carbon dioxide turns liquid, and it does not mix with water'], ['water', 'brimstone', 'float', 'Sulfur dioxide is heavier than water and hardly mixes with it'], ['water', 'sulfur', 'float', 'Heavy air keeps water liquid where sulfur melts, and the two do not mix'], ['water', 'ammonia', 'cold', 'Ammonia keeps water from freezing, so the cold parts have seas too'], ['ammonia', 'methane', 'float', 'Heavy air keeps methane liquid this warm, and like oil it does not mix'], ['methane', 'nitrogen', 'float', 'In such cold, nitrogen and the oily methane part ways']];
+/** Whether some world could have seas of all these at once. */
+export const share = l => { const s = [...new Set(l)]; return s.length < 2 || s.length === 2 && PAIRS.some(p => s.includes(p[0]) && s.includes(p[1])); };
+export const seasOf = c => [c?.liquid, c?.mate?.liquid].filter(Boolean);
 
 /* Bare ground, by what it is. */
 const GROUND = { basalt: ['basalt', '3f3e40'], gabbro: ['dark volcanic rock', '54555a'], rust: ['iron rust', '8c4c28'], ochre: ['rusty clay', 'b5874c'], salt: ['salt', 'd8d0c0'], clay: ['clay', 'a99272'], grey: ['gray-green clay, never rusted', '6f7768'], olivine: ['olivine', '757a52'], feldspar: ['pale feldspar', '9a948a'], graphite: ['graphite', '232225'], carbide: ['silicon carbide', '3a4240'], sulfur: ['sulfur', 'c4a545'], lime: ['limestone', 'c9c2ae'], tar: ['frozen tar', '7a4a2a'], ice: ['water ice', 'cdd6dc'], dirty: ['dirty ice', '9aa0a4'], nitro: ['nitrogen frost', 'e2d6cc'], iron: ['iron and slag', '57504c'] };
@@ -84,12 +91,22 @@ export function rockyChem(R, M, T, star, name, how = '') {
   else if (T > 262 && hold > 0.14 && lot > 0.3) {      // the seas boiled long ago, and all the carbon is in the air
     gas('CO2', 12 + 90 * d()); gas('N2', 2 * wealth); gas('SO2', 0.02 * wealth); c.Ts = T + 180 + 260 * d(); c.stew = true;
   } else { gas('CO2', 0.003); }
-  if (T < 1000) for (const k of ['CO2', 'SO2']) if (has[k]) { const l = k === 'CO2' ? 'dioxide' : 'brimstone', most = vapor(l, c.Ts) * 0.98; if (fluid !== l && has[k] > most) { has[k] = most; c.frosty = k; } }      // what the cold will not let float lies on the ground
+  // Now and then there is a second liquid. Drawn from dice of its own, so that every other world stays as it was.
+  const two = rng(mark(name, 83)); two(); const x = two(), y = two(); let mate = '';
+  if (!how && !boil && !life && hold > 0.3 && fluid === 'water' && c.Ts > 268) {
+    if (c.Ts > 392) { if (x < 0.5) mate = 'sulfur'; }
+    else if (x < 0.13 && T < 290) { mate = 'dioxide'; c.Ts = clamp(c.Ts, Math.max(275, T + 4), 298); has.CO2 = vapor('dioxide', c.Ts) * 1.02; delete has.SO2; }
+    else if (x >= 0.13 && x < 0.26 && T < 308) { mate = 'brimstone'; c.Ts = clamp(c.Ts, Math.max(275, T + 4), 318); has.SO2 = vapor('brimstone', c.Ts) * 1.02; delete has.O2; }
+    else if (x >= 0.26 && x < 0.5 && c.Ts < 300 && T < 270) { mate = 'ammonia'; c.Ts = 274 + 10 * y; has.NH3 = 0.04 + 0.05 * y; has.CO2 = Math.min(has.CO2 ?? 0, 3e-4); has.N2 = Math.min(has.N2 ?? 1, 1.4); delete has.SO2; delete has.O2; c.stale = false; }
+  } else if (!how && fluid === 'ammonia' && hold > 0.3 && x < 0.3 && T < 176) { mate = 'methane'; c.Ts = 178 + 9 * y; has.CH4 = vapor('methane', c.Ts) * 1.02; c.haze = 0.3 + 0.3 * y; }
+  else if (!how && fluid === 'methane' && hold > 0.2 && x < 0.3 && T < 90) { mate = 'nitrogen'; c.Ts = 90.5 + 7 * y; has.N2 = vapor('nitrogen', c.Ts) * 1.03; }
+  if (T < 1000) for (const k of ['CO2', 'SO2']) if (has[k]) { const l = k === 'CO2' ? 'dioxide' : 'brimstone', most = vapor(l, c.Ts) * 0.98; if (fluid !== l && mate !== l && has[k] > most) { has[k] = most; c.frosty = k; } }      // what the cold will not let float lies on the ground
   if (fluid === 'water' && !boil && c.Ts < 335) gas('H2O', vapor('water', c.Ts) * 0.55); let P = Object.values(has).reduce((a, b) => a + b, 0);
   if (fluid && fluid !== 'rock') { let hot = boilsAt(fluid, P); if (P < LIQUIDS[fluid].least) fluid = ''; else { if (c.Ts > hot + 0.5) { c.Ts = hot; boil = true; } else if (hot - c.Ts < 2.5) boil = true; c.boils = hot; c.melts = LIQUIDS[fluid].melts; } }
   // How much of it there is.
   if (fluid && fluid !== 'rock') { liquid = fluid; const k = d(); sea = fluid === 'water' ? c.icy > 0.03 && !how ? 1 : k < 0.13 && !life && !how ? 1 : k < 0.32 && !life && !how ? 0.05 + 0.2 * d() : 0.34 + 0.5 * d() : fluid === 'methane' ? 0.08 + 0.55 * d() : fluid === 'sulfur' ? 0.08 + 0.4 * d() : 0.1 + 0.6 * d(); if (hold < 0.2) sea = Math.min(sea, 0.12); }
   if (life && (sea > 0.95 || boil || P > 60)) life = false;
+  if (mate && (fluid !== liquid || !liquid || boil)) mate = ''; if (mate) sea = clamp(sea, 0.3, 0.8);
   c.P = P; c.liquid = liquid; c.sea = sea; c.life = life; c.boil = boil && !!liquid; const total = P || 1, mean = P ? Object.entries(has).reduce((a, [k, p]) => a + p * GASES[k].m, 0) / total : 28; c.mean = mean; c.H = P ? 8.314 * c.Ts / (mean / 1000 * 9.81 * g) / 1000 : 0;      // how high one climbs until the air has thinned to a third, km
   c.air = Object.entries(has).map(([k, p]) => [k, p / total]).filter(x => x[1] > 1e-7).sort((a, b) => b[1] - a[1]); const part = k => has[k] ?? 0, share = k => part(k) / total;
   // Ice: everywhere when the air is too cold for the sea, at the poles when it is not.
@@ -98,6 +115,12 @@ export function rockyChem(R, M, T, star, name, how = '') {
   if (liquid === 'water') { const k = d(), w = d(); c.solutes.push(c.haze > 0.45 ? 'tar' : life ? k < 0.3 ? 'algae' : k < 0.5 && c.ice > 0.1 ? 'flour' : 'salt' : part('O2') > 0.05 ? k < 0.6 ? 'rust' : 'salt' : part('SO2') > 0 ? k < 0.65 ? 'colloid' : 'copper' : k < 0.42 ? 'iron' : k < 0.6 && c.Ts < 330 ? 'retinal' : c.ice > 0.12 && w < 0.7 ? 'flour' : 'salt'); }
   if (liquid === 'methane') c.solutes.push(c.haze > 0.7 ? 'tar' : 'amber'); if (liquid === 'ammonia' && c.haze > 0.25) c.solutes.push('amber'); if (liquid === 'brimstone') c.solutes.push('colloid');
   if (liquid) { const s = seaColor(liquid, c.solutes, c.Ts); c.deep = s.deep; c.shelf = s.shelf; c.word = c.frozen ? 'frozen over' : liquid === 'sulfur' ? c.Ts < 432 ? 'yellow' : 'dark red' : SOLUTES[c.solutes.find(x => SOLUTES[x].word)]?.word ?? (liquid === 'water' || liquid === 'ammonia' ? 'blue' : 'clear'); }
+  if (mate && !c.frozen) {
+    // Tar dissolves in ammonia but hardly in liquid methane, so of those two only the first is stained.
+    if (mate === 'methane' && !c.solutes.length) { c.solutes = ['amber']; const k = seaColor(liquid, c.solutes, c.Ts); c.deep = k.deep; c.shelf = k.shelf; c.word = SOLUTES.amber.word; }
+    const s = mate === 'ammonia' ? y < 0.5 ? ['amber'] : [] : mate === 'brimstone' && !c.solutes.includes('colloid') ? ['colloid'] : [], tone = seaColor(mate, s, c.Ts), P_ = PAIRS.find(p => p.includes(liquid) && p.includes(mate));
+    c.mate = { liquid: mate, solutes: s, ...tone, by: P_[2], why: P_[3], share: 0.32 + 0.3 * two(), word: mate === 'sulfur' ? c.Ts < 432 ? 'yellow' : 'dark red' : SOLUTES[s[0]]?.word ?? (mate === 'ammonia' ? 'blue' : 'clear') };
+  }
   // The ground. Oxygen rusts it, water turns it to clay, dried seas leave salt, carbon-rich stars make worlds of graphite.
   const pick = list => { const l = list.filter(x => x[0] > 0); let t = d() * l.reduce((a, x) => a + x[0], 0); for (const x of l) if ((t -= x[0]) <= 0) return x[1]; return l.at(-1)[1]; }, rusts = part('O2') > 0.02 || !bare && redox > 0.6 && T < 700, wetish = liquid === 'water';
   const list = c.molten ? [[3, 'basalt'], [1, iron > 0.5 ? 'iron' : 'gabbro']] : carbon ? [[3, 'graphite'], [2, 'carbide']] : c.haze && T < 134 ? [[3, 'tar'], [1, 'dirty']] : T < 62 ? [[2, 'nitro'], [2, 'dirty'], [1, 'tar']] : T < 205 && !wetish ? [[3, 'ice'], [2, 'dirty'], [0.5, 'tar']] : liquid === 'sulfur' ? [[3, 'sulfur'], [1, 'basalt']] : bare ? [[2, 'basalt'], [1.6, 'gabbro'], [1, 'feldspar'], [T > 400 ? 1.4 : 0.5, 'olivine'], [iron > 0.45 ? 3 : 0, 'iron']] : [[rusts ? 3 : 0, 'rust'], [rusts && wetish ? 2 : 0, 'ochre'], [rusts ? 0 : 1.6, 'grey'], [1.3, 'basalt'], [wetish ? 1.2 : 0.3, 'clay'], [sea < 0.3 && c.icy > 0.0008 ? 1.2 : 0.2, 'salt'], [0.6, 'gabbro'], [wetish ? 0.7 : 0, 'lime'], [part('SO2') > 0.002 ? 1 : 0, 'sulfur']];
@@ -114,7 +137,7 @@ export function rockyChem(R, M, T, star, name, how = '') {
   c.core = coreOf(M, iron, d(), star.locked); c.field = c.core.field;
   c.glow = !P || P < 1e-6 ? '' : c.molten && has.Na ? 'sodium' : part('O2') / total > 0.004 ? 'oxygen' : share('CO2') > 0.55 ? 'dioxide' : share('H2') > 0.4 ? 'hydrogen' : 'nitrogen';
   c.breathe = part('O2') > 0.13 && part('O2') < 0.5 && part('CO2') < 0.01 && part('CO') < 1e-4 && part('SO2') < 1e-5 && P < 4 && c.Ts > 262 && c.Ts < 314;
-  if (liquid) c.tags.push('sea-' + liquid); if (c.boil) c.tags.push('boiling'); if (c.frozen) c.tags.push('frozen'); for (const [k, s] of c.air) if (s > 0.01 || k === 'O2' && s > 0.002 || k === 'SO2' && s > 1e-4 || k === 'CH4' && s > 1e-3) c.tags.push('air-' + k); if (c.breathe) c.tags.push('breathe'); if (carbon) c.tags.push('carbon'); if (c.stew) c.tags.push('stew');
+  if (liquid) c.tags.push('sea-' + liquid); if (c.mate) c.tags.push('sea-' + c.mate.liquid); if (c.boil) c.tags.push('boiling'); if (c.frozen) c.tags.push('frozen'); for (const [k, s] of c.air) if (s > 0.01 || k === 'O2' && s > 0.002 || k === 'SO2' && s > 1e-4 || k === 'CH4' && s > 1e-3) c.tags.push('air-' + k); if (c.breathe) c.tags.push('breathe'); if (carbon) c.tags.push('carbon'); if (c.stew) c.tags.push('stew');
   return c;
 }
 /** An iron core: how large, and how much of it has set. Small ones cooled through; large ones are slow to. */
@@ -179,6 +202,7 @@ export function chemStats(b) {
   if (c.clouds) out.push(['Clouds of', c.clouds, '']); else if (c.falls) out.push(['Clouds of', { water: 'water', snow: 'water ice', methane: 'methane', acid: 'sulfuric acid', sulfur: 'sulfur', ammonia: 'ammonia and water', nitrogen: 'nitrogen', dioxide: 'carbon dioxide', brimstone: 'sulfur dioxide', dryice: 'dry ice', iron: 'iron and rock', frost: 'nitrogen frost' }[c.falls] ?? c.falls, '']);
   if (!own && c.Ts && !c.deepGas) out.push(['Ground', celsius(c.Ts), c.Ts - c.T > 4 ? `${Math.round(c.Ts - c.T)} °C of that is its air keeping it warm` : '']);
   if (c.liquid && !own) { const L = LIQUIDS[c.liquid], s = c.solutes.filter(x => SOLUTES[x].say).map(x => SOLUTES[x].say)[0]; out.push([c.frozen ? 'Seas, frozen over' : c.boil ? 'Boiling seas' : 'Seas', L.name ? L.name[0].toUpperCase() + L.name.slice(1) : c.liquid === 'nitrogen' ? 'Nitrogen' : 'Water', `${c.word}${s ? `, from ${s}` : ''}${c.boil ? ', white with froth' : ''}; here it freezes at ${celsius(c.melts)} and boils at ${celsius(c.boils)}`]); }
+  if (c.mate) { const m = c.mate, L = LIQUIDS[m.liquid], s = SOLUTES[m.solutes[0]]?.say, n = L.name ?? m.liquid; out.push(['And seas of', n[0].toUpperCase() + n.slice(1), `${m.word}${s ? `, from ${s}` : ''}. ${m.why}`]); }
   const f = typeof c.field === 'string' ? c.field : c.field > 0.45 ? 'strong: made by its churning inside' : c.field > 0.08 ? 'weak' : 'none: nothing inside is both liquid and stirred'; out.push(['Magnetic field', f[0].toUpperCase() + f.slice(1).split(':')[0], f.split(': ')[1] ?? '']);
   if (c.ground) out.push(['Ground of', Array.isArray(c.ground) ? c.ground.map(g => GROUND[g][0]).join(' and ') : c.ground, c.carbon ? 'its star has more carbon than oxygen' : '']);
   if (!c.deepGas && b.name !== 'Earth') out.push(['Without a suit', c.breathe ? 'you could breathe' : c.Ts > 1000 ? 'you would burn at once' : c.P < 0.063 ? 'you would last some 15 seconds' : c.Ts > 340 ? 'you would be boiled' : c.P > 30 ? 'you would be crushed and poisoned' : c.air.find(a => a[0] === 'O2' && a[1] * c.P > 0.1) ? 'you could breathe, but not for long' : c.Ts < 220 ? 'you would freeze' : 'you would suffocate', c.breathe ? 'the air is close to our own' : '']);

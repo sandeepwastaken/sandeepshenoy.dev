@@ -1,14 +1,14 @@
 // A camera let loose. It hangs at some place among the stars, given in parsecs from the Sun, or beside something it
 // travels along with. It can circle a thing from its ground out to the edge of everything, fly where it is steered, or stand.
-import { cross, unit, TAN } from './engine.js?v=86b263817c';
+import { cross, unit, TAN } from './engine.js?v=c5f6e576e7';
 import { PC_KM } from './physics.js?v=6eb61a9070';
-import { visitOf, worldOf } from './visit.js?v=18bd219558';
-import { MILKY } from './cosmos.js?v=4f08a2b05b';
+import { visitOf, worldOf } from './visit.js?v=4752f0cb6a';
+import { MILKY } from './cosmos.js?v=b75cf7eadc';
 import { here, enter, beside } from './universe.js?v=0aa567a5f6';
-import { R as SHELL } from './many.js?v=d71fcd83b9';
-import { Rubble } from './rubble.js?v=6e1d0ffa8b';
-import { homeOf } from './hearts.js?v=27776b08d2';
-import { AXES, LAYERS, local, nebulae } from './endless.js?v=130c3c3abf';
+import { R as SHELL } from './many.js?v=fcc052f9f9';
+import { Rubble } from './rubble.js?v=9bb57f3e70';
+import { homeOf } from './hearts.js?v=1a76ae5ec7';
+import { AXES, LAYERS, local, nebulae } from './endless.js?v=17eab2ddc2';
 
 export const FAR = 7e11, RIM = SHELL * 1e6, OUTSIDE = 6e10;      // parsecs: far enough to hold a crowd of universes in view; and the edge of one
 /** Where among another galaxy's stars a thing belongs. */
@@ -429,13 +429,22 @@ export class Roam {
       if (gone && !gone.star) delete gone.star; if (gone && gone.galaxy?.real === undefined && !gone.galaxy?.tile) delete gone.galaxy;
       if (body && sys) { const sky = body.sky?.[3] ? body.sky : body.map === 'earth' ? [0, 0, 0, 0.012] : null, deep = sky ? ease(sky[3] * 7, sky[3], alt) : 0; if (deep > 0) { const s = dot(c.n, unit(body.p.map(x => -x))); night = 1 - deep * (1 - ease(-0.02, -0.24, s)); air = deep * Math.min(1, sky[3] / 0.012); zen = c.n; cam.twinkle = twinkle * deep; } else if (alt < 0.05) { zen = c.n; } }
     }
-    Object.assign(cam, { gone, night, zen, air }); this.cam = cam; this.cosmos.render(cam); this.night = night;
+    { const o = this.flight?.o ?? this.mark?.o ?? this.pivot ?? f?.o, dull = o && (o.kind === 'moon' || o.body?.of || o.type === 'bh'); if (dull) cam.hush = [...this.place(o).S, 0.02]; }
+    Object.assign(cam, { gone, night, zen, air }); this.cam = cam; const bends = f && (/^(hole|neutron|merge)$/.test(f.visit.scene) || f.visit.open.hole); if (bends) this.lookRound(cam, back); this.cosmos.render(cam); this.night = night;
     this.marks = []; if (c && f.show > 0.005) {
-      if (/^(hole|neutron|merge)$/.test(f.visit.scene) || f.visit.open.hole) e.backdrop(back);
+      if (bends) { e.backdrop(back); const R = this.round; if (R?.n === 6) { R.seen = Math.min(1, (R.seen ?? 0) + dt * 3); e.whole = R.seen; e.dusk = night; } }
       e.lens = this.lens; e.focal = Math.min(e.W, e.H) / 2 / TAN * this.lens; e.tan = [e.W / 2 / e.focal, e.H / 2 / e.focal];
       // Where the camera was a moment ago went round with the ground too: only its own motion may blur the picture.
       if (this.carried) { e.carry(this.carried); this.carried = null; } const seen = e.render(f.scene, c, dt) ?? {}; this.marks = f.show > 0.4 ? seen.marks ?? [] : []; canvas.hidden = false; canvas.style.opacity = f.show; back.style.opacity = (1 - f.show + f.show * (seen.dim ?? 1)).toFixed(3);
     } else { canvas.hidden = true; back.style.opacity = ''; }
+  }
+  /** Light bent by a black hole may come from behind one's back. So the sky is pictured all round, one side a frame, and again whenever the camera has gone far enough for its stars to shift. */
+  lookRound(cam, back) {
+    const f = this.focus, { P } = cam, near = len(add(P, f.S, -1)); if (near > 0.004) return; const full = `${here.name}|${!!this.cosmos.full}|${this.host?.o.id ?? ''}|${back.width}x${back.height}`; let R = this.round;
+    if (!R || R.f !== f.o || R.full !== full || len(add(P, R.at, -1)) > 0.004) R = this.round = { f: f.o, full, at: P, n: 0 }; if (R.n === 6) return;
+    const [look, up, right] = [[[1, 0, 0], [0, -1, 0], [0, 0, -1]], [[-1, 0, 0], [0, -1, 0], [0, 0, 1]], [[0, 1, 0], [0, 0, 1], [1, 0, 0]], [[0, -1, 0], [0, 0, -1], [1, 0, 0]], [[0, 0, 1], [0, -1, 0], [1, 0, 0]], [[0, 0, -1], [0, -1, 0], [-1, 0, 0]]][R.n], m = Math.min(innerWidth, innerHeight), t = v => this.turnIn(v);
+    this.cosmos.render({ ...cam, look, up, right, was: undefined, tan: [innerWidth / m, innerHeight / m], focal: m / 2 / TAN, fine: TAN, limit: cam.limit - 2.2 * Math.log10(Math.max(1, this.lens)), spike: 0, twinkle: 0, night: 1, air: 0, zen: undefined, host: cam.host && { P: cam.host.P, show: cam.host.show, look: t(look), up: t(up), right: t(right) } });
+    this.dive.engine.side(back, R.n++);
   }
   whichGalaxy(o) { if (o.web) return o.web; if (o.real !== undefined) return { real: o.real }; const i = (this.cosmos.realOf ?? []).findIndex(r => r.o === o); return i >= 0 ? { real: i } : {}; }
   /** Where a direction or place falls on the screen, or null. */

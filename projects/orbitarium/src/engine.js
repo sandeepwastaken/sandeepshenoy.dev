@@ -1,9 +1,9 @@
 // The deep-space engine: a clear canvas laid over the live sky, and the eyepiece that turns raw
 // light into a picture. What is being looked at is a scene plugged into it; everything behind
 // that scene is the sky itself, so nothing changes back there when a journey begins.
-import { Convection } from './convection.js?v=0649119364';
+import { Convection } from './convection.js?v=4d8aa97999';
 import { tune, Watch } from './tune.js?v=8fc950e9bc';
-import { compileAll, target, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
+import { compileAll, target, bind, FULL_VS } from './gpu.js?v=8be80949d0';
 
 // Read the map of the sky: the haze comes off by brightness, so no false color is left in the dark.
 export const BAND = `vec3 band(vec3 c) { c = pow(c, vec3(2.2)); float l = dot(c, vec3(0.35, 0.45, 0.2)); return mix(vec3(l), c, 0.72) * max(1.0 - 0.034 / max(l, 1e-4), 0.0); }
@@ -131,10 +131,23 @@ export class Engine {
   }
   /** The picture of the sky behind, for scenes that bend its light. */
   backdrop(canvas, slot = 'behind') {
-    const gl = this.gl, fresh = !this[slot]; this[slot] ??= gl.createTexture();
+    const gl = this.gl, fresh = !this[slot]; this[slot] ??= gl.createTexture(); this.whole = 0;
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this[slot]); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     if (fresh) { for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.MIRRORED_REPEAT); }
+  }
+  /** One of six pictures that together show the sky all round: the square middle of what the canvas holds. */
+  side(canvas, i) {
+    const gl = this.gl, W = canvas.width, H = canvas.height, m = Math.min(W, H), N = Math.min(1024, m), whole = this.whole; this.backdrop(canvas, 'aside'); this.whole = whole;
+    if (this.round?.N !== N) { if (this.round) gl.deleteTexture(this.round.tex); const tex = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_CUBE_MAP, tex); gl.texStorage2D(gl.TEXTURE_CUBE_MAP, Math.floor(Math.log2(N)) + 1, gl.RGBA8, N, N); gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR); this.round = { tex, N, from: this.round?.from ?? gl.createFramebuffer(), to: this.round?.to ?? gl.createFramebuffer() }; }
+    const R = this.round; gl.bindFramebuffer(gl.READ_FRAMEBUFFER, R.from); gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.aside, 0); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, R.to); gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, R.tex, 0);
+    const x = (W - m) >> 1, y = (H - m) >> 1; gl.blitFramebuffer(x, y, x + m, y + m, 0, 0, N, N, gl.COLOR_BUFFER_BIT, gl.LINEAR); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (i === 5) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_CUBE_MAP, R.tex); gl.generateMipmap(gl.TEXTURE_CUBE_MAP); }
+  }
+  /** Hands that sky to a scene that bends light. */
+  lookRound(prog) {
+    const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + 13); if (!this.round && !this.dull) { this.dull = gl.createTexture(); gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.dull); gl.texStorage2D(gl.TEXTURE_CUBE_MAP, 1, gl.RGBA8, 1, 1); gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR); }
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.round?.tex ?? this.dull); gl.uniform1i(prog.u.uRound, 13); gl.uniform1f(prog.u.uWhole, this.round ? this.whole ?? 0 : 0); gl.uniform1f(prog.u.uDusk, this.dusk ?? 1);
   }
   points(columns) {
     const gl = this.gl, vao = gl.createVertexArray(); vao.parts = [];

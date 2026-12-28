@@ -3,19 +3,19 @@
 // of gravity grew from the ripples of the young universe (tools/build-web.py), space being cut into uneven
 // regions that each show their own piece of it, so nothing repeats.
 import { tune, Watch } from './tune.js?v=8fc950e9bc';
-import { compileAll, target, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
-import { cross, unit, rng } from './engine.js?v=86b263817c';
+import { compileAll, target, bind, FULL_VS } from './gpu.js?v=8be80949d0';
+import { cross, unit, rng } from './engine.js?v=c5f6e576e7';
 import { blackbody, describe } from './physics.js?v=6eb61a9070';
 import { FS as GALAXY } from './galaxy.js?v=20a4162c5f';
 import { make } from './cloud.js?v=7f94d7301a';
-import { STAR_FS, bvToRgb } from './skygl.js?v=b6bea61b4f';
-import { LAYERS, cell, crowding, island, chart, CENTER, AXES, RIM } from './endless.js?v=130c3c3abf';
+import { STAR_FS, bvToRgb } from './skygl.js?v=7928a73770';
+import { LAYERS, cell, crowding, island, chart, CENTER, AXES, RIM } from './endless.js?v=17eab2ddc2';
 import { poleOf } from './galaxy.js?v=20a4162c5f';
-import { BAND } from './engine.js?v=86b263817c';
+import { BAND } from './engine.js?v=c5f6e576e7';
 import { here, own, OWN } from './universe.js?v=0aa567a5f6';
 import { KINDS, PICK } from './kinds.js?v=a97022b44f';
-import { ROCK_VS, julian } from './small.js?v=d264472de8';
-import { Many } from './many.js?v=d71fcd83b9';
+import { ROCK_VS, julian } from './small.js?v=25485faec1';
+import { Many } from './many.js?v=fcc052f9f9';
 
 const AU = 206264.806;      // in a parsec
 export const BOX = 560, EDGE = 14000;       // Mpc: the box, and how far light has had time to come from
@@ -65,7 +65,7 @@ const STAR_VS = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 aPos; layout(location=1) in float aMag; layout(location=2) in vec3 aCol;      // parsecs from the Sun, absolute magnitude
 ${CAM}
-uniform vec3 uHi, uLo; uniform vec4 uGone; uniform float uLim, uShow, uTwinkle, uTime, uSpike; uniform vec3 uZen; uniform float uAir;
+uniform vec3 uHi, uLo; uniform vec4 uGone, uHush; uniform float uLim, uShow, uTwinkle, uTime, uSpike; uniform vec3 uZen; uniform float uAir;
 out vec3 vCol; out float vA, vCore, vHalf, vSoft, vLen; out vec3 vFlick;
 float h(float n) { return fract(sin(n) * 43758.5453); }
 float flick(float t, float id) { return mix(h(floor(t) + id * 1.7), h(floor(t) + 1.0 + id * 1.7), smoothstep(0.0, 1.0, fract(t))) - 0.5; }
@@ -79,7 +79,8 @@ void main() {
   vFlick = 1.0 + k * vec3(flick(t, id), flick(t + 0.6, id + 3.0), flick(t + 1.2, id + 7.0));
   float b = rel * (1.0 + k * flick(t, id)), sz = clamp(1.35 + 0.78 * pow(b, 0.3), 1.8, 10.0);
   // Out here no air blurs a star: it is a point, and only the few brightest dazzle.
-  vSoft = sz * 1.3; vLen = b > 400.0 ? uSpike * clamp(6.0 * pow(b - 399.0, 0.18), 0.0, 70.0) : 0.0; vHalf = max(vSoft, vLen * 2.1); gl_PointSize = vHalf * 2.0 * uDpr;
+  // On the way to a moon or a black hole nothing glints where it lies: the star it belongs to stays a plain dot.
+  bool hush = distance(aPos, uHush.xyz) <= uHush.w; vSoft = sz * 1.3; vLen = b > 400.0 && !hush ? uSpike * clamp(6.0 * pow(b - 399.0, 0.18), 0.0, 70.0) : 0.0; vHalf = max(vSoft, vLen * 2.1); gl_PointSize = vHalf * 2.0 * uDpr;
   vA = clamp(0.44 + 0.4 * log(b) / 2.3, 0.26, 1.0) * uShow * mine * smoothstep(0.6, 0.9, rel); vCore = clamp((b - 40.0) / 500.0, 0.0, 1.0) - 0.2; streak(d, vHalf); vA *= sqrt(sqrt(vTrail.z));
 }`;
 // The brightest stars of our own galaxy as a model of it holds them, for when it is seen from outside.
@@ -312,7 +313,7 @@ export class Cosmos {
   split(u, P) { const hi = P.map(Math.fround); this.gl.uniform3fv(u.uHi, hi); this.gl.uniform3fv(u.uLo, P.map((v, i) => v - hi[i])); }
   /** cam: { P: parsecs from the Sun, right, up, look, tan, focal (css pixels), limit, gone: {star, galaxy}, air, zen, scale: how far out the view is, parsecs } */
   render(cam) {
-    const gl = this.gl, { P } = cam, W = this.sky.canvas.width, H = this.sky.canvas.height, home = Math.hypot(...P), Q = P.map(v => v / 1e6), dpr = cam.dpr = this.sky.dpr; this.frame = (this.frame ?? 0) + 1; (this.watch ??= new Watch(gl)).begin();
+    const gl = this.gl, { P } = cam, W = this.sky.canvas.width, H = this.sky.canvas.height, home = Math.hypot(...P), Q = P.map(v => v / 1e6), dpr = cam.dpr = this.sky.dpr * (cam.fine ?? 1); this.frame = (this.frame ?? 0) + 1; (this.watch ??= new Watch(gl)).begin();
     const mid = P.map((v, i) => v - CENTER[i]), away = Math.hypot(...mid), high = Math.abs(mid[0] * AXES.UP[0] + mid[1] * AXES.UP[1] + mid[2] * AXES.UP[2]), model = here.ours && this.full ? Math.max(ease(900, 5000, high), ease(RIM, RIM * 1.4, away)) : 0, galaxies = ease(4e3, 1.2e5, home) * 0.85 + 0.15, wide = Math.max(Math.min(home, 6e7), cam.scale ?? 0) / 1e6;
     // How deep a layer of galaxies is brought out, and how many of each box speak for all in it.
     const from = cam.scale ? cam.scale / 1e6 : 0, thick = Math.max(50, Math.min(150, 0.1 * from)), depth = this.depth = [Math.max(from, 20), thick, 0.05 + 0.7 * (1 - ease(4, 40, cam.scale ? cam.scale / 1e6 : wide))], room = 4 * cam.tan[0] * cam.tan[1] * (depth[0] + thick * 0.5) ** 2 * thick * 3, keep = this.keep = Math.max(3e-5, Math.min(1, 1.3e5 * (this.some = this.some ? this.some + (tune.dots - this.some) * 0.06 : tune.dots) / (room * 1.37e-3)));
@@ -352,7 +353,7 @@ export class Cosmos {
     if (this.full && wide > 17000) this.many.draw(cam, P, this.matter, ease(17000, 60000, wide), this.slow);
     // Stars, ours and the ones that fill in for the uncounted.
     if (here.ours && away < RIM * 8 || host) {
-      const at = host ? host.P : P; this.grow(at); u = this.use(this.stars, host ?? cam); this.split(u, at); const s = cam.gone?.star; gl.uniform4f(u.uGone, ...(s ? [...s.at.map(Math.fround), s.fade] : [1e9, 0, 0, 1])); gl.uniform1f(u.uLim, cam.limit ?? 6.8); gl.uniform1f(u.uShow, (cam.night ?? 1) * (host?.show ?? 1)); gl.uniform1f(u.uTwinkle, cam.twinkle ?? 0); gl.uniform1f(u.uTime, performance.now() / 1000 % 4096); gl.uniform1f(u.uSpike, cam.spike ?? 0.6); gl.uniform3fv(u.uZen, cam.zen ?? [0, 0, 1]); gl.uniform1f(u.uAir, cam.air ?? 0);
+      const at = host ? host.P : P; this.grow(at); u = this.use(this.stars, host ?? cam); this.split(u, at); const s = cam.gone?.star; gl.uniform4f(u.uGone, ...(s ? [...s.at.map(Math.fround), s.fade] : [1e9, 0, 0, 1])); gl.uniform4f(u.uHush, ...(cam.hush && !host ? cam.hush : [0, 0, 0, -1])); gl.uniform1f(u.uLim, cam.limit ?? 6.8); gl.uniform1f(u.uShow, (cam.night ?? 1) * (host?.show ?? 1)); gl.uniform1f(u.uTwinkle, cam.twinkle ?? 0); gl.uniform1f(u.uTime, performance.now() / 1000 % 4096); gl.uniform1f(u.uSpike, cam.spike ?? 0.6); gl.uniform3fv(u.uZen, cam.zen ?? [0, 0, 1]); gl.uniform1f(u.uAir, cam.air ?? 0);
       if (!host) { gl.bindVertexArray(this.catalogue.vao); gl.drawArrays(gl.POINTS, 0, this.catalogue.n); } if (this.made.n) { gl.bindVertexArray(this.made.vao); gl.drawArrays(gl.POINTS, 0, this.made.n); }
       }
     // The rocks between the planets. No eye would see one from here; they are brought out as the view draws back.

@@ -3,32 +3,32 @@ import { tune } from './tune.js?v=8fc950e9bc';
 import { AE, Sky, DEG, RAD, horFromAzAlt, azAltFromHor, vecFromRaDec, raDecFromVec, riseSet, nextSunEvent, moonPhaseName,
   constellationAt, fmtRA, fmtDec, fmtAngle, fmtDate, fmtTime, zoneLabel, localParts, zonedToUtc, pad2, compassPoint, MONTH_NAMES } from './astro.js?v=ca9a40051e';
 import { View, bindInput, zoomAt, FOV_MAX } from './view.js?v=4a96ddec31';
-import { Catalog } from './catalog.js?v=3615e3d1f2';
-import { SkyGL } from './skygl.js?v=b6bea61b4f';
+import { Catalog } from './catalog.js?v=02d77ddf56';
+import { SkyGL } from './skygl.js?v=7928a73770';
 import { Overlay } from './overlay.js?v=132686e732';
 import { Gaia } from './gaia.js?v=4dac1d87b9';
-import { Sketches } from './sketch.js?v=1cefec0184';
+import { Sketches } from './sketch.js?v=97149eece9';
 import { buildEvents, visibility, KINDS } from './events.js?v=457dada4d5';
 import { NOTES } from './notes.js?v=02cf3cbfd6';
 import { matched } from './fuzzy.js?v=c078ebd11b';
-import { flights, sunlit } from './craft.js?v=a9b633e64e';
-import { solarSystem } from './system.js?v=e6a75e93cb';
-import { Cosmos } from './cosmos.js?v=4f08a2b05b';
-import { Roam, farOf } from './roam.js?v=0aeabec7f6';
-import { Pairs } from './mates.js?v=0472c34139';
-import { worldOf } from './visit.js?v=18bd219558';
-import { Dive, readStars } from './dive.js?v=1483a15add';
-import { visitOf, heartOf, distance, lightYears } from './visit.js?v=18bd219558';
+import { flights, sunlit } from './craft.js?v=378a5aa1b7';
+import { solarSystem } from './system.js?v=e80d14f046';
+import { Cosmos } from './cosmos.js?v=b75cf7eadc';
+import { Roam, farOf } from './roam.js?v=a4a43a9be2';
+import { Pairs } from './mates.js?v=e44bb106ae';
+import { worldOf } from './visit.js?v=4752f0cb6a';
+import { Dive, readStars } from './dive.js?v=1d14f3632b';
+import { visitOf, heartOf, distance, lightYears } from './visit.js?v=4752f0cb6a';
 import { identify, lookup } from './identify.js?v=c97d9b8c9a';
 import { colorWord, blackbody } from './physics.js?v=6eb61a9070';
-import { Explorer, Finder } from './explore.js?v=41f39bd0c7';
-import * as Place from './place.js?v=b239109827';
+import { Explorer, Finder } from './explore.js?v=6eecff65e6';
+import * as Place from './place.js?v=8bc27eb87c';
 import { plain, alphabet, realmName, anyAddress } from './names.js?v=d1a555749b';
 import { here as realm, numberOf } from './universe.js?v=0aa567a5f6';
-import { Rubble } from './rubble.js?v=6e1d0ffa8b';
-import { RIM, OUTSIDE } from './roam.js?v=0aeabec7f6';
+import { Rubble } from './rubble.js?v=9bb57f3e70';
+import { RIM, OUTSIDE } from './roam.js?v=a4a43a9be2';
 import { Era } from './era.js?v=a117f4461b';
-import { here } from './endless.js?v=130c3c3abf';
+import { here } from './endless.js?v=17eab2ddc2';
 import { PRESETS, guessZone, fmtLatLon } from './locations.js?v=239452245c';
 
 const $ = id => document.getElementById(id);
@@ -927,7 +927,7 @@ function renderFacts(fresh) {
   $('tCompare').innerHTML = visit?.compare ?? '';
   $('tStats').innerHTML = [...(visit?.stats ?? []), ...(o.also?.length && o.kind === 'dso' && o.type !== 'won' ? [['Also called', o.also.slice(0, 4).join(', ')]] : [])].map(([k, v, s]) => `<div><dt>${k}</dt><dd>${v}${s ? `<small>${s}</small>` : ''}</dd></div>`).join('');
   // Nothing in another universe has ever been seen from Earth.
-  { const l = visit?.layers, key = l ? `${titleOf(o)}|${l.length}` : ''; $('tInside').hidden = !l; if (l && insideOf !== key) { const km = visit.open.body.km; import('./inside.js?v=6ec5aa5d0b').then(m => m.cutaway($('tCut'), l, visit.open.body.seed ?? titleOf(o).length)); $('tLayers').innerHTML = l.map(([n, to, c, state], i) => { const deep = (to - (l[i - 1]?.[1] ?? 0)) * km; return `<li><i style="background:#${c}"></i><span>${n}<small>${deep >= 100 ? (Math.round(deep / 10) * 10).toLocaleString('en-US') : +deep.toPrecision(1)} km ${i ? 'thick' : 'to its edge'}, ${state}</small></span></li>`; }).reverse().join(''); }
+  { const l = visit?.layers, key = l ? `${titleOf(o)}|${l.length}` : ''; $('tInside').hidden = !l; if (l && insideOf !== key) { const km = visit.open.body.km; import('./inside.js?v=9606a74089').then(m => m.cutaway($('tCut'), l, visit.open.body.seed ?? titleOf(o).length)); $('tLayers').innerHTML = l.map(([n, to, c, state], i) => { const deep = (to - (l[i - 1]?.[1] ?? 0)) * km; return `<li><i style="background:#${c}"></i><span>${n}<small>${deep >= 100 ? (Math.round(deep / 10) * 10).toLocaleString('en-US') : +deep.toPrecision(1)} km ${i ? 'thick' : 'to its edge'}, ${state}</small></span></li>`; }).reverse().join(''); }
     if (l) $('tChem').innerHTML = visit.chem.map(([k, v, s]) => `<div><dt>${k}</dt><dd>${v}${s ? `<small>${s}</small>` : ''}</dd></div>`).join(''); insideOf = key; }
   const theirs = !realm.ours; if (theirs) { $('tStats').querySelectorAll('dt').forEach(d => { if (d.textContent === 'Distance') d.textContent = 'From its middle'; else if (/shift$/.test(d.textContent)) d.parentNode.remove(); }); $('tLead').textContent = [o.words, o.kind === 'dso' ? `It exists only in the universe ${realmTitle()}.` : 'No telescope will ever see it: it shines in another universe.'].filter(Boolean).join(' '); }
   renderFamily(o, visit);

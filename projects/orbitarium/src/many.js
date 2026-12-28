@@ -1,6 +1,6 @@
 // The view from outside: universes hanging in the dark, each seen as the shell of its own first light. There is no end to them,
 // so only those within a certain reach are drawn, the farthest thinning out, and the crowd is made anew as the camera wanders.
-import { compileAll } from './gpu.js?v=4347bdabb9';
+import { compileAll } from './gpu.js?v=8be80949d0';
 import { bubble, here, beside, cellOf, nameOf, hue, GAP, REACH } from './universe.js?v=0aa567a5f6';
 
 const LANE = 28;      // cells from one universe to the next on a long journey

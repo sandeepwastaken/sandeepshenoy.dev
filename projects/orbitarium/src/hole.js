@@ -2,10 +2,10 @@
 // solution, 1963), so the shadow, its flattened side, the ring of light, the lopsided glow, the
 // doubled stars and the color shifts all come from the same physics, and from that hole's own
 // spin and tilt. Outside the shader, lengths are in Schwarzschild radii (twice the mass).
-import { cross, unit } from './engine.js?v=86b263817c';
-import { Worlds } from './worlds.js?v=c145ed75c9';
-import { Donor } from './donor.js?v=40b4501764';
-import { compileAll, bind, FULL_VS } from './gpu.js?v=4347bdabb9';
+import { cross, unit } from './engine.js?v=c5f6e576e7';
+import { Worlds } from './worlds.js?v=525ea32a65';
+import { Donor } from './donor.js?v=db9bc1bad7';
+import { compileAll, bind, FULL_VS, ROUND } from './gpu.js?v=8be80949d0';
 
 const STEPS = 84;
 
@@ -19,6 +19,7 @@ uniform sampler2D uBack, uHeat, uCrowd, uFar; uniform float uFars; uniform vec2 
 out vec4 o;
 const float PI = 3.14159265, REACH = 420.0;
 uniform vec3 uSide, uFront, uJetTone; uniform vec4 uVeil;      // uVeil: a planet that fills this much of the view; nothing behind it is worked out
+${ROUND}float P0;      // which way the camera stands, as an angle round the hole from a line that is fixed in space: the gas has its shape there, not before the eye
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec3 blackbody(float T) {      // Planck's law at three wavelengths, absolute brightness kept
   vec3 x = 14388.0 / (vec3(0.61, 0.54, 0.455) * T);
@@ -111,7 +112,7 @@ void main() {
   if (uVeil.w > 0.0 && dot(rd, uVeil.xyz) > uVeil.w + 2e-4) { o = vec4(0.0); return; }
   A = uSpin;
   float r0 = uR0, m0 = clamp(dot(uN, uAxis), -0.99995, 0.99995), s0 = sqrt(1.0 - m0 * m0);
-  vec3 ePhi = normalize(cross(uAxis, uN)), eTheta = cross(ePhi, uN), e1 = normalize(uN - uAxis * m0);
+  vec3 ePhi = normalize(cross(uAxis, uN)), eTheta = cross(ePhi, uN), e1 = normalize(uN - uAxis * m0); P0 = uLit > 0.5 ? atan(-dot(e1, uFront), dot(e1, uSide)) : 0.0;
   // The camera hovers, turning with space itself; its measurements fix the light's constants.
   float sig = r0 * r0 + A * A * m0 * m0, del = r0 * r0 - 2.0 * r0 + A * A, big = (r0 * r0 + A * A) * (r0 * r0 + A * A) - A * A * del * s0 * s0;
   float omega = 2.0 * A * r0 / big, lapse = sqrt(sig * del / big), around = sqrt(big / sig) * s0;
@@ -137,7 +138,7 @@ void main() {
     vec2 nd = vec2(dw, dm) + h / 6.0 * (a1 + 2.0 * a2 + 2.0 * a3 + a4);
     float np = phi + arc(m, dm, h) - h / 6.0 * (drag(w) + 4.0 * drag(w2) + drag(min(w4, hole * 0.999)));
     if (uLit > 0.5 && left > 0.004) {
-      float ma = m - lift(w, phi), nb = nm - lift(nw, np);
+      float ma = m - lift(w, phi + P0), nb = nm - lift(nw, np + P0);
       // The disc has depth: a flared, lumpy layer that is walked through, not a sheet. It glows from inside, cooler on top.
       if (uThin > 0.0 && (ma * nb < 0.0 || min(abs(ma), abs(nb)) < uHigh * 1.75)) {
         float top = uHigh * 1.75, dm_ = nb - ma, ta = 0.0, tb = 1.0;
@@ -150,19 +151,19 @@ void main() {
           for (int j = 0; j < n && left > 0.01; j++) {
             float t = mix(ta, tb, (float(j) + jump) / float(n)), t2 = t * t, t3 = t2 * t;
             vec4 H = vec4(2.0 * t3 - 3.0 * t2 + 1.0, t3 - 2.0 * t2 + t, 3.0 * t2 - 2.0 * t3, t3 - t2);
-            float mm = H.x * m + H.y * h * dm + H.z * nm + H.w * h * nd.y, rr = 1.0 / max(H.x * w + H.y * h * dw + H.z * nw + H.w * h * nd.x, 1e-6), pp = mix(phi, np, t), my = mm - lift(1.0 / rr, pp);
+            float mm = H.x * m + H.y * h * dm + H.z * nm + H.w * h * nd.y, rr = 1.0 / max(H.x * w + H.y * h * dw + H.z * nw + H.w * h * nd.x, 1e-6), pp = mix(phi, np, t), at_ = pp + P0, my = mm - lift(1.0 / rr, at_);
             if (rr < uInner * 0.98 || rr > uOuter) continue;
             float sr = rr * sqrt(rr), om = 1.0 / (sr + A), ut = (1.0 + A / sr) / sqrt(max(1.0 - 3.0 / rr + 2.0 * A / sr, 1e-3));
             float g = 1.0 / (ut * (1.0 - om * L) * mine), heat = blackT(rr);
             float off = sqrt(max(rr * rr + r0 * r0 - 2.0 * rr * r0 * (mm * m0 + s0 * sqrt(max(1.0 - mm * mm, 0.0)) * cos(pp)), 0.0)), px = off / uFocal / rr;
             float blur = max(px, each * uHigh * 0.24);
-            vec2 s = swirl(rr, pp + mm * 1.6, om, blur, true);
+            vec2 s = swirl(rr, at_ + mm * 1.6, om, blur, true);
             s = max(vec2(0.0), 0.46 + (s - 0.46) * uClump);
             // Arms: crests that travel round slower than the gas, frayed by its swells.
-            float crest = 0.5 + 0.5 * cos(uArms.x * (pp + uArms.z * log(rr) - uTime * 0.02) + 5.0 * (s.y - 0.46)), arm = 1.0 + uArms.y * (1.5 * crest * crest - 0.75);
+            float crest = 0.5 + 0.5 * cos(uArms.x * (at_ + uArms.z * log(rr) - uTime * 0.02) + 5.0 * (s.y - 0.46)), arm = 1.0 + uArms.y * (1.5 * crest * crest - 0.75);
             float lane = 1.0 - uLane.z * exp(-pow((rr / uOuter - uLane.x + (s.y - 0.46) * 0.06) / (uLane.y * (rr / uOuter > uLane.x ? 1.7 : 0.8)), 2.0));
             // Swells that face the bright middle catch its light; the far sides of them do not.
-            float relief = clamp(1.0 + 1.5 * (s.y - swirl(rr * 0.93, pp + mm * 1.6, om, max(blur, 0.012), false).y), 0.55, 1.7);
+            float relief = clamp(1.0 + 1.5 * (s.y - swirl(rr * 0.93, at_ + mm * 1.6, om, max(blur, 0.012), false).y), 0.55, 1.7);
             float tall = uHigh * (0.3 + 1.2 * smoothstep(0.1, 0.85, s.y)) * (0.35 + 0.65 * smoothstep(uInner, uInner * 2.6, rr)), y = my / tall;
             float edge = smoothstep(uInner, uInner * 1.12, rr) * (1.0 - smoothstep(uOuter * 0.42, uOuter, rr + (s.x - 0.46) * uOuter * 0.5));
             float thickness = (0.16 + 1.25 * smoothstep(0.12, 0.85, s.x)) * arm * lane;
@@ -182,8 +183,8 @@ void main() {
         float in1 = smoothstep(uInner * 1.25, uInner * 0.8, r), om = mix(1.0 / (sr + A), 2.0 * A / (r * r * r + A * A * r + 2.0 * A * A), in1);
         float gc = sqrt(max(1.0 - 3.0 / r + 2.0 * A / sr, 0.02)) / (1.0 + A / sr), gz = sqrt(max(1.0 - 2.0 * w + A * A * w * w, 0.0));
         float g = mix(gc, gz, in1) / max((1.0 - om * L) * mine, 0.05);
-        vec2 s = swirl(r, phi + m * 1.3, om, 0.01, false);
-        s = max(vec2(0.0), 0.46 + (s - 0.46) * (0.55 + uClump)); float crest = 0.5 + 0.5 * cos(uArms.x * (phi + uArms.z * log(r) - uTime * 0.05) + 4.0 * (s.y - 0.46)); s.x *= 1.0 + uArms.y * 0.55 * (2.0 * crest * crest - 0.75);
+        vec2 s = swirl(r, phi + P0 + m * 1.3, om, 0.01, false);
+        s = max(vec2(0.0), 0.46 + (s - 0.46) * (0.55 + uClump)); float crest = 0.5 + 0.5 * cos(uArms.x * (phi + P0 + uArms.z * log(r) - uTime * 0.05) + 4.0 * (s.y - 0.46)); s.x *= 1.0 + uArms.y * 0.55 * (2.0 * crest * crest - 0.75);
         float j = thick * w * w * (0.1 + 2.6 * max(s.x, 0.0) * s.x * s.x) * g * g * g;
         vec3 tone = uRadio > 0.5 ? mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.72, 0.32), clamp(j * r * 2.4, 0.0, 1.0)) : uTone;
         col += left * tone * j * h * r * r * uPuffy * 48.0; }
@@ -212,7 +213,7 @@ void main() {
   float bent = max(uAll, smoothstep(0.15, 1.2, length(moved)));
   vec2 from = at * 0.5 + uSlide;
   // Falling into a galaxy's core, its picture swells until single stars come out of the glow.
-  vec3 back = pow(texture(uBack, from / uGrow + 0.5).rgb, vec3(2.2)); if (uStars > 0.0) back = mix(back, pow(texture(uCrowd, from + 0.5).rgb, vec3(2.2)), uStars); back = -log(1.0 - min(back, 0.985)) / 1.35;
+  vec3 back = pow(skyFrom(d, at, texture(uBack, from / uGrow + 0.5).rgb), vec3(2.2)); if (uStars > 0.0) back = mix(back, pow(texture(uCrowd, from + 0.5).rgb, vec3(2.2)), uStars); back = -log(1.0 - min(back, 0.985)) / 1.35;
   // Suns and worlds that stand behind it: their light is bent like any other, into arcs and, right behind it, a ring.
   vec2 there = at * 0.5 + 0.5; vec4 lone = uFars > 0.0 && th < 1.5 ? textureLod(uFar, there, 0.0) * step(0.0, min(min(there.x, there.y), min(1.0 - there.x, 1.0 - there.y))) : vec4(0.0); col += left * lone.rgb; left *= 1.0 - clamp(lone.a, 0.0, 1.0);
   // Light falling toward the camera arrives bluer and brighter the deeper the camera sits.
@@ -249,7 +250,7 @@ export class Hole {
     gl.uniform1f(u.uHot, this.hot); gl.uniform1f(u.uInner, this.inner); gl.uniform1f(u.uOuter, this.outer);
     gl.uniform1f(u.uThin, this.thin); gl.uniform1f(u.uPuffy, this.puffy); gl.uniform1f(u.uJet, this.jet); gl.uniform1f(u.uRadio, this.radio ? 1 : 0);
     gl.uniform1f(u.uWind, this.wind); gl.uniform1f(u.uClump, this.clump); gl.uniform1f(u.uFat, this.fat); gl.uniform2fv(u.uWarp, this.warp); gl.uniform3fv(u.uArms, this.arms); gl.uniform3fv(u.uLane, this.lane); gl.uniform3fv(u.uTone, this.tone);
-    bind(gl, this.pass, 'uFar', 6, far ?? e.black); gl.uniform1f(u.uFars, far ? 1 : 0); bind(gl, this.pass, 'uBack', 2, e.behind ?? e.black); bind(gl, this.pass, 'uHeat', 3, e.gas.temperature);
+    bind(gl, this.pass, 'uFar', 6, far ?? e.black); gl.uniform1f(u.uFars, far ? 1 : 0); e.lookRound(this.pass); bind(gl, this.pass, 'uBack', 2, e.behind ?? e.black); bind(gl, this.pass, 'uHeat', 3, e.gas.temperature);
     gl.uniform1f(u.uLit, this.thin || this.puffy ? 1 : 0); gl.uniform1f(u.uHigh, this.high);
     gl.uniform1f(u.uTrap, this.puffy ? 9 : 1.03 / (2 * (1 + Math.cos(2 / 3 * Math.acos(-this.spin)))));
     if (lit) {
@@ -260,6 +261,6 @@ export class Hole {
     e.full(); if (giver) giver.draw(cam);
     // Whatever planets circle it: they stand far outside the gas.
     let marks = []; if (kin) { gl.enable(gl.BLEND); this.worlds.draw(cam, this.system, null, { star: false, part: 'front' }); marks = this.worlds.marks; }
-    return { marks, disc: shadow, tint: this.radio ? [1, 0.6, 0.3] : [1, 0.9, 0.78], glare: lit ? Math.max(0, 1 - shadow / 14) * (this.puffy && !this.thin ? 0.4 : 1) : 0, bloom: 1.1 };
+    return { marks, disc: shadow, tint: this.radio ? [1, 0.6, 0.3] : [1, 0.9, 0.78], bloom: 1.1 };
   }
 }
