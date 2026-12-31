@@ -8,7 +8,7 @@ An editor for [John Tromp’s lambda diagrams](https://tromp.github.io/cl/diagra
 - **Next** suggests inputs of the right kind while a block is unfinished.
 - **Library** blocks can be clicked or dragged. Drop on a section to replace it, hold Shift to give it an input, or drop between sections to insert. Click a section to edit, color or group it.
 - **Results** always come with a meaning. A leftover function says why it happened, and shows what it does to ordinary inputs when that can be worked out.
-- **Learn** opens nine lessons on the live editor. Your diagram comes back when you leave.
+- **Learn** opens a course on the live editor: solves that play and explain themselves, questions, exercises and puzzles. It remembers your place, and your diagram comes back when you leave.
 - Keys: Space plays, ← → step, Return skips to the result, R rewinds, E edits the expression, C colors, H pans, 0 fits, F focuses.
 
 Block names are uppercase and inputs are single lowercase letters. Application goes left to right and a function body extends as far right as possible.
@@ -17,7 +17,7 @@ Block names are uppercase and inputs are single lowercase letters. Application g
 
 - `lambda.js` holds the library, parser, reducer, layout and result explanations. It is one self-contained function, because the reduction worker is built from its source. Each block is `[definition, description, signature, search words]`.
 - `search.js` turns typed text into blocks. It does not touch the page.
-- `diagram.js` draws and animates the canvas. `editor.js` runs the interface. `tutorial.js` holds the lessons.
+- `diagram.js` draws and animates the canvas. `editor.js` runs the interface. `lessons.js` holds the course as data and `tutorial.js` shows it. The tests play every lesson through the engine.
 
 ### Step transitions
 
@@ -35,6 +35,6 @@ When a diagram changes, a second worker runs ahead without drawing (`plan` in `l
 
 ### Limits
 
-Evaluation pauses at 20,000 steps, or 2.5 seconds for one request. Numbers accept 5,000 digits. Very large transitions skip the animation. A Content Security Policy must allow blob workers and the inline theme script.
+Evaluation pauses once at 1,000,000 steps. Pressing Play lifts that limit. Numbers accept 5,000 digits. Very large transitions skip the animation. A Content Security Policy must allow blob workers and the inline theme script.
 
 Run the tests with `node --test projects/lambda/test.cjs` from the repository root.

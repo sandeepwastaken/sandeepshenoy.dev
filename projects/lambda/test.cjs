@@ -299,3 +299,44 @@ test('search understands symbols, words, typos and expressions', () => {
   assert.deepEqual(s.suggest('zzz'),[]);
   for(const q of ['(((','2+*3',')','[1,','max(','∑','<script>']) assert.doesNotThrow(()=>s.suggest(q));
 });
+
+test('every lesson matches what the engine does', () => {
+  const chapters=require('./lessons.js')();
+  const pages=chapters.flatMap(c=>c.lessons.flatMap(l=>l.pages));
+  assert.ok(pages.length>=100);
+  assert.ok(pages.filter(p=>p.solve).length>=30);
+  const titles=chapters.flatMap(c=>c.lessons.map(l=>l.title));
+  assert.equal(new Set(titles).size,titles.length);
+  const finish=text=>{
+    const e=Lambda(),m=e.machine(e.parse(text).pieces);
+    m.seek(20000);
+    return {...m.frame(),value:m.meaning()?.value};
+  };
+  for(const p of pages) {
+    assert.ok(p.title&&p.text&&p.text.split('`').length%2,p.title);
+    if(p.solve) {
+      const steps=p.solve.map(s=>s[0]);
+      assert.deepEqual(steps,[...new Set(steps)].sort((a,b)=>a-b),p.title);
+      const end=finish(p.load);
+      assert.ok(end.normal);
+      assert.equal(steps.at(-1),end.index,p.title+' ends on its last caption');
+    }
+    if(p.ask) {
+      const {options,answer,value,fact}=p.ask;
+      assert.ok(options[answer]);
+      if(!fact) {
+        const got=finish(p.load).value,want=value||options[answer].replace('The identity','I');
+        assert.equal(got,want,p.title);
+      }
+    }
+    if(p.run||p.skip) assert.ok(finish(p.load).normal,p.title);
+    if(p.build) {
+      const {answer,value,uses,avoid,first}=p.build,end=finish(answer);
+      assert.equal(end.value,value,p.title);
+      assert.ok(end.index>0);
+      if(first) assert.ok(answer.startsWith(first+' '));
+      if(uses) assert.match(answer,RegExp('\\b'+uses+'\\b'));
+      if(avoid) assert.doesNotMatch(answer,RegExp(avoid));
+    }
+  }
+});

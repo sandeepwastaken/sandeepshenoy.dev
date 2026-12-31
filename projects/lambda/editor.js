@@ -62,7 +62,9 @@ const popup=$('popup'), tip=$('tooltip'), dialog=document.querySelector('dialog'
 const undo=[], redo=[];
 let doc,frame,worker,playing=false,busy=false,timer,speed=1,adaptive=true,order='normal',custom=[];
 let panMode=false,drag,tipTimer,toastTimer,anchor,activeGesture;
-let pausedForLimit=false,tutorial,open=['Arithmetic','Logic','Comparisons'];
+// Evaluation stops here once and asks. Playing on lifts the limit.
+const patience=1000000;
+let limit=patience,cruise=null,stopping=0,tutorial,open=['Arithmetic','Logic','Comparisons'];
 let visited=false;
 function notify(message) {
   clearTimeout(toastTimer);
@@ -172,7 +174,7 @@ function help() {
     <h3>Write your own</h3>
     <p>Use <code>λ</code> or <code>\\</code>, lowercase letters for inputs and uppercase names for blocks, as in <code>λx.ADD x 1</code>. Application goes left to right. Parentheses group.</p>
     <h3>Limits</h3>
-    <p>Some terms never finish, so evaluation pauses at 20,000 steps. Anything repeated more than 16 times is drawn as one block with its count, such as ×1000. That block is this editor’s own addition to Tromp’s notation. The arithmetic stays exact.</p>
+    <p>Some terms never finish, so evaluation pauses once at 1,000,000 steps. Press Play to go on from there. Anything repeated more than 16 times is drawn as one block with its count, such as ×1000. That block is this editor’s own addition to Tromp’s notation. The arithmetic stays exact.</p>
     <h3>Keys</h3>
     <p><kbd>⌘K</kbd> Search &nbsp; <kbd>Space</kbd> Play &nbsp; <kbd>←</kbd> <kbd>→</kbd> Step &nbsp; <kbd>Return</kbd> Result &nbsp; <kbd>R</kbd> Rewind</p>
     <p><kbd>E</kbd> Expression &nbsp; <kbd>C</kbd> Colors &nbsp; <kbd>H</kbd> Pan &nbsp; <kbd>0</kbd> Fit &nbsp; <kbd>F</kbd> Focus</p>`;
@@ -204,7 +206,7 @@ function start(next,remember=true) {
     if(undo.length>100) undo.shift();
     redo.length=0;
   }
-  pause();closePopup();hideTip();pausedForLimit=false;
+  pause();closePopup();hideTip();limit=patience;cruise=null;
   worker?.terminate();worker=null;
   doc=next;
   $('title').textContent=doc.title;
@@ -329,7 +331,9 @@ function reductionWorker() {
     try {
       if(data.plan) return self.postMessage(engine.plan(data.plan,data.order));
       if(data.terms) machine=engine.machine(data.terms,data.order);
-      machine.seek(data.to,2500);
+      // Long evaluations report back often, so they can be stopped.
+      const there=machine.seek(data.to,data.patient?300:2500);
+      if(data.patient&&!there) return self.postMessage({progress:machine.at()});
       const frame=machine.frame();
       frame.meaning=machine.meaning();
       self.postMessage(frame);
@@ -338,7 +342,8 @@ function reductionWorker() {
 }
 const workerURL=URL.createObjectURL(new Blob([Lambda.toString(),'\n(',reductionWorker.toString(),')();'],{type:'text/javascript'}));
 // ---- Looking ahead
-const minute=60000, tick=34;
+// The last few steps are shown one by one, which needs a little spare time.
+const minute=60000, spare=3000, tick=34;
 let plan=null,planner,planTimer,deadline=0,due=0;
 function lookAhead() {
   clearTimeout(planTimer);planner?.terminate();planner=plan=null;
@@ -377,6 +382,12 @@ function hurry() {
     each=need/rate/steps;
   }
   // Shorter strides near the end let the last steps be seen.
+  if(plan?.end==='limit') {
+    // The real end is unknown, so hold the pace instead of slowing for it.
+    if(steps>plan.steps*.05) cruise={rate,each};
+    else if(cruise&&playing) ({rate,each}=cruise);
+    return {rate,each,stride:!playing||each>=tick||!(each>0)?1:Math.ceil(tick/each)};
+  }
   const stride=!playing||each>=tick||!(each>0)?1:Math.min(Math.ceil(tick/each),Math.max(1,Math.floor(steps/8)));
   return {rate,stride,each};
 }
@@ -386,7 +397,8 @@ function duration(ms) {
   if(s<60) return s+' s';
   if(s<3600) return Math.floor(s/60)+' min'+(s%60?' '+s%60+' s':'');
   const h=Math.floor(s/3600),m=Math.round(s%3600/60);
-  return h+' h'+(m?' '+m+' min':'');
+  if(h>=48) return Math.round(h/24).toLocaleString('en-US')+' days';
+  return h+' h'+(m&&h<10?' '+m+' min':'');
 }
 function timeAt(rate,boosted=false) {
   if(!plan) return '';
@@ -398,8 +410,10 @@ function describeRun(empty,done,index) {
   const count=n=>n.toLocaleString('en-US')+(n===1?' step':' steps');
   if(empty||done||!plan) return ['',index||done?count(index):'Counting steps'];
   if(plan.end==='endless') return ['',index?'Step '+index.toLocaleString('en-US')+', never ends':'Never finishes'];
-  const total=(plan.end==='done'?'':'over ')+count(plan.steps);
-  const title=index?'Step '+index.toLocaleString('en-US')+' of '+total.replace(/ steps?$/,''):total;
+  const n=x=>x.toLocaleString('en-US'),open=plan.end!=='done';
+  if(open&&index>=plan.steps) return ['Step '+n(index),playing?'Still going':'No end in sight'];
+  const title=!index?(open?'over ':'')+count(plan.steps):
+    plan.steps<10000?'Step '+n(index)+' of '+n(plan.steps)+(open?'+':''):n(index)+' of '+n(plan.steps)+(open?'+':'');
   if(playing) {
     const left=adaptive?Math.min(Math.max(0,deadline-performance.now()),remainingTime(index,'auto')/speed):remainingTime(index,'plain')/speed;
     return [title,(plan.end==='done'?'':'over ')+duration(left)+' left'];
@@ -468,17 +482,29 @@ $('meaning').onclick=()=>menu($('meaning'),()=>{
   popup.append(make('h3','Written out'),make('pre',m.readable));
 });
 function pause() {
-  clearTimeout(timer);
-  playing=false;
+  clearTimeout(timer);clearTimeout(stopping);
+  playing=false;stopping=0;
   if(busy) {worker?.terminate();worker=null;busy=false;}
   if(frame) controls();
+}
+// Lets the step in progress arrive first. Ending the worker would mean
+// working the whole way back from the start.
+function settle() {
+  if(!busy||stopping) return pause();
+  clearTimeout(timer);
+  playing=false;
+  stopping=setTimeout(pause,3000);
+  controls();
 }
 function seek(to,animate=true) {
   if(busy||!frame.size) return;
   hideTip();diagram.highlightPart();
-  const fresh=!worker;
+  const fresh=!worker,from=frame.index;
+  // Playback takes whatever is ready. Anything else waits for its step.
+  const patient=!playing;
+  if(playing) to=Math.min(to,Math.max(limit,from+1));
   if(fresh) worker=new Worker(workerURL);
-  busy=true;pausedForLimit=false;controls();
+  busy=true;controls();
   const failed=msg=>{
     pause();
     notify(msg||'Could not evaluate this expression.');
@@ -486,13 +512,17 @@ function seek(to,animate=true) {
   worker.onerror=()=>failed('The reduction worker could not start.');
   worker.onmessage=({data})=>{
     if(data.error) return failed(data.error);
+    if(data.progress!==undefined) {
+      if(stopping) return worker.postMessage({to:data.progress,order});
+      if(data.progress>from) $('steps').textContent='Working, step '+data.progress.toLocaleString('en-US');
+      return worker.postMessage({to,order,patient});
+    }
     busy=false;
-    if(data.normal||data.index<to||data.index>=20000) {
+    clearTimeout(stopping);stopping=0;
+    if(data.normal) playing=false;
+    else if(data.index>=limit&&(playing||to>=limit)) {
       playing=false;
-      if(!data.normal && data.index!==0) {
-        pausedForLimit=true;
-        notify('Paused at the evaluation limit. This term may run forever.');
-      }
+      notify('Paused after '+data.index.toLocaleString('en-US')+' steps. It may never finish. Press Play to keep going.');
     }
     let share=1;
     if(animate&&adaptive) {
@@ -512,23 +542,29 @@ function seek(to,animate=true) {
       timer=setTimeout(()=>seek(frame.index+stride,stride===1),due-performance.now());
     }
   };
-  worker.postMessage({to,terms:fresh?doc.parts.map(p=>p.term):undefined,order});
+  worker.postMessage({to,terms:fresh?doc.parts.map(p=>p.term):undefined,order,patient});
 }
 function play() {
-  if(playing||busy) return pause();
+  if(playing||busy) return settle();
   if(!frame.size || (frame.normal&&!frame.index)) return;
-  playing=true;due=performance.now();deadline=due+minute;
+  if(!frame.normal&&frame.index>=limit) limit=Infinity;
+  playing=true;due=performance.now();deadline=due+minute-spare;
   seek(frame.normal?0:frame.index+1,!frame.normal);
 }
 $('play').onclick=play;
 $('next').onclick=()=>{pause();seek(frame.index+1);};
 $('back').onclick=()=>{pause();seek(Math.max(0,frame.index-1));};
 $('reset').onclick=()=>{pause();seek(0,false);};
-$('instant').onclick=()=>{pause();seek(20000,false);};
+function finish() {
+  pause();
+  if(frame.index>=limit||limit===Infinity) limit=frame.index+patience;
+  seek(limit,false);
+}
+$('instant').onclick=finish;
 const speeds=[.25,.5,1,2,4,8,16,32,64,128];
 function setSpeed(value,boost=adaptive) {
   speed=value;
-  if(boost&&!adaptive) deadline=performance.now()+minute;
+  if(boost&&!adaptive) deadline=performance.now()+minute-spare;
   adaptive=boost;
   $('speed').replaceChildren(make('span',value+'×'),...(boost?[make('small','Auto')]:[]));
   $('speed').setAttribute('aria-label','Speed '+value+'×'+(boost?', adaptive':''));
@@ -752,7 +788,7 @@ function addTerm(term,whole=false) {
 }
 function searchExtras() {
   return [
-    {kind:'action',title:'Learn lambda calculus',words:'tutorial lesson help teach how guide start',detail:'Nine short lessons',symbol:'learn',run:()=>tutorial.begin()},
+    {kind:'action',title:'Learn lambda calculus',words:'tutorial lesson help teach how guide start',detail:'Watch, try and solve puzzles',symbol:'learn',run:()=>tutorial.begin()},
     {kind:'action',title:'New diagram',words:'clear reset erase delete blank empty',detail:'Start with an empty canvas',symbol:'plus',run:clear},
     ...samples.map(([title,term])=>({kind:'example',title,words:'example demo',detail:term,symbol:'blocks',run:()=>start(sample([title,term]))}))
   ];
@@ -1069,6 +1105,6 @@ buildLibrary();
 diagram.theme(!isDark());
 start(saved?.doc||sample(samples[0]),false);
 tutorial=Tutorial({$,make,icon,diagram,start,partsFrom,insert,clear,seek,play,pause,openSearch,toggleLibrary,mobile,
-  undo,redo,runSearch,samples,state:()=>({doc,frame,playing,busy})});
+  undo,redo,finish,setOrder:o=>{order=o;},state:()=>({doc,frame,playing,busy,order})});
 $('learn').onclick=()=>tutorial.begin();
 if(!visited) tutorial.invite();

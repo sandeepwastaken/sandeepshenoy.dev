@@ -108,7 +108,7 @@ window.SITE = {
       title: "Lambda",
       blurb: "Build lambda calculus and watch it run",
       role: "Canvas · Editor",
-      href: "/projects/lambda/?v=88b0d29089",
+      href: "/projects/lambda/?v=a8dc5794f9",
       thumb: "/images/thumbnails/lambda.webp?v=20f93f02f4",
       accent: "#0a1a2e",
       date: "2026-12-31",

@@ -893,11 +893,11 @@ function Lambda() {
       if(!current?.normal) return null;
       try {return explain(terms,current);} catch {return null;}
     }
-    return {seek,frame,meaning};
+    return {seek,frame,meaning,at:()=>index};
   }
   // Runs ahead without drawing, to learn how long a run will be. The marks
   // hold running totals, in full-length steps, for adaptive and fixed speed.
-  function plan(terms,order='normal',limit=20000,budget=4000) {
+  function plan(terms,order='normal',limit=1000000,budget=4000) {
     const until=Date.now()+budget;
     let current=compile(terms).root,steps=0,end='done',key='',check=1;
     const early=Math.min(until,Date.now()+budget*.6);
@@ -921,7 +921,8 @@ function Lambda() {
       for(let i=0;i<steps;i+=stride) {
         const span=Math.min(stride,steps-i);
         if(Date.now()<until) {
-          m.seek(i);
+          m.seek(i,until-Date.now());
+          if(m.at()<i) {i-=stride;continue;}
           const a=m.frame();
           m.seek(i+1);
           const b=m.frame();

@@ -1,63 +1,42 @@
-// Nine short lessons, taught on the real editor. A task finishes when the
+// Shows the course in lessons.js on the real editor. A task finishes when the
 // diagram shows that it was done, however the learner got there.
-function Tutorial({$,make,icon,diagram,start,partsFrom,insert,clear,seek,play,pause,openSearch,toggleLibrary,mobile,undo,redo,runSearch,samples,state}) {
-  const panel=$('coach'),ring=$('ring'),key='lambda.lessons.v1';
+function Tutorial({$,make,icon,diagram,start,partsFrom,insert,clear,seek,play,pause,openSearch,toggleLibrary,mobile,undo,redo,finish,setOrder,state}) {
+  const panel=$('coach'),ring=$('ring'),key='lambda.lessons.v2';
   const bars=r=>r.label.startsWith('Abstraction'),uses=r=>r.label.startsWith('Bound'),links=r=>r.label.startsWith('Application');
   const finished=()=>state().frame.normal&&state().frame.index>0;
   const terms=()=>state().doc.parts.map(p=>p.term);
   const text=()=>terms().join(' ');
   const value=()=>state().frame.meaning?.value;
   const run=()=>{pause();play();};
-  const type=words=>{openSearch();$('search').value=words;runSearch();};
-  const lessons=[
-    {title:'Functions',pages:[
-      {title:'One idea',load:'λx.x',text:'Lambda calculus has no numbers, no true or false, and no loops. It only has functions. This one is called the identity: it takes an input and gives it straight back.'},
-      {title:'A bar is an input',spot:bars,text:'You are looking at a John Tromp diagram. The horizontal bar introduces an input. In writing, that is the `λx` at the start.'},
-      {title:'A line is a use',spot:uses,text:'A vertical line hanging from the bar is a place where that input is used. In writing, it is the second `x`.'}
-    ]},
-    {title:'Give it an input',pages:[
-      {title:'Add a number',load:'I',target:'#search',text:'`I` is the library’s name for the identity. Give it something to work on.',task:'Type 3 in the search field and press Return.',
-        done:()=>terms()[0]==='I'&&terms()[1]==='3',show:()=>insert('3')},
-      {title:'A link applies',load:'I 3',keep:true,spot:links,text:'The low link joins two pieces. It gives the piece on the right to the function on the left.'},
-      {title:'Watch it move',load:'I 3',keep:true,target:'#next',text:'The input slides into every place where the function used it. The bar has done its job and disappears. This is beta reduction, and it is the only rule.',task:'Press Next step.',
-        done:()=>state().frame.index>0,show:()=>seek(1)}
-    ]},
-    {title:'More than one input',pages:[
-      {title:'One at a time',load:'K 1 2',target:'#play',text:'Every function takes exactly one input. For two, `K` takes the first and returns a new function that takes the second. This is called currying.',task:'Press Play and count the steps.',done:finished,show:run},
-      {title:'Dropped inputs',text:'`K` never used its second input, so the 2 had nowhere to go and faded away. The answer is 1.'}
-    ]},
-    {title:'True and false',pages:[
-      {title:'Truth is a choice',load:'TRUE 1 2',target:'#play',text:'`TRUE` takes two values and picks the first. `FALSE` picks the second. That is all they are.',task:'Press Play to see which one it picks.',done:finished,show:run},
-      {title:'Build a gate',load:'',target:'#search',text:'Since booleans choose, logic is just choosing well. `AND p q` means: if p, then q, otherwise p.',task:'Type “true and false”, press Return, then play it.',
-        done:()=>finished()&&terms()[0]==='AND'&&value()==='FALSE',show:()=>{if(terms()[0]!=='AND') start({title:'Gate',parts:partsFrom('AND TRUE FALSE')},false);run();}}
-    ]},
-    {title:'Numbers',pages:[
-      {title:'A number is a repeat',load:'3',spot:uses,text:'The number 3 is the function that does something three times. Count the lines that hang from the top bar: three, one for each repeat. The last line, from the second bar, is the starting point.'},
-      {title:'Another number',load:'',target:'#search',text:'Any number works the same way. Zero does nothing at all, which makes it the same diagram as `FALSE`.',task:'Add the number 5.',
-        done:()=>text()==='5',show:()=>insert('5')}
-    ]},
-    {title:'Arithmetic',pages:[
-      {title:'Add one',load:'SUCC 3',target:'#play',text:'To add one, repeat one more time. `SUCC` wraps an extra repeat around any number.',task:'Press Play.',done:finished,show:run},
-      {title:'Write it your way',load:'',target:'#search',text:'Adding is repeating m times, then n more. Search understands ordinary math, so you do not need to remember the names.',task:'Type 2+3, press Return, then play it.',
-        done:()=>finished()&&terms()[0]==='ADD'&&value()==='5',show:()=>{if(terms()[0]!=='ADD') start({title:'2 + 3',parts:partsFrom('ADD 2 3')},false);run();}}
-    ]},
-    {title:'Nonsense is allowed',pages:[
-      {title:'One block too many',load:'ADD 2 5 XNOR',target:'#instant',text:'Nothing stops you from giving a logic gate to a sum. There are no types and no errors, only functions.',task:'Skip to the result.',done:finished,show:()=>seek(20000,false)},
-      {title:'Ask what it means',target:'#meaning',text:'The card says what you got and why. ADD 2 5 is already 7, and 7 means repeat, so this is XNOR repeated seven times.',task:'Click the card to see the details.',
-        done:()=>$('popup').classList.contains('detail'),show:()=>$('meaning').click()}
-    ]},
-    {title:'Recursion',pages:[
-      {title:'A function without a name',load:'FACTREC 3',target:'#instant',text:'A function cannot mention itself, because it has no name. The `Y` combinator gets around that by handing a function a copy of itself. Here it computes 3 × 2 × 1.',task:'Skip to the result.',done:finished,show:()=>seek(20000,false)},
-      {title:'Forever',load:'OMEGA',target:'#next',text:'The price is that some terms never finish. `OMEGA` turns into itself. No program can always tell in advance which terms will stop.',task:'Step forward twice.',done:()=>state().frame.index>=2,show:()=>seek(state().frame.index+1)}
-    ]},
-    {title:'Your turn',pages:[
-      {title:'Make a twelve',load:'',target:'#search',text:'Use any blocks you like. There are many ways to do it.',task:'Build something that results in 12, without using the number 12.',
-        done:()=>finished()&&value()==='12'&&!/\b12\b/.test(text()),show:()=>{if(!terms().length) start({title:'Twelve',parts:partsFrom('MUL 3 4')},false);run();}},
-      {title:'That is all of it',text:'Functions, inputs and one rule. Everything a computer can work out can be written this way. Explore the examples, or open a library group you have not seen yet.'}
-    ]}
-  ];
-  let home=null,stacks,lesson=0,page=0,complete=false,progress=0;
-  try {progress=Math.min(lessons.length,Number(localStorage.getItem(key))||0);} catch {}
+  const spots={bars,uses,links,next:r=>r.next};
+  const chapters=LambdaLessons(),lessons=chapters.flatMap(c=>c.lessons.map(l=>({...l,chapter:c.name})));
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  // Every kind of exercise says when it is done and how to show it.
+  for(const l of lessons) for(const p of l.pages) {
+    if(p.run) Object.assign(p,{task:p.run,done:finished,show:run});
+    if(p.skip) Object.assign(p,{task:p.skip,done:finished,show:finish});
+    if(p.step) Object.assign(p,{task:p.step[1],done:()=>state().frame.index>=p.step[0],show:()=>seek(state().frame.index+1)});
+    if(p.expect) Object.assign(p,{task:p.expect[1],done:()=>text()===p.expect[0],show:()=>insert(p.expect[2])});
+    if(p.card) Object.assign(p,{task:p.card,done:()=>$('popup').classList.contains('detail'),show:()=>$('meaning').click()});
+    if(p.build) {
+      const b=p.build;
+      const allowed=()=>(!b.first||terms()[0]===b.first)&&(!b.uses||RegExp('\\b'+b.uses+'\\b').test(text()))&&
+        (!b.avoid||!RegExp(b.avoid).test(text()))&&(!b.lambda||/λ/.test(text()));
+      Object.assign(p,{task:b.task,done:()=>finished()&&value()===b.value&&allowed(),
+        show:()=>{start({title:l.title,parts:partsFrom(b.answer)},false);run();}});
+    }
+  }
+  let home=null,stacks,order,lesson=0,page=0,complete=false,finishedLessons=new Set();
+  let auto=false,due=0,shown=-1,restIndex=-1;
+  try {
+    const saved=JSON.parse(localStorage.getItem(key));
+    finishedLessons=new Set(saved.done.filter(x=>lessons.some(l=>l.title===x)));
+    const at=lessons.findIndex(l=>l.title===saved.lesson);
+    if(at>=0&&lessons[at].pages[saved.page]) {lesson=at;page=saved.page;}
+  } catch {}
+  function remember() {
+    try {localStorage.setItem(key,JSON.stringify({done:[...finishedLessons],lesson:lessons[lesson].title,page}));} catch {}
+  }
 
   // Only `code` marks are allowed in lesson text.
   function rich(copy) {
@@ -68,52 +47,66 @@ function Tutorial({$,make,icon,diagram,start,partsFrom,insert,clear,seek,play,pa
   function begin(at) {
     if(!home) {
       home=state().doc;
+      order=state().order;
       stacks=[undo.slice(),redo.slice()];
     }
     $('invite')?.remove();
     document.body.classList.remove('focus');
     panel.hidden=false;
-    open(at??(progress<lessons.length?progress:0),0);
+    if(at===undefined) open(lesson,page);
+    else open(at,0);
   }
   function end() {
     if(!home) return;
-    const back=home;home=null;
+    remember();
+    const back=home;home=null;auto=false;
     panel.hidden=true;ring.hidden=true;
     diagram.setSpotlight(null);
+    setOrder(order);
     undo.splice(0,undo.length,...stacks[0]);redo.splice(0,redo.length,...stacks[1]);
     start(back,false);
   }
   function open(l,p) {
-    lesson=l;page=p;complete=false;
-    const now=lessons[l].pages[p];
-    if(now.load!==undefined && !(now.keep&&text()===now.load&&!state().frame.index)) {
+    lesson=l;page=p;complete=false;auto=false;shown=restIndex=-1;
+    const now=lessons[l].pages[p],wanted=now.order||'normal',switched=state().order!==wanted;
+    setOrder(wanted);
+    if(now.load!==undefined && (switched||!(now.keep&&text()===now.load&&!state().frame.index))) {
       start({title:lessons[l].title,parts:now.load?partsFrom(now.load):[]},false);
     }
-    diagram.setSpotlight(now.spot);
-    draw();tick();
+    diagram.setSpotlight(spots[now.spot]);
+    remember();
+    draw();
+    // Solves begin by themselves, unless the system asks for less motion.
+    if(now.solve&&!reduced.matches) auto=true;
+    tick();
   }
   function draw() {
-    const now=lessons[lesson].pages[page],last=lesson===lessons.length-1&&page===lessons[lesson].pages.length-1;
-    const head=make('div','','row'),where=make('button','Lesson '+(lesson+1)+' of '+lessons.length+', '+lessons[lesson].title,'where'),close=make('button','','icon');
+    const now=lessons[lesson].pages[page],pages=lessons[lesson].pages,last=lesson===lessons.length-1&&page===pages.length-1;
+    const head=make('div','','row'),where=make('button',lessons[lesson].chapter+' · '+lessons[lesson].title,'where'),close=make('button','','icon');
     close.innerHTML=icon('close');close.setAttribute('aria-label','Close lessons');close.onclick=end;
-    where.setAttribute('aria-label','Choose a lesson');
+    where.setAttribute('aria-label','Choose a lesson. Now on '+lessons[lesson].title);
+    const down=make('i');down.innerHTML=icon('down');where.append(down);
     where.onclick=()=>chooser();
     head.append(where,close);
     const bar=make('div','','progress');
-    for(let i=0;i<lessons.length;i++) bar.append(make('i','',i<=lesson?'on':''));
-    const foot=make('footer'),back=make('button','Back'),next=make('button',last?'Done':'Continue',now.task?'tinted':'primary');
+    bar.setAttribute('role','img');bar.setAttribute('aria-label','Page '+(page+1)+' of '+pages.length);
+    pages.forEach((_,i)=>bar.append(make('i','',i<=page?'on':'')));
+    const waiting=now.task||now.ask;
+    const foot=make('footer'),back=make('button','Back'),next=make('button',last?'Done':page+1===pages.length?'Next lesson':'Continue',waiting?'tinted':'primary');
     back.disabled=!lesson&&!page;
     back.onclick=()=>page?open(lesson,page-1):open(lesson-1,lessons[lesson-1].pages.length-1);
     next.id='coach-next';
     next.onclick=()=>{
-      if(page+1<lessons[lesson].pages.length) return open(lesson,page+1);
-      progress=Math.max(progress,lesson+1);
-      try {localStorage.setItem(key,progress);} catch {}
-      if(last) end();
-      else open(lesson+1,0);
+      if(page+1<pages.length) return open(lesson,page+1);
+      finishedLessons.add(lessons[lesson].title);
+      if(!last) return open(lesson+1,0);
+      lesson=page=0;
+      end();
     };
-    foot.append(back,next);
+    foot.append(back,make('span','Lesson '+(lesson+1)+' of '+lessons.length),next);
     panel.replaceChildren(head,bar,make('h2',now.title),rich(now.text));
+    if(now.solve) panel.append(player(now));
+    if(now.ask) panel.append(question(now));
     if(now.task) {
       const task=make('div','','task'),circle=make('i');
       circle.innerHTML=icon('check');
@@ -125,23 +118,126 @@ function Tutorial({$,make,icon,diagram,start,partsFrom,insert,clear,seek,play,pa
     panel.append(foot);
     panel.scrollTop=0;
   }
-  function chooser() {
-    const list=lessons.map((l,i)=>{
-      const b=make('button','','option'+(i===lesson?' chosen':'')),mark=make('i');
-      mark.innerHTML=icon(i<progress?'check':'learn');
-      b.append(mark,make('span',l.title));
-      b.onclick=()=>open(i,0);
+  // ---- Narrated solves. The caption always follows the diagram, so the
+  // buttons here and the ones under the diagram can be mixed freely.
+  function player(now) {
+    const box=make('div','','solve'),caption=make('p'),row=make('div','','row'),dots=make('div','','dots');
+    caption.setAttribute('aria-live','polite');
+    const button=(name,symbol,act)=>{
+      const b=make('button','','icon');
+      b.innerHTML=icon(symbol);b.setAttribute('aria-label',name);b.onclick=act;b.dataset.act=symbol;
       return b;
+    };
+    const at=()=>state().frame.index,stops=now.solve.map(s=>s[0]);
+    const go=to=>{auto=false;pause();seek(to,to===at()+1);tick();};
+    row.append(
+      button('Previous step','back',()=>go(Math.max(0,at()-1))),
+      button('Play','play',()=>{
+        if(auto) auto=false;
+        else {
+          pause();
+          if(state().frame.normal) seek(0,false);
+          auto=true;due=0;restIndex=-1;
+        }
+        tick();
+      }),
+      button('Next step','next',()=>go(at()+1)));
+    for(const s of stops) {
+      const dot=make('button');
+      dot.setAttribute('aria-label','Go to step '+s);
+      dot.onclick=()=>go(s);
+      dots.append(dot);
+    }
+    row.append(dots);
+    box.append(caption,row);
+    return box;
+  }
+  function narrate(now) {
+    const {frame,busy,playing}=state(),box=panel.querySelector('.solve');
+    if(!box) return;
+    let i=now.solve.findLastIndex(s=>s[0]<=frame.index);
+    if(i<0) i=0;
+    if(shown!==i) {
+      shown=i;
+      const caption=box.firstElementChild;
+      caption.textContent=now.solve[i][1];
+      caption.classList.remove('in');void caption.offsetWidth;caption.classList.add('in');
+    }
+    box.querySelectorAll('.dots button').forEach((d,n)=>d.className=n===i?'now':n<i?'past':'');
+    // Playing from the main controls takes over from the narration.
+    if(playing) auto=false;
+    const toggle=box.querySelector('[data-act=play]'),name=auto||playing?'Pause':frame.normal?'Replay':'Play';
+    if(toggle.getAttribute('aria-label')!==name) {
+      toggle.setAttribute('aria-label',name);
+      toggle.innerHTML=icon(name==='Pause'?'pause':name==='Replay'?'reset':'play');
+    }
+    if(!auto||busy||diagram.moving()) return;
+    if(restIndex!==frame.index) {
+      // Leave time to read a new caption. Steps without one follow quickly.
+      restIndex=frame.index;
+      const said=now.solve.find(s=>s[0]===frame.index);
+      due=performance.now()+(said?1100+said[1].split(' ').length*230:200);
+    }
+    if(performance.now()<due) return;
+    if(frame.normal) auto=false;
+    else seek(frame.index+1);
+  }
+  // ---- Questions
+  function question(now) {
+    const {q,options,answer,why}=now.ask,box=make('div','','ask'),note=make('p','','why');
+    note.setAttribute('role','status');
+    box.append(make('strong',q));
+    options.forEach((label,i)=>{
+      const b=make('button'),mark=make('i');
+      b.append(make('span',label),mark);
+      b.onclick=()=>{
+        if(complete) return;
+        if(i!==answer) {
+          b.classList.add('wrong');b.disabled=true;mark.innerHTML=icon('close');
+          note.textContent='Not that one. Have another look at the diagram.';
+          return;
+        }
+        complete=true;
+        b.classList.add('right');mark.innerHTML=icon('check');
+        box.querySelectorAll('button').forEach(x=>x.disabled=true);
+        note.textContent=why;
+        $('coach-next').className='primary';
+        // Now watch it happen.
+        if(!state().frame.normal) run();
+      };
+      box.append(b);
     });
-    panel.replaceChildren(panel.firstElementChild,panel.children[1],make('h2','Lessons'),...list);
+    box.append(note);
+    return box;
+  }
+  function chooser() {
+    auto=false;
+    const list=make('div','','lessons');
+    let n=0;
+    for(const c of chapters) {
+      list.append(make('h3',c.name));
+      for(const l of c.lessons) {
+        const i=n++,b=make('button','','option'+(i===lesson?' chosen':'')),mark=make('i');
+        if(finishedLessons.has(l.title)) mark.innerHTML=icon('check');
+        else mark.textContent=i+1;
+        b.append(mark,make('span',l.title));
+        b.onclick=()=>open(i,0);
+        list.append(b);
+      }
+    }
+    const back=panel.firstElementChild;
+    back.firstElementChild.onclick=()=>open(lesson,page);
+    panel.replaceChildren(back,make('h2','Lessons'),list);
     ring.hidden=true;
+    list.querySelector('.chosen')?.scrollIntoView({block:'center'});
   }
   function tick() {
-    if(!home||complete) return;
+    if(!home) return;
     const now=lessons[lesson].pages[page];
-    if(now.task&&now.done()) {
+    if(now.solve) narrate(now);
+    if(!complete&&now.task&&panel.querySelector('.task')&&now.done()) {
       complete=true;
-      panel.querySelector('.task')?.classList.add('done');
+      panel.querySelector('.task').classList.add('done');
       panel.querySelector('.show')?.remove();
       const next=$('coach-next');
       if(next) next.className='primary';
@@ -158,7 +254,7 @@ function Tutorial({$,make,icon,diagram,start,partsFrom,insert,clear,seek,play,pa
     const style=getComputedStyle(el);
     Object.assign(ring.style,{left:r.left-4+'px',top:r.top-4+'px',width:r.width+8+'px',height:r.height+8+'px',borderRadius:parseFloat(style.borderRadius)+4+'px'});
   }
-  setInterval(()=>home&&tick(),250);
+  setInterval(()=>home&&tick(),100);
   window.addEventListener('resize',follow);
   function invite() {
     const card=make('div','','glass'),actions=make('div','','actions'),yes=make('button','Start learning','primary'),no=make('button','Not now');
@@ -166,7 +262,7 @@ function Tutorial({$,make,icon,diagram,start,partsFrom,insert,clear,seek,play,pa
     yes.onclick=()=>begin(0);
     no.onclick=()=>card.remove();
     actions.append(yes,no);
-    card.append(make('h3','New to lambda calculus?'),make('p','Nine short lessons, from a single function to recursion. You do every step yourself.'),actions);
+    card.append(make('h3','New to lambda calculus?'),make('p','Lessons that solve themselves in front of you, with things to try and puzzles along the way. Stop and come back whenever you like.'),actions);
     $('stage').append(card);
   }
   return {begin,end,tick,invite,get home() {return home;}};
