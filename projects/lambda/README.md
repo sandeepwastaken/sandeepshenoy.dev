@@ -21,7 +21,7 @@ Block names are uppercase and inputs are single lowercase letters. Application g
 
 ### Step transitions
 
-Copies made by a substitution keep a `from` reference to the node they were copied from. The renderer uses it to slide every copy out of the argument’s old position as one solid piece. The binder, its variables and the used application fade behind, painted as solid mixtures with the background so overlapping strokes never show. One step takes 1.7 seconds at 1×. The speed slider runs from 0.25× to 128× in powers of two. Adaptive, a separate switch that is on by default, shortens steps further but never lengthens them, using `pace` in `lambda.js`: the share of strokes a step touches, which counts for more as the diagram grows. Stepping back plays the same motion in reverse.
+Copies made by a substitution keep a `from` reference to the node they were copied from. The renderer uses it to slide every copy out of the argument’s old position as one solid piece. The binder, its variables and the used application fade behind, painted as solid mixtures with the background so overlapping strokes never show. One step takes 1.7 seconds at 1×. The speed slider runs from 0.25× to 8192× in powers of two. Adaptive, a separate switch that is on by default, shortens steps further but never lengthens them, using `pace` in `lambda.js`: the share of strokes a step touches, which counts for more as the diagram grows. Stepping back plays the same motion in reverse.
 
 ### Large numbers
 
@@ -31,7 +31,7 @@ A repeat of a repeat combines in one step: `(λx. fᵐ x)` repeated k times is `
 
 ### Run length
 
-When a diagram changes, a second worker runs ahead without drawing (`plan` in `lambda.js`) to count the steps and total their time. The controls show the time left at 1×, and the speed menu shows it for every speed. Adaptive playback uses it to stay within one minute. Shorter runs are left alone. Above about 64×, or whenever the screen cannot show every step in time, playback skips some and slows for the last ones. Terms that repeat themselves, such as `OMEGA`, are recognised as endless and play at their normal pace.
+When a diagram changes, a second worker runs ahead without drawing (`plan` in `lambda.js`) to count the steps and total their time. The controls show the time left at 1×, and the speed menu shows it for every speed. When steps come faster than the screen can show them, from about 64×, playback skips some and slows for the last ones. Terms that repeat themselves, such as `OMEGA`, are recognised as endless and play at their normal pace.
 
 ### Limits
 

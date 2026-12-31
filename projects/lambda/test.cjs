@@ -256,6 +256,13 @@ test('looking ahead finds the true length of a run', () => {
     assert.equal(last.index,p.steps);
     assert.ok(Math.abs(last.plain-p.steps)<1e-6&&last.auto<=last.plain);
   }
+  // Runs with a repeating pattern must not fool the samples.
+  for(const text of ['FIB 8','FACT 5']) {
+    const m=expression(text);
+    let a=m.frame(),exact=0;
+    for(let n=1;!a.normal;n++) {m.seek(n);const b=m.frame();exact+=e.pace(a,b);a=b;}
+    assert.ok(Math.abs(plan(text).marks.at(-1).auto/exact-1)<.08,text);
+  }
   assert.equal(plan('5').steps,0);
   assert.equal(plan('OMEGA').end,'endless');
   assert.notEqual(plan('Y SUCC').end,'done');

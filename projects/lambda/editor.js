@@ -64,7 +64,7 @@ let doc,frame,worker,playing=false,busy=false,timer,speed=1,adaptive=true,order=
 let panMode=false,drag,tipTimer,toastTimer,anchor,activeGesture;
 // Evaluation stops here once and asks. Playing on lifts the limit.
 const patience=1000000;
-let limit=patience,cruise=null,stopping=0,tutorial,open=['Arithmetic','Logic','Comparisons'];
+let limit=patience,stopping=0,tutorial,open=['Arithmetic','Logic','Comparisons'];
 let visited=false;
 function notify(message) {
   clearTimeout(toastTimer);
@@ -206,7 +206,7 @@ function start(next,remember=true) {
     if(undo.length>100) undo.shift();
     redo.length=0;
   }
-  pause();closePopup();hideTip();limit=patience;cruise=null;
+  pause();closePopup();hideTip();limit=patience;
   worker?.terminate();worker=null;
   doc=next;
   $('title').textContent=doc.title;
@@ -342,9 +342,9 @@ function reductionWorker() {
 }
 const workerURL=URL.createObjectURL(new Blob([Lambda.toString(),'\n(',reductionWorker.toString(),')();'],{type:'text/javascript'}));
 // ---- Looking ahead
-// The last few steps are shown one by one, which needs a little spare time.
-const minute=60000, spare=3000, tick=34;
-let plan=null,planner,planTimer,deadline=0,due=0;
+// The shortest time between two pictures.
+const tick=34;
+let plan=null,planner,planTimer,due=0;
 function lookAhead() {
   clearTimeout(planTimer);planner?.terminate();planner=plan=null;
   if(!doc.parts.length||frame.normal) return;
@@ -370,26 +370,30 @@ function remainingTime(index,kind) {
   const per=matchMedia('(prefers-reduced-motion: reduce)').matches?700:slide+rest;
   return Math.max(0,total-a[kind]-(b[kind]-a[kind])*part)*per;
 }
-// The slider sets the pace. Adaptive can only shorten a step from there, and
-// squeezes any run that would still pass a minute. When steps come faster
-// than the screen can show them, playback jumps over some.
-function hurry() {
-  const known=plan&&plan.end!=='endless',steps=known?plan.steps-frame.index:Infinity;
-  let rate=1,each=(slide+rest)/speed;
-  if(adaptive&&known&&steps>0) {
-    const need=remainingTime(frame.index,'auto')/speed;
-    rate=Math.max(1,need/Math.max(300,deadline-performance.now()));
-    each=need/rate/steps;
-  }
-  // Shorter strides near the end let the last steps be seen.
-  if(plan?.end==='limit') {
-    // The real end is unknown, so hold the pace instead of slowing for it.
-    if(steps>plan.steps*.05) cruise={rate,each};
-    else if(cruise&&playing) ({rate,each}=cruise);
-    return {rate,each,stride:!playing||each>=tick||!(each>0)?1:Math.ceil(tick/each)};
-  }
-  const stride=!playing||each>=tick||!(each>0)?1:Math.min(Math.ceil(tick/each),Math.max(1,Math.floor(steps/8)));
-  return {rate,stride,each};
+// The slider sets the pace. Adaptive can only shorten a step from there. Both
+// read off one clock: how far into the run a step is, in full-length steps.
+function clock() {
+  if(!plan||plan.end==='endless'||!plan.steps) return {at:i=>i,find:v=>v};
+  const kind=adaptive?'auto':'plain',{marks}=plan,last=marks.at(-1),usual=last[kind]/last.index;
+  const between=(from,to,v)=>{
+    const n=marks.findIndex(m=>m[from]>=v);
+    if(n<0) return last[to]+(v-last[from])*(from==='index'?usual:1/usual);
+    if(!n) return 0;
+    const a=marks[n-1],b=marks[n];
+    return a[to]+(b[to]-a[to])*(v-a[from])/(b[from]-a[from]);
+  };
+  return {at:i=>between('index',kind,i),find:v=>between(kind,'index',v)};
+}
+const passed=(from,to)=>{const c=clock();return (c.at(to)-c.at(from))*(slide+rest)/speed;};
+// When steps come faster than the screen can show them, playback jumps over
+// some. Larger jumps make up for falling behind.
+function strideFrom(index,late=0) {
+  const c=clock(),jump=ms=>Math.max(1,Math.floor(c.find(c.at(index)+ms*speed/(slide+rest)))-index);
+  const usual=jump(tick);
+  if(usual===1&&late<tick) return 1;
+  const stride=jump(tick+late);
+  // Shorter jumps near a known end let the last steps be seen.
+  return plan?.end==='done'?Math.min(stride,Math.max(late>150?usual:1,Math.floor((plan.steps-index)/8))):stride;
 }
 function duration(ms) {
   const s=Math.round(ms/1000);
@@ -404,7 +408,7 @@ function timeAt(rate,boosted=false) {
   if(!plan) return '';
   if(plan.end==='endless') return 'never ends';
   const ms=remainingTime(frame.index,boosted?'auto':'plain')/rate;
-  return (plan.end==='done'?'':'over ')+duration(boosted?Math.min(minute,ms):ms);
+  return (plan.end==='done'?'':'over ')+duration(ms);
 }
 function describeRun(empty,done,index) {
   const count=n=>n.toLocaleString('en-US')+(n===1?' step':' steps');
@@ -415,7 +419,7 @@ function describeRun(empty,done,index) {
   const title=!index?(open?'over ':'')+count(plan.steps):
     plan.steps<10000?'Step '+n(index)+' of '+n(plan.steps)+(open?'+':''):n(index)+' of '+n(plan.steps)+(open?'+':'');
   if(playing) {
-    const left=adaptive?Math.min(Math.max(0,deadline-performance.now()),remainingTime(index,'auto')/speed):remainingTime(index,'plain')/speed;
+    const left=remainingTime(index,adaptive?'auto':'plain')/speed;
     return [title,(plan.end==='done'?'':'over ')+duration(left)+' left'];
   }
   return [title,timeAt(1)+(index?' left':'')+' at 1×'];
@@ -530,16 +534,17 @@ function seek(to,animate=true) {
       // A step taken by hand is meant to be seen.
       if(!playing) share=Math.max(share,.4);
     }
-    const jumped=data.index-frame.index,{rate:boost,each}=hurry(),rate=speed*boost;
+    const jumped=data.index-frame.index,elapsed=passed(frame.index,data.index),rate=speed;
     const ms=animate?slide*share/rate:0;
     showFrame(data,ms<tick?0:ms);
     if(playing) {
-      const {stride}=hurry();
-      const wait=jumped>1?jumped*each:(diagram.moving()||ms&&ms<tick?slide+rest:700)*share/rate;
-      // Drawing takes time too. Counting from when the last step was due
-      // keeps that from adding up over a long run.
-      due=Math.max(due+wait,performance.now());
-      timer=setTimeout(()=>seek(frame.index+stride,stride===1),due-performance.now());
+      const wait=jumped>1?elapsed:(diagram.moving()||ms&&ms<tick?slide+rest:700)*share/rate;
+      // Counting from when the last step was due keeps the time spent on
+      // drawing from adding up.
+      const now=performance.now();
+      due=Math.max(due+wait,now-2000);
+      const stride=strideFrom(frame.index,Math.max(0,now-due));
+      timer=setTimeout(()=>seek(frame.index+stride,stride===1),Math.max(0,due-now));
     }
   };
   worker.postMessage({to,terms:fresh?doc.parts.map(p=>p.term):undefined,order,patient});
@@ -548,7 +553,7 @@ function play() {
   if(playing||busy) return settle();
   if(!frame.size || (frame.normal&&!frame.index)) return;
   if(!frame.normal&&frame.index>=limit) limit=Infinity;
-  playing=true;due=performance.now();deadline=due+minute-spare;
+  playing=true;due=performance.now();
   seek(frame.normal?0:frame.index+1,!frame.normal);
 }
 $('play').onclick=play;
@@ -561,10 +566,9 @@ function finish() {
   seek(limit,false);
 }
 $('instant').onclick=finish;
-const speeds=[.25,.5,1,2,4,8,16,32,64,128];
+const speeds=[.25,.5,1,2,4,8,16,32,64,128,256,512,1024,2048,4096,8192];
 function setSpeed(value,boost=adaptive) {
   speed=value;
-  if(boost&&!adaptive) deadline=performance.now()+minute-spare;
   adaptive=boost;
   $('speed').replaceChildren(make('span',value+'×'),...(boost?[make('small','Auto')]:[]));
   $('speed').setAttribute('aria-label','Speed '+value+'×'+(boost?', adaptive':''));
@@ -587,7 +591,7 @@ $('speed').onclick=()=>menu($('speed'),()=>{
     slider.setAttribute('aria-valuetext',speed+' times');
     slider.style.setProperty('--fill',slider.value/(speeds.length-1)*100+'%');
     toggle.setAttribute('aria-checked',String(adaptive));
-    note.textContent='Rushes small changes and keeps runs under a minute. Never slower than '+speed+'×.';
+    note.textContent='Rushes through small changes in large diagrams. Never slower than '+speed+'×.';
   };
   const apply=(s,a)=>{setSpeed(s,a);save();controls();};
   slider.oninput=()=>apply(speeds[slider.value],adaptive);

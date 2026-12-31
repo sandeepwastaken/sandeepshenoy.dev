@@ -914,28 +914,34 @@ function Lambda() {
         }
       }
     } catch {end='error';}
-    const marks=[{index:0,auto:0,plain:0}],stride=Math.max(1,Math.ceil(steps/160));
-    const m=machine(terms,order);
-    let auto=0,plain=0;
-    try {
-      for(let i=0;i<steps;i+=stride) {
-        const span=Math.min(stride,steps-i);
-        if(Date.now()<until) {
-          m.seek(i,until-Date.now());
-          if(m.at()<i) {i-=stride;continue;}
+    // Look at one step in each part of the run, then go around again for as
+    // long as there is time. A different step each time keeps the samples from
+    // falling in line with a pattern, and enough rounds make short runs exact.
+    const stride=Math.max(1,Math.ceil(steps/160)),parts=[];
+    for(let i=0;i<steps;i+=stride) parts.push({from:i,span:Math.min(stride,steps-i),auto:0,plain:0,seen:0});
+    let enough=until;
+    for(let round=0;round<stride&&Date.now()<enough;round++) {
+      const m=machine(terms,order);
+      try {
+        for(let n=0;n<parts.length&&Date.now()<enough;n++) {
+          const part=parts[n];
+          if(round>=part.span) continue;
+          const at=part.from+(n*7919+round)%part.span;
+          if(!m.seek(at,enough-Date.now())) break;
           const a=m.frame();
-          m.seek(i+1);
-          const b=m.frame();
-          const still=a.lines.length+b.lines.length>=9000?.34:1;
-          auto+=pace(a,b)*still*span;plain+=still*span;
-        } else {
-          auto+=span*(marks.at(-1).auto/marks.at(-1).index||1);plain+=span;
+          m.seek(at+1);
+          const b=m.frame(),still=a.lines.length+b.lines.length>=9000?.34:1;
+          part.auto+=pace(a,b)*still;part.plain+=still;part.seen++;
         }
-        marks.push({index:i+span,auto,plain});
-      }
-    } catch {
-      const last=marks.at(-1),rest=steps-last.index;
-      marks.push({index:steps,auto:last.auto+rest*(last.auto/last.index||1),plain:last.plain+rest});
+      } catch {}
+      if(!round) enough=Math.min(until,Date.now()+1000);
+    }
+    const marks=[{index:0,auto:0,plain:0}];
+    let near={auto:1,plain:1,seen:1};
+    for(const part of parts) {
+      if(part.seen) near=part;
+      const last=marks.at(-1);
+      marks.push({index:part.from+part.span,auto:last.auto+near.auto/near.seen*part.span,plain:last.plain+near.plain/near.seen*part.span});
     }
     return {steps,end,marks};
   }
