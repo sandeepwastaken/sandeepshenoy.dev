@@ -17,7 +17,7 @@ window.SITE = {
   },
 
   sections: [
-    { key: "projects", title: "Projects", blurb: "Websites, games & products I've built.", href: "/projects/?v=36f81eef8d" },
+    { key: "projects", title: "Projects", blurb: "Websites, games & products I've built.", href: "/projects/?v=721995623a" },
     { key: "gallery",  title: "Gallery",  blurb: "A hall for my personal favorite art pieces.",        href: "/gallery/"  },
     { key: "theater",  title: "Theater",  blurb: "Watch my creations come to life.",     href: "/theater/"  },
     { key: "toolkit",  title: "Toolkit",  blurb: "Free tools I made and actually use.",     href: "/toolkit/"  }
@@ -86,11 +86,11 @@ window.SITE = {
     },
     {
       title: "Runaway Growth",
-      blurb: "Professional page for a Satish Shenoy",
+      blurb: "Professional page for Satish Shenoy",
       role: "Modern · Dynamic",
       href: "https://runawaygrowth.com/",
-      thumb: "/images/thumbnails/runawaygrowth.png?v=d334e175fd",
-      accent: "#12303a",
+      thumb: "/images/thumbnails/runawaygrowth.webp?v=09fadaaf7e",
+      accent: "#ef4a28",
       date: "2026-12-25",
       tags: ["UI/UX Design", "Professional"]
     },
@@ -113,6 +113,16 @@ window.SITE = {
       accent: "#0a1a2e",
       date: "2026-12-31",
       tags: ["Lambda Calculus", "Interactive Tutorial"]
+    },
+    {
+      title: "Speak Smarter",
+      blurb: "Prepare a speech and practice it out loud",
+      role: "React · TypeScript",
+      href: "https://speaksmarter.ai/",
+      thumb: "/images/thumbnails/speaksmarter.webp?v=e4a5e39e73",
+      accent: "#0a0a0a",
+      date: "2026-12-30",
+      tags: ["Public Speaking", "Practice Tools"]
     },
   ],
 
