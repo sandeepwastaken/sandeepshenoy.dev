@@ -17,7 +17,7 @@ window.SITE = {
   },
 
   sections: [
-    { key: "projects", title: "Projects", blurb: "Websites, games & products I've built.", href: "/projects/?v=6163e2619d" },
+    { key: "projects", title: "Projects", blurb: "Websites, games & products I've built.", href: "/projects/?v=36f81eef8d" },
     { key: "gallery",  title: "Gallery",  blurb: "A hall for my personal favorite art pieces.",        href: "/gallery/"  },
     { key: "theater",  title: "Theater",  blurb: "Watch my creations come to life.",     href: "/theater/"  },
     { key: "toolkit",  title: "Toolkit",  blurb: "Free tools I made and actually use.",     href: "/toolkit/"  }
@@ -103,6 +103,16 @@ window.SITE = {
       accent: "#12303a",
       date: "2026-10-20",
       tags: ["Real World Applications", "Mobile Development"]
+    },
+    {
+      title: "Lambda",
+      blurb: "Build lambda calculus and watch it run",
+      role: "Canvas · Editor",
+      href: "/projects/lambda/?v=88b0d29089",
+      thumb: "/images/thumbnails/lambda.webp?v=20f93f02f4",
+      accent: "#0a1a2e",
+      date: "2026-12-31",
+      tags: ["Lambda Calculus", "Interactive Tutorial"]
     },
   ],
 

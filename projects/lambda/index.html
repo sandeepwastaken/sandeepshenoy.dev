@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <title>Lambda</title>
+  <meta name="description" content="Build John Tromp diagrams with numbers, logic, lists and your own lambda terms. Watch each beta reduction, and learn lambda calculus as you go.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Sandeep Shenoy">
+  <meta property="og:title" content="Lambda">
+  <meta property="og:description" content="Build lambda calculus out of blocks and watch it solve itself.">
+  <meta property="og:url" content="https://sandeepshenoy.dev/projects/lambda/">
+  <meta property="og:image" content="https://sandeepshenoy.dev/images/previews/lambda.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A lambda diagram in blue, green and orange, titled Lambda">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="mark.svg?v=e991da55c9">
+  <link rel="stylesheet" href="style.css?v=fa07c0d8dd">
+  <script>try{const t=localStorage.getItem('lambda.theme');if(t)document.documentElement.dataset.theme=t}catch{}</script>
+  <script defer src="lambda.js?v=4633f3bf49"></script>
+  <script defer src="search.js?v=20e092efb0"></script>
+  <script defer src="diagram.js?v=ae5e547951"></script>
+  <script defer src="tutorial.js?v=270aa2e25f"></script>
+  <script defer src="editor.js?v=b75606c4b7"></script>
+</head>
+<body>
+  <main>
+    <div id="scrim"></div>
+    <aside aria-label="Block library">
+      <div class="side-top">
+        <div class="row">
+          <h1><img src="mark.svg?v=e991da55c9" width="22" height="22" alt="">Lambda</h1>
+          <button id="collapse" class="icon" data-tip="Hide library" aria-label="Hide library"><i data-icon="panel"></i></button>
+        </div>
+        <label class="search"><i data-icon="search"></i><input id="search" type="text" role="combobox" aria-expanded="false" aria-controls="results" placeholder="Try 7, plus, or 2+3" aria-label="Search blocks or type an expression" autocomplete="off" autocapitalize="off" spellcheck="false"><kbd>⌘K</kbd></label>
+      </div>
+      <div id="results" role="listbox" aria-label="Suggestions" hidden></div>
+      <div id="library">
+        <section id="next-up" hidden><p></p><div class="chips"></div></section>
+        <form id="generate">
+          <i id="number-grip" data-icon="grip" data-tip="Drag your number"></i>
+          <input id="number" aria-label="Number" inputmode="numeric" value="2" maxlength="5000" autocomplete="off" placeholder="Number">
+          <button class="tinted" id="add" type="submit">Add number</button>
+        </form>
+        <div id="groups"></div>
+      </div>
+      <div class="side-foot"><button id="custom"><i data-icon="plus"></i>New block</button></div>
+    </aside>
+    <div id="stage">
+      <canvas id="canvas" aria-label="Tromp diagram. Drag blocks here or click a section to edit it."></canvas>
+      <div class="top-left">
+        <button id="show" class="icon glass" aria-label="Show library" data-tip="Show library"><i data-icon="panel"></i></button>
+        <button id="document" aria-label="Diagram menu" aria-haspopup="menu"><span id="title"></span><i data-icon="down"></i></button>
+      </div>
+      <div class="top-right">
+        <div class="glass bar" id="history">
+          <button id="undo" class="icon" aria-label="Undo" data-tip="Undo · ⌘Z"><i data-icon="undo"></i></button>
+          <button id="redo" class="icon" aria-label="Redo" data-tip="Redo · ⇧⌘Z"><i data-icon="redo"></i></button>
+        </div>
+        <button id="learn" class="glass pill"><i data-icon="learn"></i><span>Learn</span></button>
+        <button id="examples" class="glass pill" aria-label="Examples" aria-haspopup="menu"><i data-icon="blocks"></i><span>Examples</span></button>
+        <button id="more" class="icon glass" aria-label="More" aria-haspopup="menu"><i data-icon="more"></i></button>
+      </div>
+      <div id="labels"></div>
+      <button id="meaning" class="glass" aria-haspopup="dialog" hidden><b></b><span><strong></strong><small></small></span><i data-icon="down"></i></button>
+      <button id="formula" aria-label="Edit expression" data-tip="Edit expression · E"><span></span></button>
+      <div id="empty" hidden>
+        <h2>What do you want to build?</h2>
+        <p>Search for a block, drag one here, or type something like 2+3.</p>
+        <div class="chips"></div>
+      </div>
+      <div id="drop-hint" hidden></div>
+      <div id="transport" class="glass bar">
+        <button id="reset" class="icon" data-tip="Rewind · R" aria-label="Rewind"><i data-icon="reset"></i></button>
+        <button id="back" class="icon" data-tip="Previous step · ←" aria-label="Previous step"><i data-icon="back"></i></button>
+        <button id="play" data-tip="Play · Space" aria-label="Play"><i data-icon="play"></i></button>
+        <button id="next" class="icon" data-tip="Next step · →" aria-label="Next step"><i data-icon="next"></i></button>
+        <button id="instant" class="icon" data-tip="Skip to the result · Return" aria-label="Skip to the result"><i data-icon="end"></i></button>
+        <span class="divider"></span>
+        <button id="speed" aria-label="Playback speed" aria-haspopup="menu" data-tip="Speed and order"></button>
+        <div id="status" role="status"><span id="state"></span><span id="steps"></span></div>
+      </div>
+      <div id="zoom" class="glass bar">
+        <button id="pan" class="icon" aria-pressed="false" aria-label="Pan" data-tip="Pan · H"><i data-icon="hand"></i></button>
+        <button id="out" class="icon" aria-label="Zoom out" data-tip="Zoom out · −"><i data-icon="minus"></i></button>
+        <button id="percent" aria-label="Fit to view" data-tip="Fit to view · 0">100%</button>
+        <button id="in" class="icon" aria-label="Zoom in" data-tip="Zoom in · +"><i data-icon="plus"></i></button>
+      </div>
+    </div>
+    <div id="coach" role="region" aria-label="Lesson" hidden></div>
+  </main>
+  <div id="ring" hidden></div>
+  <div id="popup" hidden></div>
+  <div id="tooltip" role="tooltip" hidden></div>
+  <div id="ghost" hidden></div>
+  <div id="toast" role="status" hidden></div>
+  <input type="file" id="open-file" hidden accept=".json,application/json">
+  <dialog><div class="row"><h2></h2><button id="close" class="icon" aria-label="Close"><i data-icon="close"></i></button></div><div id="content"></div></dialog>
+</body>
+</html>
