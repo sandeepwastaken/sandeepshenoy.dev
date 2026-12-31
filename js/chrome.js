@@ -94,7 +94,8 @@
     "precision highp float;",
     "varying vec2 uv;",
     "uniform sampler2D uNormal;",   // RG = encoded normal.xy, A = coverage
-    "uniform sampler2D uScratch;",  // scratch/roughness texture
+    "uniform sampler2D uScratch;",  // baked micro surface, see bakeMicro()
+    "uniform vec3 uLight;",         // cursor light: xy across the mark, z strength
     "#ifdef SOLID",
     "varying vec3 viewNormal, local;",
     "varying float split, front;",
@@ -107,92 +108,89 @@
     "#endif",
     "uniform float uTime;",
     "uniform vec2 uTilt;",          // hover tilt: shifts the lighting slightly
-    "float bar(float y,float c,float w){float d=(y-c)/w;return exp(-d*d);}",
     "",
-    "// scene pass: monochrome chrome shading, premultiplied into the FBO.",
-    "// Bloom + chromatic aberration happen in the post pass.",
-    "float shade(vec2 suv, vec2 nxy){",
-    "  // scratch.png is near-black with bright hairline streaks — any",
-    "  // brightness IS a scratch. Two offset scales break up repetition.",
-    "  vec2 suv1 = fract(suv*1.65 + vec2(0.13, 0.07));",
-    "  vec2 suv2 = fract(suv*3.70 + vec2(0.41, 0.23));",
-    "  float s1 = texture2D(uScratch, suv1).r;",
-    "  float s2 = texture2D(uScratch, suv2).r;",
-    "  // high floor: only genuine bright hairlines count — the texture's",
-    "  // broad faint smudges would otherwise read as dirt on the face",
-    "  float rough = smoothstep(0.17, 0.60, s1*1.35 + s2*0.85);",
-    "  // groove slope: the gradient points across each hairline. It bends",
-    "  // the normal a little — and deflects the light bands a lot, so a",
-    "  // reflection visibly jumps as it crosses a scratch",
-    "  float e = 2.0/512.0;",
-    "  vec2 slope = vec2(texture2D(uScratch, suv1 + vec2(e, 0.0)).r - s1,",
-    "                    texture2D(uScratch, suv1 + vec2(0.0, e)).r - s1)",
-    "             + vec2(texture2D(uScratch, suv2 + vec2(e, 0.0)).r - s2,",
-    "                    texture2D(uScratch, suv2 + vec2(0.0, e)).r - s2) * 0.6;",
-    "  vec2 grain = slope * 0.12;",
-    "  float nz = sqrt(max(0.0, 1.0 - dot(nxy,nxy)));",
-    "  vec3 n = normalize(vec3(nxy + grain + uTilt*0.16, max(nz, 0.08)));",
-    "  float t = uTime;",
-    "  float rho = length(n.xy);",         // 0 on flat face, ~1 at the rim
-    "  float rim  = smoothstep(0.74, 0.97, rho);",
-    "  float rimHot = smoothstep(0.91, 0.996, rho);",
-    "  float rimSoft = smoothstep(0.45, 0.86, rho);",
-    "  float corner = pow(rho, 16.0);",
-    "  // dark glass body: keep the material nearly black, with roughness breaking the sheen",
-    "  float face = 0.010 + 0.026*pow(n.y*0.5+0.5, 2.35)*n.z;",
-    "  face += 0.012*smoothstep(-0.25, 0.75, suv.x)*smoothstep(1.05, 0.25, suv.y);",
-    "  // soft studio cards reflected across the broad face",
-    "  // panels ride the normal hard enough to visibly bend over curvature,",
-    "  // the way a studio softbox smears around a fender",
-    "  float panelA = bar(suv.x*0.68 + suv.y*0.58 + n.x*0.16, 0.72, 0.16);",
-    "  float panelB = bar(suv.x*0.28 - suv.y*0.82 + n.y*0.17, -0.32, 0.20);",
-    "  float panelC = bar(suv.x*0.92 + suv.y*0.10 + n.x*0.10, 0.40, 0.11);",
-    "  // rim highlights stay thin and local instead of becoming a white border",
-    "  float env = bar(n.y, 0.70, 0.034)*0.16 + bar(n.y, -0.58, 0.042)*0.070",
-    "            + bar(n.x, 0.86, 0.050)*0.080 + bar(n.x, -0.82, 0.048)*0.050;",
-    "  // rolling shine: a repeating train of soft light bands drifting in ONE",
-    "  // direction across the mark (like reflections of passing strip lights),",
-    "  // kinking where the surface bends via the normal offset",
-    "  // strong normal coupling: the band is a reflected feature, so it",
-    "  // wraps and kinks around the surface instead of sliding across it",
-    "  float axis = suv.x*0.72 + suv.y*0.55 + (n.x*0.32 - n.y*0.20);",
-    "  // ...and its edge is not a ruler: a slow drifting meander (three",
-    "  // incommensurate sines along the band) keeps it organic",
-    "  float perp = suv.x*0.55 - suv.y*0.72;",
-    "  float wob = sin(perp*7.3 + t*0.35)*0.5 + sin(perp*13.1 - t*0.22)*0.3",
-    "            + sin(perp*23.7 + t*0.51)*0.2;",
-    "  float ph = fract(axis*1.35 - t*0.08 + dot(slope, vec2(0.85, -0.55))*0.075 + wob*0.022);",
-    "  float d = ph - 0.5;",
-    "  float spill = exp(-pow(d/0.30, 2.0));",
-    "  float halo  = exp(-pow(d/0.095, 2.0));",
-    "  float core  = exp(-pow(d/0.034, 2.0));",
-    "  // a second, dimmer band half a period behind keeps the surface alive",
-    "  float ph2 = fract(ph + 0.5) - 0.5;",
-    "  float band2 = exp(-pow(ph2/0.10, 2.0)) * 0.20;",
-    "  // brushed-metal response: scratches carve visible streaks through",
-    "  // every reflection — dark grooves inside the light, bright burrs",
-    "  // just outside it",
-    "  // scratches live in the reflections: they modulate the moving",
-    "  // light, not the resting color of the metal",
-    "  float brush = mix(0.48, 1.05, rough);",
-    "  float glintWin = bar(n.y, 0.16, 0.06) * bar(n.x, 0.10, 0.07);",
-    "  float glint = rough * glintWin * (1.0 - rimSoft);",
-    "  // deep black face, one crisp hot streak: the wash stays faint so",
-    "  // the mark keeps its glassy contrast. Grazing metal catches more of",
-    "  // the environment than the flat face (cheap fresnel).",
-    "  float fres = 0.72 + 0.85*(1.0 - n.z);",
-    "  // the streak's brightness drifts along its length — real reflections",
-    "  // have hot spots, not uniform intensity",
-    "  float hot = 0.85 + 0.30*sin(perp*9.7 + t*0.30);",
-    "  float shine = ((spill*0.008 + halo*0.030)*brush",
-    "              + (core + band2)*(0.72 + 1.25*rimHot)*mix(0.55, 1.18, rough)*hot) * fres;",
-    "  float wear = rough * (halo*0.16 + band2*0.22) * (0.3 + 0.7*rimSoft);",
-    "  float c = face + (panelA*0.030 + panelB*0.020 + panelC*0.014)*brush",
-    "          + env*rim*mix(0.7, 1.0, rough) + rimHot*0.045 + rimSoft*0.018 + corner*0.05",
-    "          + shine + glint*0.25 + wear;",
-    "  return clamp(c, 0.0, 1.0);",
-    "}",
-    "",
+    `// Scene pass: dark brushed metal in a small studio, premultiplied into
+    // the FBO. Bloom + chromatic aberration happen in the post pass.
+    const vec2 BRUSH = vec2(.866, .5);     // the way the metal was brushed
+    const vec2 ACROSS = vec2(-.5, .866);
+    float hash2(vec2 p){ return fract(sin(dot(p, vec2(41.7, 289.3)))*1531.7); }
+    float cloud(vec2 p){
+      vec2 i = floor(p), f = fract(p);
+      f = f*f*(3. - 2.*f);
+      return mix(mix(hash2(i), hash2(i+vec2(1,0)), f.x), mix(hash2(i+vec2(0,1)), hash2(i+vec2(1,1)), f.x), f.y);
+    }
+    float bar(float y,float c,float w){float d=(y-c)/w;return exp(-d*d);}
+    // Light caught by the scratches. The bake stores each groove's direction
+    // as a doubled angle, so it filters cleanly. A groove only shines while
+    // the half vector h lies across it, which is what makes real scratches
+    // ring a lamp in circles and light up in turn as it moves.
+    float grooves(vec3 m, vec2 h, float width, float reach){
+      float along = .5*(m.z*dot(h,h) + m.x*(h.x*h.x - h.y*h.y) + m.y*2.*h.x*h.y);
+      return m.z*exp(-max(0., along)/max(m.z, .02)/(width*width))*exp(-dot(h,h)/(reach*reach));
+    }
+    vec3 shade(vec2 suv, vec2 nxy){
+      vec4 micro = texture2D(uScratch, suv);
+      vec3 groove = vec3(micro.rg*2. - 1.0039, micro.b);
+      float grain = micro.a*2. - 1.;
+      float smudge = cloud(suv*5. + 3.)*.6 + cloud(suv*13.)*.4;
+      vec2 p = suv - .5;
+      float t = uTime;
+      float polish = smoothstep(.18, .7, length(nxy));   // the bevel is finer than the face
+      float rough = smoothstep(.12, .75, groove.z);
+
+      // brushing and grooves tip the surface, so reflections break over them
+      vec2 bump = ACROSS*grain*mix(.014, .006, polish) + groove.yx*vec2(-1.,1.)*.03;
+      float nz = sqrt(max(0., 1. - dot(nxy, nxy)));
+      vec3 n = normalize(vec3(nxy + bump + uTilt*.16, max(nz, .08)));
+      float rho = length(n.xy);                  // 0 on flat face, ~1 at the rim
+      float rim = smoothstep(.74, .97, rho);
+      float rimHot = smoothstep(.91, .996, rho);
+      float rimSoft = smoothstep(.45, .86, rho);
+
+      // dark glass body, with soft studio cards bending over the curvature
+      float face = .010 + .026*pow(n.y*.5+.5, 2.35)*n.z;
+      face += .012*smoothstep(-.25, .75, suv.x)*smoothstep(1.05, .25, suv.y);
+      float panels = bar(suv.x*.68 + suv.y*.58 + n.x*.16, .72, .16)*.030
+                   + bar(suv.x*.28 - suv.y*.82 + n.y*.17, -.32, .20)*.020
+                   + bar(suv.x*.92 + suv.y*.10 + n.x*.10, .40, .11)*.014;
+      float env = bar(n.y, .70, .034)*.16 + bar(n.y, -.58, .042)*.070
+                + bar(n.x, .86, .050)*.080 + bar(n.x, -.82, .048)*.050;
+
+      // rolling shine: soft light bands drifting in one direction, kinking
+      // where the surface bends and feathering along the brushing
+      float axis = suv.x*.72 + suv.y*.55 + (n.x*.32 - n.y*.20);
+      float perp = suv.x*.55 - suv.y*.72;
+      float wob = sin(perp*7.3 + t*.35)*.5 + sin(perp*13.1 - t*.22)*.3 + sin(perp*23.7 + t*.51)*.2;
+      float d = fract(axis*1.35 - t*.08 + wob*.022 + grain*mix(.005, .002, polish)) - .5;
+      float far = fract(d + 1.) - .5;
+      float spill = exp(-pow(d/.30, 2.));
+      float halo = exp(-pow(d/.095, 2.));
+      float core = exp(-pow(d/.034, 2.));
+      float band2 = exp(-pow(far/.10, 2.))*.20;
+      float brush = mix(.48, 1.05, rough);
+      float fres = .72 + .85*(1. - n.z);
+      float hot = .85 + .30*sin(perp*9.7 + t*.30);
+      float shine = ((spill*.008 + halo*.030)*brush
+                  + (core + band2)*(.72 + 1.25*rimHot)*mix(.55, .80, rough)*hot)*fres;
+
+      // Brushing only redistributes light: it averages to one, so the metal
+      // keeps its tone and gains its texture.
+      float weave = 1. + grain*mix(.17, .05, polish) + (smudge - .5)*mix(.24, .08, polish);
+      float c = (face + panels*brush + shine)*weave
+              + env*rim*mix(.7, 1., rough) + rimHot*.045 + rimSoft*.018 + pow(rho, 16.)*.05;
+
+      // Scratches are the only thing the hand lamp really touches, along
+      // with a trace of sheen, so it adds life without changing the color.
+      vec3 hand = normalize(vec3(uLight.xy - p, .34));
+      vec3 half3 = normalize(hand + normalize(vec3(-p, 2.5)));
+      vec2 h = half3.xy/half3.z - (n.xy - uTilt*.13)/max(n.z, .2);
+      float a = dot(h, BRUSH)/.10, b = dot(h, ACROSS)/.30;
+      float pool = exp(-a*a - b*b)*.055*uLight.z*(1. + grain*.3);
+      float ring = grooves(groove, h, .085, .50)*uLight.z*.42;
+      float swept = grooves(groove, vec2(.795,.607)*d*2.2, .11, .26)*hot*.30;
+      c += (pool + ring + swept)*(1. - .6*polish) + groove.z*.012;
+      return vec3(clamp(c, 0., 1.));
+    }`,
     "void main(){",
     `#ifdef BODY
       // Seen straight on this is the flat mark, pixel for pixel: uv is where
@@ -204,12 +202,13 @@
       vec3 own = vec3(rim*.788, .616*sign(depth+1e-4));
       vec3 n = own.x*across + own.y*along + own.z*ahead;
       float shown = wall*smoothstep(.0, .24, n.z - own.z);
-      float c = shade(uv, field.rg*2.-1.);
+      vec3 c = shade(uv, field.rg*2.-1.);
+      vec4 cut = texture2D(uScratch, uv + depth*vec2(.9,.6));
       float sky = pow(max(0., dot(n, normalize(vec3(-.34,.86,.38)))), 2.6);
       float side = pow(max(0., dot(n, normalize(vec3(.93,.1,.34)))), 4.);
       float under = pow(max(0., dot(n, normalize(vec3(-.5,-.8,.3)))), 5.);
       float tone = .022 + .11*sky + .085*side + .05*under;
-      tone *= .5 + .5*smoothstep(0., .03, facet.z);
+      tone *= (.5 + .5*smoothstep(0., .03, facet.z))*(1. + .35*(cut.a*2. - 1.)*.5 + .3*cut.b);
       c += shown*tone;
       // The two edges of the side: the crease at the face and the sharp ridge.
       c += shown*(exp(-pow((facet.z-.0335)/.0013, 2.))*(.07+.3*sky+.2*side) + exp(-pow(facet.z/.0012, 2.))*(.04+.16*sky+.12*side));
@@ -217,7 +216,7 @@
     #else
       vec4 field = texture2D(uNormal, uv);
       float cov = field.a;
-      float c = shade(uv, field.rg*2.-1.);
+      vec3 c = shade(uv, field.rg*2.-1.);
     #endif
     #ifdef SOLID
       vec3 n = normalize(viewNormal);
@@ -228,9 +227,13 @@
       float spec = bar(fract(card),.54,.105) + .5*bar(fract(card),.36,.022);
       float metal = .047 + .16*abs(n.y) + .045*n.x + .42*spec;
       metal *= .54 + .46*smoothstep(-.85,.93,local.z);
+      // the cubes are cut from the same brushed, scratched stock
+      vec4 cut = texture2D(uScratch, uv + local.z*vec2(.021,.013));
+      metal *= .87 + .26*cut.a;
+      metal += cut.b*(.02 + .25*spec);
       metal += bevel*(.18+.62*spec+.14*max(n.y,0.));
       if(front<.5){
-        c=metal;
+        c=vec3(metal);
         cov=smoothstep(0.,.16,split);
       } else {
         c=mix(c, .44*c+metal, smoothstep(0.,.68,split));
@@ -238,8 +241,8 @@
       }
     #endif`,
     "  if(cov < 0.004){ discard; }",
-    "  c = pow(c, 0.92);",
-    "  gl_FragColor = vec4(vec3(c)*cov, cov);",   // premultiplied
+    "  c = pow(c, vec3(0.92));",
+    "  gl_FragColor = vec4(c*cov, cov);",   // premultiplied
     "}"
   ].join("\n");
 
@@ -248,7 +251,6 @@
     "precision highp float;",
     "varying vec2 uv;",
     "uniform sampler2D uScene;",
-    "uniform vec2 uTexel;",
     "void main(){",
     "  // lens CA: sample each channel at a slightly different radius",
     "  vec2 off = (uv - 0.5) * 0.007;",
@@ -256,19 +258,20 @@
     "  vec4  g = texture2D(uScene, uv);",
     "  float b = texture2D(uScene, uv - off).b;",
     "  vec3 col = vec3(r, g.g, b);",
-    "  // bloom: 12-tap disc blur of the bright part of the scene",
-    "  float acc = 0.0;",
-    "  vec2 rad1 = uTexel * 6.0, rad2 = uTexel * 14.0;",
-    "  for (int i = 0; i < 6; i++) {",
-    "    float a = 6.2832 * (float(i) / 6.0);",
-    "    vec2 dir = vec2(cos(a), sin(a));",
-    "    acc += texture2D(uScene, uv + dir*rad1).g;",
-    "    acc += texture2D(uScene, uv + dir*rad2).g * 0.6;",
+    "  // bloom: a dense spiral, so highlights glow without rings",
+    "  float acc = 0.0, sum = 0.0;",
+    "  for (int i = 0; i < 30; i++) {",
+    "    float k = (float(i) + 0.5) / 30.0, a = float(i) * 2.39996;",
+    "    float w = exp(-k * 2.6);",
+    "    float s = texture2D(uScene, uv + vec2(cos(a), sin(a)) * sqrt(k) * 0.026).g;",
+    "    acc += s * w; sum += w;",
     "  }",
-    "  float bloom = max(0.0, acc/9.6 - 0.16) * 0.85;",
+    "  float bloom = max(0.0, acc / sum - 0.16) * 0.85;",
     "  col += bloom;",
     "  // alpha: keep silhouette, let bloom spill additively past the edge",
     "  float a2 = max(g.a, min(bloom*1.4, 1.0));",
+    "  // half a step of noise keeps the near-black gradients from banding",
+    "  col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0 * g.a;",
     "  gl_FragColor = vec4(col, a2);",   // premultiplied
     "}"
   ].join("\n");
@@ -287,7 +290,7 @@
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || "link");
     return p;
   }
-  var prog, progPost, buf, uTime, uTilt, uTexelPost, sceneTex, sceneFbo, depthBuffer, samples = 0, smoothFbo, smoothColor, texture, scratchTexture;
+  var prog, progPost, buf, uTime, uTilt, uLight, sceneTex, sceneFbo, depthBuffer, samples = 0, smoothFbo, smoothColor, texture, scratchTexture;
   function setup() {
   prog = makeProgram(FRAG);        // scene pass, only where the solid cannot be built
   progPost = makeProgram(FRAG_POST); // bloom + CA pass
@@ -304,12 +307,12 @@
   gl.useProgram(prog);
   uTime = gl.getUniformLocation(prog, "uTime");
   uTilt = gl.getUniformLocation(prog, "uTilt");
+  uLight = gl.getUniformLocation(prog, "uLight");
   gl.uniform1i(gl.getUniformLocation(prog, "uNormal"), 0);
   gl.uniform1i(gl.getUniformLocation(prog, "uScratch"), 1);
   gl.uniform2f(uTilt, 0, 0);
 
   gl.useProgram(progPost);
-  uTexelPost = gl.getUniformLocation(progPost, "uTexel");
   gl.uniform1i(gl.getUniformLocation(progPost, "uScene"), 0);
 
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);   // image row 0 = top of screen
@@ -355,20 +358,30 @@
   /* ---------- separable box blur (Float32) ---------- */
   function boxBlur(src, N, r) {
     var tmp = new Float32Array(N * N), out = new Float32Array(N * N), inv = 1 / (2 * r + 1);
-    var x, y, k, s;
-    for (y = 0; y < N; y++) for (x = 0; x < N; x++) {
-      s = 0; for (k = -r; k <= r; k++) s += src[y * N + Math.min(N - 1, Math.max(0, x + k))];
-      tmp[y * N + x] = s * inv;
+    var x, y, s, last = N - 1;
+    // running sums, so a wide blur costs the same as a narrow one
+    for (y = 0; y < N; y++) {
+      var row = y * N;
+      s = src[row] * (r + 1);
+      for (x = 1; x <= r; x++) s += src[row + Math.min(last, x)];
+      for (x = 0; x < N; x++) {
+        tmp[row + x] = s * inv;
+        s += src[row + Math.min(last, x + r + 1)] - src[row + Math.max(0, x - r)];
+      }
     }
-    for (x = 0; x < N; x++) for (y = 0; y < N; y++) {
-      s = 0; for (k = -r; k <= r; k++) s += tmp[Math.min(N - 1, Math.max(0, y + k)) * N + x];
-      out[y * N + x] = s * inv;
+    for (x = 0; x < N; x++) {
+      s = tmp[x] * (r + 1);
+      for (y = 1; y <= r; y++) s += tmp[Math.min(last, y) * N + x];
+      for (y = 0; y < N; y++) {
+        out[y * N + x] = s * inv;
+        s += tmp[Math.min(last, y + r + 1) * N + x] - tmp[Math.max(0, y - r) * N + x];
+      }
     }
     return out;
   }
 
   /* ---------- build a smooth normal map from the silhouette ---------- */
-  var TEX = 512;
+  var TEX = 1024;
   var normalReady = false;
   var scratchReady = false;
 
@@ -376,7 +389,8 @@
     ready = normalReady && scratchReady;
   }
 
-  function buildNormalField(alpha, N) {
+  function buildNormalField(alpha, N, precise) {
+    var fine = Math.max(1, Math.round(N / 512));
     // 1) smooth height = heavily blurred coverage → rounded bevel, flat core
     var H = new Float32Array(N * N);
     for (var i = 0; i < N * N; i++) H[i] = alpha[i] / 255;
@@ -397,25 +411,32 @@
       ny[y * N + x] =  gy * BUMP;   // +y is up in normal space
     }
     // 3) soften the normals a touch for glassy-smooth reflections
-    nx = boxBlur(nx, N, 1); ny = boxBlur(ny, N, 1);
+    nx = boxBlur(nx, N, fine); ny = boxBlur(ny, N, fine);
 
     // 4) feathered coverage: the outermost pixels dissolve to fully
     //    transparent over a ~3px breath, so the bright bevel light sits
     //    just inside the silhouette instead of ending in a hard rim
     var A = new Float32Array(N * N);
     for (var q = 0; q < N * N; q++) A[q] = alpha[q] / 255;
-    var soft = boxBlur(A, N, 2);
+    var soft = boxBlur(A, N, 2 * fine);
     function feather(v) {
       var t = Math.min(1, Math.max(0, (v - 0.5) / 0.42));
       return t * t * (3 - 2 * t);
     }
 
-    // 5) normalize and encode into RG, coverage into A
-    var data = new Uint8Array(N * N * 4);
+    // 5) normalize and encode into RG, coverage into A. Floats where the
+    //    GPU takes them: 8 bits show as steps in a sharp reflection
+    var data = precise ? new Float32Array(N * N * 4) : new Uint8Array(N * N * 4);
     for (var m = 0; m < N * N; m++) {
       var X = nx[m], Y = ny[m], Z = 1.0;
       var inv = 1 / Math.sqrt(X * X + Y * Y + Z * Z);
       X *= inv; Y *= inv;
+      if (precise) {
+        data[m * 4] = X * 0.5 + 0.5;
+        data[m * 4 + 1] = Y * 0.5 + 0.5;
+        data[m * 4 + 3] = alpha[m] / 255 * feather(soft[m]);
+        continue;
+      }
       data[m * 4]     = Math.round((X * 0.5 + 0.5) * 255);
       data[m * 4 + 1] = Math.round((Y * 0.5 + 0.5) * 255);
       data[m * 4 + 2] = 0;
@@ -427,9 +448,11 @@
   function loadGpu() {
   loadMark(TEX, function (alpha) {
     if (flat) return;
-    var field = buildNormalField(alpha, TEX);
+    var precise = !!gl.texStorage2D;   // WebGL 2
+    var field = buildNormalField(alpha, TEX, precise);
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, TEX, TEX, 0, gl.RGBA, gl.UNSIGNED_BYTE, field);
+    gl.texImage2D(gl.TEXTURE_2D, 0, precise ? gl.RGBA16F : gl.RGBA, TEX, TEX, 0, gl.RGBA, precise ? gl.FLOAT : gl.UNSIGNED_BYTE, field);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -447,34 +470,118 @@
       markReady();
     });
   });
-  scratchImg.onload = uploadScratch;
-  scratchImg.onerror = uploadFallbackScratch;
-  scratchImg.src = "/scratch.png?v=f7299d0654";
+  bakeMicro();
+  scratchReady = true;
+  markReady();
   }
 
-  var scratchImg = new Image();
-  function uploadFallbackScratch() {
+  /* ---------- micro surface ----------
+     Drawn once on the GPU, at 2048 across the mark so it never repeats and
+     never stretches. RG holds each scratch's direction as a doubled angle,
+     B how strong it is, A the height of the brushed grain. */
+  function bakeMicro() {
+    var size = Math.min(pace && pace.level ? 1024 : 2048, gl.getParameter(gl.MAX_TEXTURE_SIZE));
+    var seed = 7;
+    function random() {
+      seed = (seed + 0x6d2b79f5) | 0;
+      var v = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      v = (v + Math.imul(v ^ (v >>> 7), 61 | v)) ^ v;
+      return ((v ^ (v >>> 14)) >>> 0) / 4294967296;
+    }
+    var mesh = [];
+    function scratch(length, width, strength) {
+      var x = random() * 2 - 1, y = random() * 2 - 1, angle = random() * Math.PI * 2;
+      var steps = Math.max(5, Math.ceil(length * 60)), turn = (random() - 0.5) * 1.5 / steps;
+      var before = null;
+      for (var i = 0; i <= steps; i++) {
+        var k = i / steps, taper = Math.pow(Math.sin(Math.PI * Math.min(1, k * 0.92 + 0.04)), 0.6);
+        var w = width * (0.55 + 0.45 * taper), force = strength * taper * (0.65 + 0.35 * random());
+        var ox = -Math.sin(angle) * w, oy = Math.cos(angle) * w;
+        var c = Math.cos(angle * 2) * 0.5 + 0.5, s = Math.sin(angle * 2) * 0.5 + 0.5;
+        var a = [x + ox, y + oy, 1, c, s, force], b = [x - ox, y - oy, -1, c, s, force];
+        if (before) mesh.push.apply(mesh, before[0].concat(before[1], a, a, before[1], b));
+        before = [a, b];
+        x += Math.cos(angle) * length / steps;
+        y += Math.sin(angle) * length / steps;
+        angle += turn;
+      }
+    }
+    var i, px = 1 / 1024;   // half a texel of the 2048 bake, in clip space
+    for (i = 0; i < 750; i++) scratch(0.05 + 0.22 * random() * random(), px * (1.4 + 0.7 * random()), 0.06 + 0.20 * random());
+    for (i = 0; i < 48; i++) scratch(0.08 + 0.35 * random(), px * (1.5 + 0.8 * random()), 0.25 + 0.25 * random());
+    for (i = 0; i < 9; i++) scratch(0.08 + 0.4 * random() * random(), px * (2 + random()), 0.6);
+
+    var grain = makeProgram(`precision highp float;
+      varying vec2 uv;
+      float hash(vec2 p){ p = fract(p*vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y)*p.x); }
+      float noise(vec2 p){
+        vec2 i = floor(p), f = fract(p);
+        f = f*f*(3. - 2.*f);
+        return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y);
+      }
+      void main(){
+        vec2 q = vec2(dot(uv, vec2(.866,.5)), dot(uv, vec2(-.5,.866))) + 4.;
+        q.y += .0016*sin(q.x*9.);
+        float g = noise(q*vec2(9., 520.))*.42 + noise(q*vec2(15., 270.) + 71.)*.36 + noise(q*vec2(5., 88.) + 37.)*.22;
+        gl_FragColor = vec4(.5, .5, 0., clamp((g - .5)*1.75 + .5, 0., 1.));
+      }`);
+    var line = makeProgram(`precision highp float;
+      varying vec4 v;
+      void main(){ gl_FragColor = vec4(v.yz, 1., v.w*smoothstep(1., .15, abs(v.x))); }`,
+      "attribute vec2 at;attribute vec4 data;varying vec4 v;void main(){v=data;gl_Position=vec4(at,0.,1.);}");
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, scratchTexture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 255]));
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    var fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, scratchTexture, 0);
+    gl.viewport(0, 0, size, size);
+    gl.disable(gl.BLEND);
+    gl.useProgram(grain);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    var p = gl.getAttribLocation(grain, "p");
+    gl.enableVertexAttribArray(p);
+    gl.vertexAttribPointer(p, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disableVertexAttribArray(p);
+
+    var lines = gl.createBuffer();
+    gl.useProgram(line);
+    gl.bindBuffer(gl.ARRAY_BUFFER, lines);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(mesh), gl.STATIC_DRAW);
+    var at = gl.getAttribLocation(line, "at"), data = gl.getAttribLocation(line, "data");
+    gl.enableVertexAttribArray(at);
+    gl.enableVertexAttribArray(data);
+    gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 24, 0);
+    gl.vertexAttribPointer(data, 4, gl.FLOAT, false, 24, 8);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.colorMask(true, true, true, false);   // leave the grain alone
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.length / 6);
+    gl.colorMask(true, true, true, true);
+    gl.disable(gl.BLEND);
+    gl.disableVertexAttribArray(at);
+    gl.disableVertexAttribArray(data);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(fbo);
+    gl.deleteBuffer(lines);
+    gl.deleteProgram(grain);
+    gl.deleteProgram(line);
+
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    scratchReady = true;
-    markReady();
-  }
-  function uploadScratch() {
-    if (flat) return;
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, scratchTexture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, scratchImg);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    scratchReady = true;
-    markReady();
+    var sharp = gl.getExtension("EXT_texture_filter_anisotropic");
+    if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+    // put back the triangle every full-screen pass draws with
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    [prog, progPost].forEach(function (q) {
+      var loc = gl.getAttribLocation(q, "p");
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    });
   }
   if (!gl) goFlat();
   else {
@@ -497,20 +604,27 @@
 
   /* ---------- hover: 3D tilt (CSS) + shifted lighting (shader) ----------
      Tracked across the whole hero so the mark leans toward the cursor as
-     it approaches, and the shifting light rakes across the scratch map —
-     that's what makes the micro-cracks glint. */
+     it approaches, and carry a small lamp that rakes across the scratches —
+     that's what makes them glint. */
   var LEAN = 18;
-  var targX = 0, targY = 0, tiltX = 0, tiltY = 0;
+  var targX = 0, targY = 0, tiltX = 0, tiltY = 0, spinX = 0, spinY = 0;
+  // the lamp: where it is, where it is headed, and how much a hand holds it
+  var lampX = -0.16, lampY = 0.2, handX = 0, handY = 0, near = 0, hovering = false;
   var arena = canvas.closest(".hero") || host;
   if (!reduce) {
-    arena.addEventListener("mousemove", function (e) {
+    arena.addEventListener("pointermove", function (e) {
       var r = host.getBoundingClientRect();
       var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       // -1…1 at the mark's edges, softly saturating beyond them
       targX = Math.max(-1.4, Math.min(1.4, (e.clientX - cx) / (r.width * 0.55)));
       targY = Math.max(-1.4, Math.min(1.4, (e.clientY - cy) / (r.height * 0.55)));
+      handX = Math.max(-1.1, Math.min(1.1, (e.clientX - cx) / r.width));
+      handY = Math.max(-1.1, Math.min(1.1, (cy - e.clientY) / r.height));
+      hovering = true;
+    }, { passive: true });
+    ["pointerleave", "pointercancel"].forEach(function (type) {
+      arena.addEventListener(type, function () { targX = 0; targY = 0; hovering = false; });
     });
-    arena.addEventListener("mouseleave", function () { targX = 0; targY = 0; });
   }
 
   var phase=0, lastCraftTime=0, lastFlat=0;
@@ -540,8 +654,23 @@
     // while a headline effect runs (headline.js sets .face-forward) the
     // mark eases flat — a forward-facing mark has no tilt to warp
     var fw = host.classList.contains("face-forward");
-    tiltX += ((fw ? 0 : targX) - tiltX) * 0.09;
-    tiltY += ((fw ? 0 : targY) - tiltY) * 0.09;
+    // a spring rather than a fade: it answers at once, still has weight, and
+    // moves the same on 60 and 120Hz screens
+    for (var step = 0, h = dt / 4000; step < 4; step++) {
+      spinX += (((fw ? 0 : targX) - tiltX) * 150 - spinX * 20) * h;
+      spinY += (((fw ? 0 : targY) - tiltY) * 150 - spinY * 20) * h;
+      tiltX += spinX * h;
+      tiltY += spinY * h;
+    }
+    // the lamp has almost none, so light is the first thing to move. With
+    // nobody holding it, it wanders and keeps the scratches alive
+    var idle = (now - start) * 0.001;
+    near += ((hovering ? 1 : 0) - near) * (1 - Math.exp(-dt / 220));
+    var follow = 1 - Math.exp(-dt / (hovering ? 38 : 420));
+    if (!reduce) {
+      lampX += ((hovering ? handX : 0.3 * Math.sin(idle * 0.43 - 0.6)) - lampX) * follow;
+      lampY += ((hovering ? handY : 0.27 * Math.sin(idle * 0.61 + 0.9)) - lampY) * follow;
+    }
     // written as a variable on the host so the canvas and any headline.js
     // overlay share one transform — they can never disagree by a frame
     host.style.setProperty("--tilt",
@@ -571,6 +700,7 @@
         tilt: [tiltX * 0.85, -tiltY * 0.85],               // shader y is up
         lean: drawSolid ? [tiltX * LEAN * Math.PI / 180, -tiltY * LEAN * Math.PI / 180] : [0, 0],
         eye: 900 / Math.max(1, canvas.clientWidth),
+        light: [lampX, lampY, 0.6 + 0.4 * near],
         phase: phase
       };
       var apart = drawCubes && phase > 0;
@@ -596,6 +726,7 @@
         gl.useProgram(prog);
         gl.uniform1f(uTime, view.time);
         gl.uniform2f(uTilt, view.tilt[0], view.tilt[1]);
+        gl.uniform3f(uLight, view.light[0], view.light[1], view.light[2]);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
       if (samples) {
@@ -611,7 +742,6 @@
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.useProgram(progPost);
-      gl.uniform2f(uTexelPost, 1 / fboW, 1 / fboH);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, sceneTex);
       gl.drawArrays(gl.TRIANGLES, 0, 3);

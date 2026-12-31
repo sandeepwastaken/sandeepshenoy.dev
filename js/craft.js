@@ -228,6 +228,7 @@ function chromeDraw(gl, shader, mesh, layout) {
   const at = (name) => gl.getUniformLocation(shader, name);
   const time = at("uTime"),
     tilt = at("uTilt"),
+    light = at("uLight"),
     progress = at("progress"),
     lean = at("lean"),
     eye = at("eye");
@@ -241,6 +242,7 @@ function chromeDraw(gl, shader, mesh, layout) {
       }
     gl.uniform1f(time, view.time);
     gl.uniform2f(tilt, ...view.tilt);
+    gl.uniform3f(light, ...view.light);
     gl.uniform2f(lean, ...view.lean);
     gl.uniform1f(eye, view.eye);
     gl.uniform1f(progress, view.phase);
